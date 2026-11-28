@@ -4,8 +4,8 @@
  *   snapshot           the picture the phone shows from the drawn camera with the device rules
  *                      (replaces child-play's server-eye `snapshot` when the CLI asks for the
  *                      rules): box-UV faces dropped (`uvFloor`), coplanar fights flagged as hatch
- *                      pixels, the LOD hull by the drawn camera's distance, the cull in 3-D with
- *                      the horizontal reading beside it; judges `no-visible-hatch-near` (a hatch
+ *                      pixels, the LOD hull by the drawn camera's distance, the cull horizontal with
+ *                      the 3-D reading beside it (Pixel 25f); judges `no-visible-hatch-near` (a hatch
  *                      within 8 blocks inside ONE actor; a cross-actor pair is noted, as
  *                      `_render_fault_audit.ts` counts them) and `no-dropped-face-in-view`;
  *   rideCoasterCamera  board the nearest coaster car by a hold and ride `laps` laps with the
@@ -18,7 +18,9 @@
  *                      30l brackets re-derived per client profile and per candidate lag);
  *   walkAway           snapshots at distances from the placed model, each entity's full / hull /
  *                      gone state from the drawn camera (`lod-switch-under-cull`: a hull whose
- *                      switch is not under its actor's cull is never seen; COL-03 at 200 %).
+ *                      switch is not under its actor's cull is never seen; COL-03 at 200 %), and the
+ *                      share of the model's VISIBLE silhouette drawn (what a device reading by
+ *                      eye measures: round 25f), with `cardinal` from the device protocol's spots.
  *
  * `coasterCameraScenarios` builds the `coaster-camera` scenario of a pack; `scripts/sim.ts` runs
  * it once per client profile (Pixel 3.5 ticks, Saga ~6: quirk `client-entity-lag`).
@@ -36,7 +38,7 @@ import { packText } from '../../pack/pack.js';
 import { extractJsonAfter } from '../../pack/script-config.js';
 import { PLAYER_EYE_HEIGHT } from '../../physics/body.js';
 import type { UvFloorModel } from '../../../engine/figure-holes.js';
-import { entityRenderCullBlocks } from '../../../engine/bedrock-lod-hull.js';
+import { ACTOR_DRAW_CEILING_BLOCKS, ACTOR_DRAW_CEILING_SPREAD_BLOCKS, entityRenderCullBlocks } from '../../../engine/bedrock-lod-hull.js';
 import { LANDMARK_VIEW_EDGE_BLOCKS } from '../../../engine/bedrock-building-shell.js';
 import { attachClient, ClientView, drawnCameraLead, type ClientProfileName } from '../../client/camera.js';
 import { CameraTrace } from '../../client/steps.js';
@@ -138,6 +140,13 @@ const r2 = (v: number): number => Math.round(v * 100) / 100;
  */
 export const VANISH_EDGE_BLOCKS = LANDMARK_VIEW_EDGE_BLOCKS;
 
+/** A side of the model the device protocol walks (round 25f `side.sh`): west (-x), north (-z), east (+x), south (+z). */
+export type CardinalSide = 'W' | 'N' | 'E' | 'S';
+/** The device protocol looks at the model's middle this many blocks over the feet (`/tp ... facing <cx> -40 <cz>` from y -60). */
+export const CARDINAL_LOOK_UP_BLOCKS = 20;
+/** The size of the shell-only pictures the visible share is counted on (a silhouette share; the reading is by eye). */
+const VISIBLE_SHARE_SIZE = { width: 240, height: 135 } as const;
+
 /** One walk-away distance as `vanishVerdict` reads it: how many of the model's shell actors draw (full or hull). */
 export interface VanishRow { distance: number; shellDrawn: number; shellTotal: number }
 
@@ -225,7 +234,7 @@ export function clientSteps(pack: CraftmaticPack, appearance: AddonAppearance, o
     if (m.hatchNear.crossActor > 0) ctx.note(`${shot.name}: ${m.hatchNear.crossActor} cross-actor hatch pixel(s) within ${NEAR_BLOCKS} blocks (two placed actors sharing a plane: the placement's, reported as _render_fault_audit.ts counts them)`);
     if (m.droppedNearPixels > 0) ctx.violate({ invariant: 'no-dropped-face-in-view', message: `${shot.name}: ${m.droppedNearPixels} pixel(s) within ${NEAR_BLOCKS} blocks show a box-UV face the device drops (${(100 * m.droppedNearShare).toFixed(2)} percent of the near silhouette)`, evidence: { shot: shot.name, droppedNearPixels: m.droppedNearPixels, droppedNearShare: m.droppedNearShare, camera: shot.camera } });
     const disagree = m.entities.filter(e => e.cullDisagree);
-    if (disagree.length) ctx.note(`${shot.name}: ${disagree.length} actor(s) culled by the 3-D camera-to-root distance but not horizontally, or the reverse (TODO(cull), unsettled): ${disagree.slice(0, 4).map(e => `${bareName(e.typeId)} 3-D ${r2(e.dist3d)} / horizontal ${r2(e.distHorizontal)} vs cull ${r2(e.cullBlocks)}`).join('; ')}`);
+    if (disagree.length) ctx.note(`${shot.name}: ${disagree.length} actor(s) culled by the 3-D camera-to-root distance but not horizontally (the horizontal verdict is the device's, Pixel 25f), or the reverse: ${disagree.slice(0, 4).map(e => `${bareName(e.typeId)} 3-D ${r2(e.dist3d)} / horizontal ${r2(e.distHorizontal)} vs cull ${r2(e.cullBlocks)}`).join('; ')}`);
   };
   /** A scripted vehicle's camera config in `scripts/vehicle-camera.js`: the cockpit eye and the runtime's cockpit lag. */
   const cameraCfg = (typeId: string, device?: { graphicsMode: string; maxRenderDistance: number }): { eye?: [number, number, number]; cockpitLag: number; cameraFirst: boolean } | undefined => {
@@ -398,12 +407,21 @@ export function clientSteps(pack: CraftmaticPack, appearance: AddonAppearance, o
      * Pictures from `from` to `to` blocks (every `step`) away from the placed model's centre, the child standing on
      * the ground, looking at it: each actor's full / hull / gone state from the drawn camera; `{ from, to, step }`.
      * `bearings` (default 1) walks that many directions round the model, the first the low-x / low-z CORNER diagonal
-     * (as before), the others evenly spaced from it, each from where its ray leaves the model's footprint. Each row
-     * also counts the shell's CUBES drawn (`shellCubes` / `shellCubesDrawn`): the share of the model a child sees.
+     * (as before), the others evenly spaced from it, each from where its ray leaves the model's footprint.
+     * `cardinal: true` walks instead the device protocol's four sides (round 25f `side.sh`): W, N, E, S, each on the
+     * line through the grid's middle (pinned corner + half the extent, rounded down), `d` blocks off that edge at a
+     * block's centre (an integer `/tp`), looking at the middle 20 blocks over the feet.
+     * Each row counts the shell's CUBES drawn (`shellCubeShare`: of the whole pack, the far side's included, so it
+     * reads ~50 percent from one side when every visible cube is drawn) and the share of the model's VISIBLE
+     * silhouette drawn (`visibleShare`: shell pixels with the cull / without it, from the same camera - what a
+     * device reading by eye measures), with `visibleBand` the same share at the low and high ends of the device's
+     * measured ceiling spread (`ACTOR_DRAW_CEILING_SPREAD_BLOCKS`). Round 25f: the predictions quoted to the device were
+     * cube shares (20-50 percent where the Pixel drew the model whole), the sim's pessimism (COL-03).
      */
     async walkAway(step: AnyStep, ctx: StepContext) {
       const from = Number(step['from'] ?? 40), to = Number(step['to'] ?? 120), stride = Math.max(1, Number(step['step'] ?? 10));
       const bearings = Math.max(1, Math.floor(Number(step['bearings'] ?? 1)));
+      const cardinal = step['cardinal'] === true;
       const placed = placedOf(ctx);
       const centre = { x: (placed.from.x + placed.to.x + 1) / 2, y: (placed.from.y + placed.to.y) / 2, z: (placed.from.z + placed.to.z + 1) / 2 };
       const halfX = (placed.to.x + 1 - placed.from.x) / 2, halfZ = (placed.to.z + 1 - placed.from.z) / 2;
@@ -412,24 +430,45 @@ export function clientSteps(pack: CraftmaticPack, appearance: AddonAppearance, o
       const cubesOf = (e: SnapshotEntity): number => appearance.byType.get(e.typeId)?.cubeCount ?? 0;
       // Every shell cube the pack draws (each chunk type is placed once): an unloaded chunk counts as not drawn.
       const packShellCubes = [...appearance.byType.values()].filter(t => /_shell(_|$)/.test(t.typeId)).reduce((n, t) => n + t.cubeCount, 0);
-      type Row = { bearing: number; distance: number; full: number; hull: number; gone: number; disagree: number; shellCubes: number; shellCubesDrawn: number; entities: SnapshotEntity[] };
+      type Row = { bearing: number; side?: CardinalSide; distance: number; full: number; hull: number; gone: number; disagree: number; shellCubes: number; shellCubesDrawn: number; visibleShare: number; visibleBand: [number, number]; entities: SnapshotEntity[] };
       const rows: Row[] = [];
       const hulls = new Map<string, { lodDistance: number; cullBlocks: number; seenHull: boolean }>();
-      for (let b = 0; b < bearings; b++) {
-        // Bearing 0 is the low-x / low-z corner diagonal, `half` (the footprint's half diagonal) from the centre.
-        const a = Math.PI * 5 / 4 + b * 2 * Math.PI / bearings;
-        const u = b === 0 ? { x: -Math.SQRT1_2, z: -Math.SQRT1_2 } : { x: Math.cos(a), z: Math.sin(a) };
-        const edge = b === 0 ? half : Math.min(Math.abs(u.x) > 1e-9 ? halfX / Math.abs(u.x) : Infinity, Math.abs(u.z) > 1e-9 ? halfZ / Math.abs(u.z) : Infinity);
-        const bearingDeg = Math.round(((a * 180 / Math.PI) % 360 + 360) % 360);
-        for (let d = from; d <= to + 1e-9; d += stride) {
+      // The walk's lines: bearings round the centre, or the device protocol's four sides.
+      type Line = { bearingDeg: number; side?: CardinalSide; feet: (d: number) => Vec3; look: (feet: Vec3) => Vec3 };
+      const lines: Line[] = [];
+      if (cardinal) {
+        const w = placed.to.x + 1 - placed.from.x, l = placed.to.z + 1 - placed.from.z;
+        const mx = placed.from.x + Math.floor(w / 2), mz = placed.from.z + Math.floor(l / 2);
+        const at = (x: number, z: number): Vec3 => ({ x: x + 0.5, y: placed.from.y, z: z + 0.5 });
+        const look = (feet: Vec3): Vec3 => ({ x: mx, y: feet.y + CARDINAL_LOOK_UP_BLOCKS, z: mz });
+        lines.push({ bearingDeg: 180, side: 'W', feet: d => at(placed.from.x - d, mz), look }, { bearingDeg: 270, side: 'N', feet: d => at(mx, placed.from.z - d), look },
+          { bearingDeg: 0, side: 'E', feet: d => at(placed.from.x + w + d, mz), look }, { bearingDeg: 90, side: 'S', feet: d => at(mx, placed.from.z + l + d), look });
+      } else {
+        for (let b = 0; b < bearings; b++) {
+          // Bearing 0 is the low-x / low-z corner diagonal, `half` (the footprint's half diagonal) from the centre.
+          const a = Math.PI * 5 / 4 + b * 2 * Math.PI / bearings;
+          const u = b === 0 ? { x: -Math.SQRT1_2, z: -Math.SQRT1_2 } : { x: Math.cos(a), z: Math.sin(a) };
+          const edge = b === 0 ? half : Math.min(Math.abs(u.x) > 1e-9 ? halfX / Math.abs(u.x) : Infinity, Math.abs(u.z) > 1e-9 ? halfZ / Math.abs(u.z) : Infinity);
           // `d` is the distance from the model's edge, as a child walks it; the camera-to-root distances are per actor.
-          const feet = { x: centre.x + u.x * (edge + d), y: placed.from.y, z: centre.z + u.z * (edge + d) };
+          lines.push({ bearingDeg: Math.round(((a * 180 / Math.PI) % 360 + 360) % 360), feet: d => ({ x: centre.x + u.x * (edge + d), y: placed.from.y, z: centre.z + u.z * (edge + d) }), look: feet => ({ x: centre.x, y: feet.y + PLAYER_EYE_HEIGHT, z: centre.z }) });
+        }
+      }
+      const many = cardinal || bearings > 1;
+      // The visible share: the shell's drawn pixels under a ceiling over its pixels with none, from this camera.
+      const shellPixels = (ceilingBlocks: number): number => clientSnapshot(ctx.sim.engine, appearance, ctx.player, client(ctx), { ...VISIBLE_SHARE_SIZE, uvFloor: options.uvFloor ?? 'v', lod: options.lod ?? true, ceilingBlocks, include: id => /_shell(_|$)/.test(id), ...(options.fovDeg ? { fovDeg: options.fovDeg } : {}) }).metrics.drawnPixels;
+      for (const line of lines) {
+        const { bearingDeg } = line;
+        for (let d = from; d <= to + 1e-9; d += stride) {
+          const feet = line.feet(d);
           teleport(ctx.sim.host, ctx.player, feet);
           ctx.player.onGround = true;
-          lookAt(ctx.player, { x: centre.x, y: feet.y + PLAYER_EYE_HEIGHT, z: centre.z });
+          lookAt(ctx.player, line.look(feet));
           await ctx.run(1);
-          const shot = shotOf(ctx, `walk-away-${bearings > 1 ? `b${String(bearingDeg).padStart(3, '0')}-` : ''}${String(Math.round(d)).padStart(3, '0')}`);
+          const shot = shotOf(ctx, `walk-away-${line.side ? `${line.side}-` : bearings > 1 ? `b${String(bearingDeg).padStart(3, '0')}-` : ''}${String(Math.round(d)).padStart(3, '0')}`);
           keep(ctx, 'frames', shot);
+          const all = shellPixels(Infinity);
+          const of = (ceiling?: number): number => (all ? r2(shellPixels(ceiling ?? ACTOR_DRAW_CEILING_BLOCKS) / all) : 0);
+          const visibleShare = of(), visibleBand: [number, number] = [of(ACTOR_DRAW_CEILING_SPREAD_BLOCKS.low), of(ACTOR_DRAW_CEILING_SPREAD_BLOCKS.high)];
           const m = shot.metrics;
           for (const e of m.entities) {
             if (e.lodDistance === undefined) continue;
@@ -438,18 +477,18 @@ export function clientSteps(pack: CraftmaticPack, appearance: AddonAppearance, o
             hulls.set(e.id, h);
           }
           const shells = m.entities.filter(isShell);
-          rows.push({ bearing: bearingDeg, distance: d, full: m.entities.filter(e => e.state === 'full').length, hull: m.entities.filter(e => e.state === 'hull').length, gone: m.entities.filter(e => e.state === 'gone').length, disagree: m.entities.filter(e => e.cullDisagree).length,
-            shellCubes: packShellCubes, shellCubesDrawn: shells.filter(e => e.state !== 'gone').reduce((n, e) => n + cubesOf(e), 0), entities: m.entities });
+          rows.push({ bearing: bearingDeg, ...(line.side ? { side: line.side } : {}), distance: d, full: m.entities.filter(e => e.state === 'full').length, hull: m.entities.filter(e => e.state === 'hull').length, gone: m.entities.filter(e => e.state === 'gone').length, disagree: m.entities.filter(e => e.cullDisagree).length,
+            shellCubes: packShellCubes, shellCubesDrawn: shells.filter(e => e.state !== 'gone').reduce((n, e) => n + cubesOf(e), 0), visibleShare, visibleBand, entities: m.entities });
         }
       }
       const share = (r: Row): number => (r.shellCubes ? r2(r.shellCubesDrawn / r.shellCubes) : 0);
-      ctx.state['walkAway'] = rows.map(r => ({ ...(bearings > 1 ? { bearing: r.bearing } : {}), distance: r.distance, full: r.full, hull: r.hull, gone: r.gone, disagree: r.disagree, shellCubeShare: share(r) }));
+      ctx.state['walkAway'] = rows.map(r => ({ ...(many ? { bearing: r.bearing } : {}), ...(r.side ? { side: r.side } : {}), distance: r.distance, full: r.full, hull: r.hull, gone: r.gone, disagree: r.disagree, shellCubeShare: share(r), visibleShare: r.visibleShare, visibleBand: r.visibleBand }));
       // The model's own shell may not vanish whole while the child stands within sight of it (round 24a, 21065 at 400 %),
       // from any bearing walked.
       for (const bearing of [...new Set(rows.map(r => r.bearing))]) {
         const mine = rows.filter(r => r.bearing === bearing);
         const vanished = vanishVerdict(mine.map(r => ({ distance: r.distance, shellDrawn: r.entities.filter(e => isShell(e) && e.state !== 'gone').length, shellTotal: r.entities.filter(isShell).length })));
-        if (vanished) ctx.violate({ invariant: 'model-vanishes', message: `from ${vanished.distance} blocks off its edge${bearings > 1 ? ` (bearing ${bearing} degrees)` : ''} none of the model's ${vanished.shellTotal} shell actors draws (each root past the actor draw ceiling): the model has vanished whole within ${VANISH_EDGE_BLOCKS} blocks`, evidence: { ...vanished, ...(bearings > 1 ? { bearing } : {}) } });
+        if (vanished) ctx.violate({ invariant: 'model-vanishes', message: `from ${vanished.distance} blocks off its edge${many ? ` (bearing ${bearing} degrees)` : ''} none of the model's ${vanished.shellTotal} shell actors draws (each root past the actor draw ceiling): the model has vanished whole within ${VANISH_EDGE_BLOCKS} blocks`, evidence: { ...vanished, ...(many ? { bearing } : {}) } });
       }
       // A hull is planned to be seen for a chunk of travel before its actor culls (bedrock-lod-hull.ts); a switch at or
       // past the REALISED cull (the box times the size) is a hull that never draws.
@@ -457,7 +496,7 @@ export function clientSteps(pack: CraftmaticPack, appearance: AddonAppearance, o
         if (h.lodDistance >= h.cullBlocks) ctx.violate({ invariant: 'lod-switch-under-cull', message: `${id}: the LOD hull switches at ${h.lodDistance} blocks but the actor culls at ${r2(h.cullBlocks)} (realised box): the hull is never drawn`, evidence: { id, lodDistance: h.lodDistance, cullBlocks: h.cullBlocks } });
       }
       const never = [...hulls].filter(([, h]) => !h.seenHull && h.lodDistance < h.cullBlocks).length;
-      ctx.note(`walk-away ${from}..${to} by ${stride} (client ${client(ctx).profile.name}): ${rows.map(r => `${bearings > 1 ? `b${r.bearing} ` : ''}${r.distance}: ${r.full}/${r.hull}/${r.gone}${r.disagree ? ` (${r.disagree} cull 3-D/horizontal disagree)` : ''}${r.shellCubes ? ` shell ${Math.round(share(r) * 100)} percent` : ''}`).join('; ')} (full/hull/gone); ${hulls.size} actor(s) with a hull${never ? `, ${never} whose hull the walk never reached (switch under the cull, but past ${to} blocks from the edge)` : ''}`);
+      ctx.note(`walk-away ${from}..${to} by ${stride} (client ${client(ctx).profile.name}): ${rows.map(r => `${r.side ? `${r.side} ` : bearings > 1 ? `b${r.bearing} ` : ''}${r.distance}: ${r.full}/${r.hull}/${r.gone}${r.disagree ? ` (${r.disagree} cull 3-D/horizontal disagree)` : ''}${r.shellCubes ? ` visible ${Math.round(r.visibleShare * 100)} percent (${Math.round(r.visibleBand[0] * 100)}-${Math.round(r.visibleBand[1] * 100)}), cubes ${Math.round(share(r) * 100)} percent` : ''}`).join('; ')} (full/hull/gone; visible = share of the model's silhouette drawn, the band at the device's ceiling spread; cubes = of the whole pack, far side included); ${hulls.size} actor(s) with a hull${never ? `, ${never} whose hull the walk never reached (switch under the cull, but past ${to} blocks from the edge)` : ''}`);
     },
   };
 }
@@ -476,13 +515,17 @@ export function coasterCameraScenarios(pack: CraftmaticPack, profile: ClientProf
   });
 }
 
-/** The `walk-away` scenario: place at `size`, walk from `from` to `to` blocks off the model's edge (COL-03 / FID-03). */
-export function walkAwayScenarios(pack: CraftmaticPack, size: number, from: number, to: number, stride = 10, bearings = 1): Scenario[] {
+/**
+ * The `walk-away` scenario: place at `size`, walk from `from` to `to` blocks off the model's edge (COL-03 / FID-03);
+ * `options.cardinal` walks the device protocol's four sides instead of the bearings.
+ */
+export function walkAwayScenarios(pack: CraftmaticPack, size: number, from: number, to: number, stride = 10, bearings = 1, options: { cardinal?: boolean } = {}): Scenario[] {
   if (!pack.placement.sizes.includes(size)) return [];
+  const cardinal = !!options.cardinal;
   return [{
-    name: `walk-away-${size}`,
-    description: `Place at ${size} percent and look back from ${from} to ${to} blocks off the edge${bearings > 1 ? ` on ${bearings} bearings` : ''}: each actor full / hull / gone from the drawn camera.`,
-    steps: [{ kind: 'place', size, rotation: 0 }, { kind: 'wait', ticks: 40 }, { kind: 'walkAway', from, to, step: stride, ...(bearings > 1 ? { bearings } : {}) }, { kind: 'undo' }],
+    name: `walk-away-${size}${cardinal ? '-sides' : ''}`,
+    description: `Place at ${size} percent and look back from ${from} to ${to} blocks off the edge${cardinal ? ' from the middle of each side (W, N, E, S)' : bearings > 1 ? ` on ${bearings} bearings` : ''}: each actor full / hull / gone from the drawn camera, and the share of the visible model drawn.`,
+    steps: [{ kind: 'place', size, rotation: 0 }, { kind: 'wait', ticks: 40 }, { kind: 'walkAway', from, to, step: stride, ...(cardinal ? { cardinal: true } : bearings > 1 ? { bearings } : {}) }, { kind: 'undo' }],
     allowLines: [...CRAFTMATIC_ALLOWED_LINES], yieldingLines: [...CRAFTMATIC_YIELDING_LINES],
   }];
 }

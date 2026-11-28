@@ -25,7 +25,7 @@ import { actorLodState } from '../web/src/sim/adapters/craftmatic/snapshot.js';
 import { craftmaticHandlers } from '../web/src/sim/adapters/craftmatic/child-play.js';
 import { readCraftmaticPack } from '../web/src/sim/adapters/craftmatic/pack-facts.js';
 import { packAppearance } from '../web/src/sim/adapters/craftmatic/drawn.js';
-import { clientSteps, coasterCameraScenarios, craftmaticSeatCamera } from '../web/src/sim/adapters/craftmatic/client-steps.js';
+import { clientSteps, coasterCameraScenarios, craftmaticSeatCamera, walkAwayScenarios } from '../web/src/sim/adapters/craftmatic/client-steps.js';
 import { coasterReplayWorld } from '../scripts/_coaster_replay.js';
 import { COASTER_TEST_ORIGIN } from '../web/src/sim/adapters/craftmatic/coaster.js';
 
@@ -382,9 +382,12 @@ describe('the LOD switch and the cull from the camera', () => {
     expect(actorLodState(entry, 70, 60, 60, true).state).toBe('hull');
     expect(actorLodState(entry, 70, 60, 60, false).state).toBe('full');
     expect(actorLodState(entry, 70, 75, 75, true).state).toBe('gone');
-    // A tall root: culled in 3-D, drawn horizontally - reported, the 3-D verdict taken.
-    const tall = actorLodState(entry, 70, 75, 50, true);
-    expect(tall.state).toBe('gone'); expect(tall.cullDisagree).toBe(true);
+    // A tall root: past the ceiling in 3-D, inside it horizontally - the horizontal verdict taken, the disagreement
+    // reported. Pixel 25f: 21065's f0_1_n1 chunk, 85.7 blocks from the eye in 3-D and 67.8 horizontally from 40
+    // blocks off the east edge, was drawn (the tall tower in `L21065-E-40.jpg`) beside its sibling one row down.
+    const tall = actorLodState(entry, 70, 85.7, 67.8, true);
+    expect(tall.state).not.toBe('gone'); expect(tall.cullDisagree).toBe(true);
+    expect(actorLodState(entry, 70, 77.7, 76.0, true).state).toBe('gone');
   });
 });
 
@@ -629,6 +632,57 @@ describe.skipIf(!havePacks)('the coaster camera on the round-30m 10303 (corpus)'
     for (const x of drop) expect(Math.abs(x.lead! / (x.speed! * TICK_SECONDS) - ahead)).toBeLessThan(0.5);
     expect(r.violations.some(v => v.invariant === 'camera-on-own-seat' && Number((v.evidence as { lead: number }).lead) > 0.5)).toBe(true);
   }, 120_000);
+});
+
+// ─── The round-25f landmark packs at 400 %, when this machine has them (COL-03, TODO(cull-400-sim) closed) ───
+
+const PACKS_25F = 'C:/git/craftmatic/output/device-round-2026-11-25f/packs';
+const have25f = existsSync(`${PACKS_25F}/21061-notredame-de-paris.mcaddon`);
+
+/** How the Pixel drew a landmark from one spot in round 25f, by eye (`pixel-25f/notes.md`, `shots/L<set>-<side>-<d>.jpg`). */
+type Reading = 'whole' | 'most' | 'half' | 'nothing';
+/** The share of the model's visible silhouette each reading means (a "nothing" still draws the base plate's strip). */
+const READING_BAND: Record<Reading, [number, number]> = { whole: [0.85, 1], most: [0.55, 1], half: [0.25, 0.7], nothing: [0, 0.25] };
+/** Round 25f, per side: the reading at 10, 20, 30, 40 (and 50 where shot) blocks off that edge. */
+const DEVICE_25F: Record<string, { file: string; sides: Record<'W' | 'N' | 'E' | 'S', Reading[]> }> = {
+  '21061': { file: '21061-notredame-de-paris', sides: { W: ['whole', 'whole', 'whole', 'whole', 'nothing'], N: ['whole', 'whole', 'whole', 'whole'], E: ['whole', 'whole', 'whole', 'nothing'], S: ['whole', 'whole', 'whole', 'whole'] } },
+  '21063': { file: '21063-neuschwanstein-castle', sides: { W: ['whole', 'whole', 'whole', 'whole', 'whole'], N: ['most', 'most', 'most', 'most'], E: ['most', 'most', 'most', 'most'], S: ['whole', 'whole', 'whole', 'whole'] } },
+  '21065': { file: '21065-sagrada-familia', sides: { W: ['whole', 'whole', 'whole', 'most', 'nothing'], N: ['most', 'most', 'most', 'most'], E: ['most', 'most', 'most', 'most'], S: ['whole', 'whole', 'whole', 'half'] } },
+};
+/**
+ * The spots where the nominal ceiling (70, horizontal) misreads the device and only the measured BAND holds: the
+ * chunk columns there sit 69.6 (21061 E-40: the apse, gone on the device), 73.1-73.4 (21063 S-40: the castle,
+ * drawn) and 71.5-72.5 (21065 N-40: the crossing, drawn) blocks from the camera - inside the 69-73.5 spread.
+ */
+const BAND_ONLY_25F = new Set(['21061 E-40', '21063 S-40', '21065 N-40']);
+
+describe.skipIf(!have25f)('the 400 % landmark walk-away against Pixel round 25f (corpus)', () => {
+  for (const [set, { file, sides }] of Object.entries(DEVICE_25F)) {
+    it(`${set} at 400 percent: the visible share drawn from each 25f spot matches the device reading (whole / most / half / nothing)`, async () => {
+      const b = readFileSync(`${PACKS_25F}/${file}.mcaddon`);
+      const addon = await readAddon(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, set);
+      const pack = readCraftmaticPack(addon)!;
+      const [scenario] = walkAwayScenarios(pack, 400, 10, 50, 10, 1, { cardinal: true });
+      expect(scenario).toBeDefined();
+      const r = await runScenario(scenario!, [addon], { handlers: { ...craftmaticHandlers(pack, addon), ...clientSteps(pack, packAppearance(addon), { lod: true }, 'pixel') }, prepare: (sim, player) => { attachClient(sim, player, 'pixel'); } });
+      const rows = r.state['walkAway'] as Array<{ side?: string; distance: number; visibleShare?: number; visibleBand?: [number, number] }> | undefined;
+      expect(rows, r.steps.filter(s => !s.ok).map(s => s.error).join('; ')).toBeDefined();
+      const misread: string[] = [];
+      for (const [side, readings] of Object.entries(sides)) {
+        readings.forEach((reading, i) => {
+          const d = (i + 1) * 10, spot = `${set} ${side}-${d}`;
+          const row = rows!.find(x => x.side === side && x.distance === d);
+          const [lo, hi] = READING_BAND[reading];
+          const v = row?.visibleShare, band = row?.visibleBand;
+          // The band [share at the spread's low ceiling, share at its high one] always holds the device's reading.
+          const bandOk = !!band && band[0] <= hi + 1e-9 && band[1] >= lo - 1e-9;
+          const nominalOk = v !== undefined && v >= lo - 1e-9 && v <= hi + 1e-9;
+          if (!bandOk || (!BAND_ONLY_25F.has(spot) && !nominalOk)) misread.push(`${spot} device ${reading}: sim ${v} band ${JSON.stringify(band)}`);
+        });
+      }
+      expect(misread).toEqual([]);
+    }, 600_000);
+  }
 });
 
 /** A SimEntity is importable (the facade path the client wraps is the host's): the type is used by the world helper. */

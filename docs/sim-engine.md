@@ -51,10 +51,24 @@ the tap round is for, and the round's findings come back as quirks and
 regression scenarios (below).
 
 First-person raster snapshots use the exporter's measured collision-box
-draw-distance policy and full 3-D eye-to-actor-root distance. Horizontal
-distance alone is wrong for tall shells whose roots sit above their roofs.
-This policy remains an estimate from the documented 100% device measurements;
-it does not prove scaled actor visibility or reproduce every graphics setting.
+draw-distance policy on the HORIZONTAL eye-to-actor-root distance (quirk
+`actor-draw-ceiling`): Pixel round 2026-11-25f drew 400 % landmark chunks
+80-90 blocks from the eye in 3-D (67-73 horizontally) beside their siblings a
+cell row down, so the root's height does not count. The ceiling itself spread
+from 69 to 73.5 blocks in that round (`ACTOR_DRAW_CEILING_SPREAD_BLOCKS`,
+TODO(cull-spread)). It does not reproduce every graphics setting.
+
+A walk-away (`--scenario=walk-away`) reports, per spot, the share of the
+model's VISIBLE silhouette drawn (`visibleShare`: shell pixels with the cull
+over the same picture with none) with its band at the two ends of that spread
+(`visibleBand`), beside the share of the shell's cubes drawn (`shellCubeShare`,
+of the whole pack, the far side included: ~50 percent from one side of a model
+drawn whole). Compare a device reading by eye with the visible share, never
+with the cube share: round 25f's predictions were cube shares (20-50 percent)
+where the Pixel drew the landmarks whole. `--sides` walks the device
+protocol's W/N/E/S spots (`side.sh`: the middle of each edge, `/tp` to a block
+centre, looking at the middle 20 blocks over the feet); test/sim-client.test.ts
+"25f" replays all 51 of round 25f's spots.
 The interactive Walker's full model view is a separate rendering surface.
 Snapshots apply each entity's `minecraft:scale` to its final cubes and
 bone/cube pivots through the shared `worldFaces` actor transform. Placement
@@ -869,7 +883,7 @@ case runs the 30m pack (`output/device-round-2026-10-08m/packs-6a8c7121`):
 | `milano-chase-400-30m` (VEH-06) | cuboids fill the 400 % chase view; 50/100/200 % framed (wingspan 410/410/540 of 900 px) | OPEN: the drawn camera 58 blocks from the root, past the hull's 54-block LOD switch: the coarse hull spans screen x -1.64..1.65 and covers 56 percent; 50/100/200 % span +-0.38/0.38/0.51 |
 | `mclaren-walls-30m` (SEAT-05) | set down at -3.04, 0, 0.48 from the root, beyond the west wall | reproduced on the 30m pack (-3.04, 0, 0.48); FIXED 2026-10-11 (`vehicleEgress` `lineClear`: a set-down must be reached from the seat): 0.43, 0, 4.29, ahead of the car in the gap |
 | `top-east-fall-10261-30m` (COL-01) | +z along the top to pin + (79.5, 43.6, 27.7), then +x: falls 42+; at z 16.1 holds at x 83.70 | OPEN: ends the +z walk at (79.7, 43.63, 27.7), falls 43 from x 80.4; z 16.1 holds at 83.7 |
-| `shell-unseen-400-10261-30m` (COL-03) | from 40 west of the pin only figures and cars | OPEN: shell chunks drawn 0 of 6 (nearest root 87 blocks, cull 70), 5 of 12 other actors |
+| `shell-unseen-400-10261-30m` (COL-03) | from 40 west of the pin only figures and cars | OPEN: shell chunks drawn 0 of 6 (nearest root 87 blocks, cull 70), 5 of 12 other actors; since the horizontal cull (2026-11-28) 1-2 of 6 west-edge chunks, 53-111 of 20,006 cubes (roots 102 blocks up), judged as "no shell" under 1 percent (`SHELL_SLIVER_SHARE`); OK on the current pack |
 | `milano-mount-reach-200-30m` (VEH-17) | no Mount prompt at the nose; it appears ~3 blocks from the root (30n, with the hull hit box: the hold mounts within 12 of the root only, never at the nose 16 out or a wingtip) | reproduced on the 30m pack (nothing picked beside the nose or a wingtip) AND on the 30n pack (the hull box is picked, the hold refused beyond the 12-block root reach, quirk `interact-root-reach`; from 12 out it boards, as on the Pixel); FIXED 2026-10-12 by board points (bedrock-vehicle.ts `BOARD`): hold and tap board from beside the nose and the wingtip |
 | `milano-mount-reach-400-30n` (VEH-17) | 400 %: the hold mounts from 6 and 12 blocks of the root, never from 16, 24, 32 | reproduced on the 30n pack (hold refused at the nose 31.6 and the wingtip 63 from the root); FIXED by the board points: hold and tap board at both |
 | `xwing-air-park-30m` (SEAT-05) | the parked engines touch the child | KNOWN-UNREPRODUCED: set-down (-7.16 along the nose) and park match exactly, but the body clears the drawn tail (engine glow included) by 0.50 - the device did not measure the gap and the sim has no drawn-skin model. Since 2026-10-11 the float set-down keeps `FLOAT_MARGIN` 1.5 (current pack: -8.16 along the nose, 1.50 clear) - a precaution, not a reproduction |

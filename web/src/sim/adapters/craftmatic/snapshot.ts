@@ -7,8 +7,9 @@
  * A snapshot applies the device's actor cull through `entityRenderCullBlocks`
  * (quirks `actor-draw-ceiling` and `cull-by-collision-box`, whose registry
  * values ARE that function's constants `ACTOR_DRAW_CEILING_BLOCKS` and
- * `RENDER_CULL_BLOCKS_PER_UNIT`): an actor farther than its cull from the eye
- * is not drawn, as on the phones.
+ * `RENDER_CULL_BLOCKS_PER_UNIT`): an actor whose root is farther than its cull
+ * from the eye, measured HORIZONTALLY (Pixel round 2026-11-25f), is not drawn,
+ * as on the phones.
  * Cuboid faces only - the colliders are invisible and the ground is not drawn.
  *
  * `clientSnapshot` is the picture the PHONE shows: rendered from the DRAWN
@@ -18,7 +19,7 @@
  * `UvFloorModel` `v`), coplanar fights flagged as hatch pixels (quirk
  * `coplanar-hatching`), each entity's LOD hull switched by the drawn
  * camera's distance to its root (quirk `lod-switch-camera-root`) and the cull
- * read in 3-D with the horizontal reading reported beside it (TODO(cull)).
+ * read horizontally with the 3-D reading reported beside it.
  */
 
 import { worldFaces, type AuditActor, type WorldFace } from '../../../engine/bedrock-geometry-faces.js';
@@ -80,13 +81,12 @@ export function firstPersonSnapshot(engine: SimEngine, appearance: AddonAppearan
     if (e.isPlayer) continue;
     const entry = appearance.byType.get(e.typeId);
     // Measured: the cull follows the CAMERA, not the player (the 200 % shell
-    // was drawn 50.34 blocks from its root and gone at 75.82). Whether the
-    // device measures that distance in 3D or horizontally is NOT separated by
-    // that evidence; the snapshot takes the 3D camera-to-root distance.
-    // TODO(cull): settle 3D vs horizontal with a probe that varies only height.
+    // was drawn 50.34 blocks from its root and gone at 75.82), and it is
+    // HORIZONTAL: Pixel round 2026-11-25f drew landmark chunks 80-90 blocks from
+    // the eye in 3-D (67-73 horizontally) beside their siblings a cell row down.
     // At 100 % a small box uses the 64-block floor and no actor exceeds the
     // measured 70-block ceiling; geometry and visible_bounds do not extend it.
-    const rootDistance = Math.hypot(e.location.x - eye.x, e.location.y - eye.y, e.location.z - eye.z);
+    const rootDistance = Math.hypot(e.location.x - eye.x, e.location.z - eye.z);
     if (!entry || rootDistance > entityRenderCullBlocks(e.collisionSize())) continue;
     actors.push({ typeId: e.typeId, kind: 'entity', entry, at: e.location, yawDeg: e.rotation.y, scale: e.scale() });
   }
@@ -109,13 +109,21 @@ export interface ClientSnapshotOptions {
   paintHatch?: boolean;
   /** Decoded face atlases by resource path (a figure's face print); without them a decal cube draws its swatch shade. */
   atlases?: ReadonlyMap<string, RasterTexture>;
+  /**
+   * The actor draw ceiling the cull uses (default `ACTOR_DRAW_CEILING_BLOCKS`): the walk-away asks what the picture
+   * is at either end of the device's measured spread (`ACTOR_DRAW_CEILING_SPREAD_BLOCKS`), and `Infinity` for no ceiling.
+   */
+  ceilingBlocks?: number;
+  /** Draw only the entity types this keeps (default all): a picture of one model's shell. */
+  include?: (typeId: string) => boolean;
 }
+
 
 /** One drawn entity's cull and LOD reading. */
 export interface SnapshotEntity {
   typeId: string;
   id: string;
-  /** Camera-to-root distance, 3-D (the snapshot's verdict) and horizontal (reported). */
+  /** Camera-to-root distance, 3-D (reported) and horizontal (the snapshot's verdict). */
   dist3d: number; distHorizontal: number;
   /** The realised cull distance (`entityRenderCullBlocks` of the realised box). */
   cullBlocks: number;
@@ -123,7 +131,7 @@ export interface SnapshotEntity {
   state: 'full' | 'hull' | 'gone';
   /** The entity's LOD switch distance, when it ships a hull. */
   lodDistance?: number;
-  /** The 3-D and horizontal readings give DIFFERENT cull verdicts here (TODO(cull): unsettled, reported, the 3-D one taken). */
+  /** The 3-D and horizontal readings give DIFFERENT cull verdicts here (reported; the horizontal one is taken, Pixel 25f). */
   cullDisagree: boolean;
 }
 
@@ -148,14 +156,16 @@ export interface SnapshotMetrics {
 export interface ClientSnapshotResult { rgb: Uint8Array; width: number; height: number; camera: DrawnCamera; metrics: SnapshotMetrics; /** Per pixel: view depth (blocks) of the nearest opaque face, Infinity for sky. */ depth: Float32Array }
 
 /**
- * One actor's cull and LOD reading from a camera: culled past its realised cull (3-D, the horizontal reading
- * reported), the hull past its switch distance when it ships one and `lod` is on.
+ * One actor's cull and LOD reading from a camera: culled past its realised cull measured HORIZONTALLY (Pixel round
+ * 2026-11-25f: chunks 80-90 blocks from the eye in 3-D, 67-73 horizontally, were drawn; the 3-D verdict is reported
+ * beside it), the hull past its switch distance when it ships one and `lod` is on. The switch stays 3-D: it is the
+ * render controller's Molang `query.distance_from_camera` (quirk `lod-switch-camera-root`), not the actor cull.
  */
 export function actorLodState(entry: AddonAppearance['byType'] extends Map<string, infer E> ? E : never, cullBlocks: number, dist3d: number, distHorizontal: number, lod: boolean): Pick<SnapshotEntity, 'state' | 'lodDistance' | 'cullDisagree'> {
   const gone3d = dist3d > cullBlocks, goneH = distHorizontal > cullBlocks;
   const lodDistance = entry.groups.find(g => g.lodDistance !== undefined)?.lodDistance;
   const hull = lod && lodDistance !== undefined && dist3d > lodDistance && entry.groups.some(g => g.far);
-  return { state: gone3d ? 'gone' : hull ? 'hull' : 'full', ...(lodDistance !== undefined ? { lodDistance } : {}), cullDisagree: gone3d !== goneH };
+  return { state: goneH ? 'gone' : hull ? 'hull' : 'full', ...(lodDistance !== undefined ? { lodDistance } : {}), cullDisagree: gone3d !== goneH };
 }
 
 /** The faces of actors drawn full and actors drawn as their hull, one actor list (the hull actors' face indices offset past the full ones). */
@@ -190,11 +200,12 @@ export function clientSnapshot(engine: SimEngine, appearance: AddonAppearance, p
   const entities: SnapshotEntity[] = [];
   for (const e of engine.loadedEntities(player.dimension)) {
     if (e === player) continue;
+    if (options.include && !options.include(e.typeId)) continue;
     const entry = appearance.byType.get(e.typeId);
     if (!entry) continue;
     const p = client.drawnPose(e);
     const dist3d = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z), distHorizontal = Math.hypot(p.x - eye.x, p.z - eye.z);
-    const cullBlocks = entityRenderCullBlocks(e.collisionSize());
+    const cullBlocks = entityRenderCullBlocks(e.collisionSize(), options.ceilingBlocks);
     const s = actorLodState(entry, cullBlocks, dist3d, distHorizontal, lod);
     entities.push({ typeId: e.typeId, id: e.id, dist3d, distHorizontal, cullBlocks, ...s });
     if (s.state === 'gone') continue;
