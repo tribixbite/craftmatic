@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BlockGrid } from '@craft/schem/types.js';
-import { DOOR_MAX_OFF_GRID_DEG, FIGURE_UPRIGHT_MAX_TILT_DEG, applySceneDoors, discoverSceneActors, doorBlockForColor, isDoorLeafDescription, measureSceneAccess, recommendAccessScale, recommendDoorExportScale, runtimeDoorCandidates, sceneFloorPoint, actorGroundLdu, groundLiftWarning, settleLooseAccessories, sceneGridPoint, tiltDegOf, yawForFacing } from '../web/src/engine/bedrock-scene-actors.js';
+import { DOOR_MAX_OFF_GRID_DEG, FIGURE_UPRIGHT_MAX_TILT_DEG, applySceneDoors, discoverSceneActors, doorBlockForColor, isDoorLeafDescription, measureSceneAccess, recommendAccessScale, recommendDoorExportScale, runtimeDoorCandidates, sceneFloorPoint, actorGroundLdu, groundLiftWarning, groundedSceneFrame, sceneRowsNeeded, settleLooseAccessories, sceneGridPoint, tiltDegOf, yawForFacing } from '../web/src/engine/bedrock-scene-actors.js';
 import type { SceneAccessMeasurement, SceneOpening } from '../web/src/engine/bedrock-scene-actors.js';
 import { createPartGeometryProvider } from '../web/src/engine/ldraw-part-geometry.js';
 import { LDU_PER_BLOCK } from '../web/src/engine/lego-scale.js';
@@ -407,6 +407,31 @@ describe('sceneFloorPoint', () => {
     const plate = { x: 0, y: -8 / LDU_PER_BLOCK, z: 0, scale: 1, cellXZ: LDU_PER_BLOCK, cellY: LDU_PER_BLOCK };
     expect(actorGroundLdu(plate, 0)).toBe(0);
     expect(actorGroundLdu(frame, NaN)).toBeNaN();
+  });
+
+  it('grounds the frame on the model underside so the shell lands on the pin plane, not the voxel row (WAND-07)', () => {
+    // 5582's shape: the voxel row 0 is the integer cell holding the lowest geometry, its underside 0.40 of a cell over
+    // that row's centre (LDraw y -0.40 cells) - the shell drew 0.40 over the grass. Grounded, the underside is at 0.
+    const row = { x: 0, y: 0, z: 0, scale: 1, cellXZ: LDU_PER_BLOCK, cellY: LDU_PER_BLOCK, lowestLdu: -0.4 * LDU_PER_BLOCK, highestLdu: -9.4 * LDU_PER_BLOCK };
+    const underside = -0.4 * LDU_PER_BLOCK;
+    expect(sceneGridPoint(row, [0, underside, 0])[1]).toBeCloseTo(0.4, 9);
+    const g = groundedSceneFrame(row, underside);
+    expect(sceneGridPoint(g, [0, underside, 0])[1]).toBeCloseTo(0, 9);
+    // x and z, the scale and the cells are the voxelizer's: only the height moves.
+    expect([g.x, g.z, g.scale, g.cellXZ, g.cellY]).toEqual([0, 0, 1, LDU_PER_BLOCK, LDU_PER_BLOCK]);
+    // The figures' and seats' frame (`sceneFloorPoint` from `actorGroundLdu`) is now the shell's own.
+    const seat: [number, number, number] = [0, -3 * LDU_PER_BLOCK, 0];
+    expect(sceneFloorPoint(g, actorGroundLdu(g, underside), seat)[1]).toBeCloseTo(sceneGridPoint(g, seat)[1], 9);
+    // The top moved DOWN 0.4 here: still within the grid's rows. A model sunk 0.46 under its row moves UP and its top
+    // can need one more row than the voxel grid has (`sceneRowsNeeded`, padded by `padGridTop`).
+    expect(sceneRowsNeeded(g)).toBe(9);
+    const sunk = { ...row, lowestLdu: 0.46 * LDU_PER_BLOCK, highestLdu: -9.4 * LDU_PER_BLOCK };
+    expect(sceneRowsNeeded(groundedSceneFrame(sunk, 0.46 * LDU_PER_BLOCK))).toBe(10);
+    // Figures under the model by more than half a cell keep the shell over them: the lowest voxelized point is the floor.
+    const lineUp = { ...row, lowestLdu: 1.18 * LDU_PER_BLOCK };
+    expect(sceneGridPoint(groundedSceneFrame(lineUp, 0), [0, 1.18 * LDU_PER_BLOCK, 0])[1]).toBeCloseTo(0, 9);
+    // No underside (a whole-model vehicle): the frame is left as it is.
+    expect(groundedSceneFrame(row, NaN)).toBe(row);
   });
 
   it('warns of a ground lift only when there is an underside to lift (no "NaN cells" for a whole-model vehicle)', () => {

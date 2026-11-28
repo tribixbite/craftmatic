@@ -163,7 +163,11 @@ const MAX_DIM = 384; // Modern Minecraft supports builds up to 4096; 384 is a pr
 export interface VoxelizeResult {
   grid: BlockGrid;
   /** Source-cell origin and resampling scale, for source-aligned component exports. */
-  gridOrigin?: { x: number; y: number; z: number; scale: number; cellXZ: number; cellY: number };
+  gridOrigin?: {
+    x: number; y: number; z: number; scale: number; cellXZ: number; cellY: number;
+    /** The lowest and highest point of the voxelized geometry (LDraw y, down: `lowestLdu` is the LARGER), when known. */
+    lowestLdu?: number; highestLdu?: number;
+  };
   brickCount: number;
   uniqueColors: number;
   dimensions: { w: number; h: number; l: number };

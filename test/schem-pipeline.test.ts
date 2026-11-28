@@ -32,7 +32,9 @@ import { slidePathLdu } from '../web/src/engine/bedrock-rides.js';
 import { readAddon } from '../web/src/sim/pack/pack.js';
 import { readCraftmaticPack } from '../web/src/sim/adapters/craftmatic/pack-facts.js';
 import { craftmaticHandlers } from '../web/src/sim/adapters/craftmatic/child-play.js';
-import { SLIDE_SEAT_OVER_DRAWN } from '../web/src/sim/adapters/craftmatic/play.js';
+import { SLIDE_SEAT_OVER_DRAWN, placedOf, staticDrawn } from '../web/src/sim/adapters/craftmatic/play.js';
+import { packAppearance } from '../web/src/sim/adapters/craftmatic/drawn.js';
+import { teleport } from '../web/src/sim/script-host/facades.js';
 import { runScenario } from '../web/src/sim/scenario/runner.js';
 
 /** Hollow stone box (sealed interior) inside a 1-cell air margin. */
@@ -266,17 +268,54 @@ describe('runSchemPipeline — bricks source, playable add-on', () => {
     // model stands exactly on the pin plane: never inside the grass.
     expect(figs[1]!.y).toBeCloseTo(sceneFloorPoint(frame, PLATE_BOTTOM_LDU, [400, PLATE_BOTTOM_LDU, 0])[1], 6);
     expect(figs[1]!.y).toBeCloseTo(0, 6);
-    // The one on the baseplate would stand a plate up in that frame (0.15),
-    // but the shell and its colliders are laid in the GRID frame
-    // (`sceneGridPoint`), where this baseplate is drawn from -0.15 to 0 and
-    // lies under the pin plane, so no collider carries it. The export sets the
-    // figure down on the surface under its feet (`resolveFigureSpawn`): the
-    // ground at 0, which is the drawn plate's top - not 0.15 above it, where
-    // it used to fall from at placement.
+    // The one on the baseplate stands a plate up (0.15). Until 2026-11-28 the shell and its colliders were laid in
+    // the voxel GRID frame, where this baseplate was drawn from -0.15 to 0, under the pin plane, and the figure was
+    // set down on the ground at 0. The export now grounds the entity frame on the model's underside (WAND-07,
+    // `groundedSceneFrame`): the plate is drawn from 0 to 0.15 and the figure stands on its collider, whose top is
+    // the plate's rounded out to the collider forms' sixteenth (3/16).
     expect(sceneFloorPoint(frame, PLATE_BOTTOM_LDU, [0, PLATE_TOP_LDU, 0])[1]).toBeCloseTo(plate, 6);
-    expect(figs[0]!.y).toBeCloseTo(sceneGridPoint(frame, [0, PLATE_TOP_LDU, 0])[1], 6);
-    expect(figs[0]!.y).toBeCloseTo(0, 6);
+    expect(Math.abs(figs[0]!.y - plate)).toBeLessThanOrEqual(1 / 16);
+    expect(figs[0]!.y).toBeGreaterThanOrEqual(plate - 1e-6);
   }, 120_000);
+
+  it('lays the model\'s underside ON the pin plane when it falls mid-cell, its colliders with it (WAND-07: the row-0 half cell)', async () => {
+    // The voxel grid's row 0 is the INTEGER cell holding the lowest geometry (cells centred on integers), so a shell
+    // placed in that frame drew its underside anywhere in [-0.5, +0.5) blocks of the pin: 5582 0.40 over it, its
+    // 8-LDU raise 0.46 under it (2026-11-28). The export now grounds the frame on the underside itself, and every
+    // actor laid in it - the shell, its colliders, the figures - moves together. Two baseplates, one whose underside
+    // is 0.39 of a cell UNDER the voxel row's centre and one 0.3 OVER it (LDraw y down; cell = one block here).
+    seedDatTexts(Object.entries(PARTS).map(([id, t]) => [`${id}.dat`, t] as const));
+    const plate = 8 / LDU_PER_BLOCK;
+    for (const underside of [21, -16]) {
+      const r = await runSchemPipeline(brickInput([{ part: '3029.dat', color: 2, x: 0, y: underside, z: 0, rot: I }], 'mcaddon'));
+      const addon = await readAddon(r.bytes!, `floor-${underside}`);
+      const pack = readCraftmaticPack(addon)!;
+      const appearance = packAppearance(addon);
+      const handlers = {
+        ...craftmaticHandlers(pack, addon),
+        /** The lowest drawn point of the placed model and the height a player dropped on the plate's centre stands at. */
+        async measureFloor(_step: unknown, ctx: Parameters<ReturnType<typeof craftmaticHandlers>[string]>[1]) {
+          const placed = placedOf(ctx);
+          const drawn = staticDrawn(ctx, appearance, pack);
+          ctx.state['drawnFloor'] = Math.min(...drawn.map(d => d.box.y0)) - placed.anchor.y;
+          ctx.state['drawnTop'] = Math.max(...drawn.map(d => d.box.y1)) - placed.anchor.y;
+          const cx = (placed.from.x + placed.to.x + 1) / 2, cz = (placed.from.z + placed.to.z + 1) / 2;
+          teleport(ctx.sim.host, ctx.player, { x: cx, y: placed.anchor.y + 1, z: cz });
+          await ctx.run(40);
+          ctx.state['standAt'] = ctx.player.location.y - placed.anchor.y;
+        },
+      };
+      const run = await runScenario({ name: 'floor', steps: [{ kind: 'place', size: 100, rotation: 0 }, { kind: 'wait', ticks: 40 }, { kind: 'measureFloor' }], invariants: [] },
+        [addon], { handlers });
+      expect(run.steps.filter(s => !s.ok).map(s => s.error)).toEqual([]);
+      const floor = run.state['drawnFloor'] as number, top = run.state['drawnTop'] as number, stand = run.state['standAt'] as number;
+      // The drawn plate spans 0 .. one plate: its underside on the pin plane, to float noise.
+      expect(floor, `underside at LDraw y ${underside}`).toBeCloseTo(0, 3);
+      expect(top).toBeCloseTo(plate, 3);
+      // Its collider carries a player at the drawn top, to the collider forms' sixteenth.
+      expect(Math.abs(stand - top), `player stands at ${stand} on a plate drawn to ${top}`).toBeLessThanOrEqual(1 / 16 + 1e-6);
+    }
+  }, 240_000);
 
   it('runs a slide\'s rider IN the chute it draws when row-zero rounding differs from the model underside', async () => {
     seedDatTexts(Object.entries(PARTS).map(([id, t]) => [`${id}.dat`, t] as const));
