@@ -94,7 +94,7 @@ export const SEAT_HIT_BOX: { readonly width: number; readonly height: number; re
  *     `WALL_MARGIN`); collider blocks have no selection box, so a tap's ray reaches a seat through an invisible wall,
  *     and the runtime boards only a seat with no collider between it and the eye (the cells the seat's own box
  *     stands in are its chair, never a wall);
- *   - `COOLDOWN_TICKS` 6: one tap boards once (a finger's hit can repeat within a few ticks, the interactives' rate).
+ *   - `COOLDOWN_TICKS` 6: one tap boards a seat once, per player and seat (a finger's hit can repeat within a few ticks, the interactives' rate).
  * An occupied seat is never boarded and never refused silently: the action bar says who has it.
  */
 export const SEAT_TAP = {
@@ -1185,8 +1185,10 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
     }
     try { if (player.getComponent('minecraft:riding')?.entityRidingOn) return; } catch { /* on foot */ }
     const now = Number(system.currentTick ?? tick);
-    if (now - (lastSeatTap.get(player.id) ?? -1e9) < ST.cooldownTicks) return;
-    lastSeatTap.set(player.id, now);
+    // One finger, one seat: a repeated hit on the SAME seat within the cooldown is the same tap (another seat is a new one).
+    const tapKey = `${player.id}:${seat.id}`;
+    if (now - (lastSeatTap.get(tapKey) ?? -1e9) < ST.cooldownTicks) return;
+    lastSeatTap.set(tapKey, now);
     const riders = ridersOf(seat);
     if (riders.length) { say(player, riders.some((r: any) => types.has(r?.typeId)) ? ST.text.figure : ST.text.taken); return; }
     let head: any, l: any;

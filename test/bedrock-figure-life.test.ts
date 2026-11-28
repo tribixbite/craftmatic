@@ -903,6 +903,18 @@ describe('a tap on a furniture seat (SEAT-04)', () => {
     expect(player.ridingOn).toBe(seat);
   });
 
+  it('boards the next seat a child taps right after leaving one (the cooldown is per seat)', () => {
+    const h = tapHost();
+    const { seat, player } = scene(h);
+    const next = h.spawn('craftmatic:a_seat', { x: 5.5, y: 0.45, z: 4.5 });
+    h.run(1);
+    tap(h.engine, player, seat); h.run(1);
+    expect(player.ridingOn).toBe(seat);
+    h.unseat(player); player.location = { x: 5.5, y: 0, z: 6.5 };
+    tap(h.engine, player, next); h.run(1);
+    expect(player.ridingOn).toBe(next);
+  });
+
   it('refuses a seat someone sits on, on the action bar, never silently', () => {
     const h = tapHost();
     const { seat, player } = scene(h);
