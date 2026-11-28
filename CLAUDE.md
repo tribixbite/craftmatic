@@ -703,6 +703,8 @@ Generate · Import · Upload · Gallery · Comparison · Map · Tiles · **LEGO*
   `groundedSceneFrame` moves the frame once, before anything is placed, so shell, colliders, doors, rides and
   margins move together; what reads voxels AS ROWS (`alignVoxelGrid`, vanilla doors) keeps the integer row
   (`voxelRowY`). A half-cell float also bought border margins ("a surface 0.48 blocks up" at the edge).
+  The underside is the MODEL's (`groundLdu`, figures left out), never the lowest voxel: 10316's two lying figures'
+  hair 27 LDU under its plates hung the whole model 0.5 over the grass when the lowest point grounded it.
 - **Heights of what stands or sits on a model are measured from the frame the
   shell is laid in** (`actorGroundLdu`): the voxel grid holds figures too, so a
   figure line-up standing under the model's base (42652, 1.18 cells) lifts the

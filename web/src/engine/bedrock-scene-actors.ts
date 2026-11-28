@@ -1020,17 +1020,17 @@ export function actorGroundLdu(frame: SceneGridFrame, groundLdu: number): number
  * stood on it and now agree with the shell. The voxel grid's own ROWS are not moved: what reads voxels as rows
  * (aligning a separately voxelized grid, cutting vanilla doors into the coloured-block export) keeps the integer frame.
  *
- * The underside is the model's own (`groundLdu`), or - when figures under it reach more than half a cell lower, the
- * `actorGroundLdu` case - the lowest voxelized point (`lowestLdu`), so a raised shell stays over the figures under it.
- * No underside (NaN: a whole-model vehicle, whose bricks are no scene) leaves the frame as it is.
+ * The underside is ALWAYS the model's own (`groundLdu`, which leaves figures out): figure geometry under it does not
+ * lift the model. Upright display line-ups under the base are raised onto it before the grid is built
+ * (`raiseFiguresToModelUnderside`); what is left under it (10316: two lying figures' hair 27 LDU under its base
+ * plates) sinks into the ground. Grounding on the lowest voxelized point instead hung 10316's plates 0.5 blocks over
+ * the grass on that hair (simulator `model-grounded`, round 28b packs). Once grounded, the grid's bottom IS the
+ * underside, so `actorGroundLdu` over the grounded frame agrees with it. No underside (NaN: a whole-model vehicle,
+ * whose bricks are no scene) leaves the frame as it is.
  */
 export function groundedSceneFrame(frame: SceneGridFrame, groundLdu: number): SceneGridFrame {
   if (!Number.isFinite(groundLdu)) return frame;
-  const lowest = frame.lowestLdu;
-  const underside = lowest !== undefined && Number.isFinite(lowest)
-    ? (lowest > groundLdu + frame.cellY / 2 ? lowest : groundLdu)
-    : actorGroundLdu(frame, groundLdu);
-  return { ...frame, y: -underside / frame.cellY };
+  return { ...frame, y: -groundLdu / frame.cellY };
 }
 
 /**
