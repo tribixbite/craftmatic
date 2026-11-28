@@ -92,13 +92,16 @@ export const SEAT_HIT_BOX: { readonly width: number; readonly height: number; re
  *     (Creative 7.25, Survival 3.25 to a 0.5 box, quirk `tap-is-hit`), so this only refuses what no child's tap is;
  *   - `SIGHT_MARGIN_BLOCKS` 0.3: the line from the eye to the seat ends this far short of it (the interactives'
  *     `WALL_MARGIN`); collider blocks have no selection box, so a tap's ray reaches a seat through an invisible wall,
- *     and the runtime boards only a seat with no collider between it and the eye (the cells the seat's own box
- *     stands in are its chair, never a wall);
+ *     and the runtime boards only a seat with no collider between it and the eye;
+ *   - `FRAME_MARGIN_BLOCKS` 0.75: cells within this of the seat's tap box are its own furniture, never a wall (the
+ *     interactives' `PART_MARGIN` at 100 %): the colliders of a bed's footboard or a chair's arms stand round the
+ *     box, rounded up to their sixteenths, and a line over the drawn footboard passes through them (76457's Bed,
+ *     tap-seats-100 2026-11-28: refused "behind a wall" from the only spot that sees it);
  *   - `COOLDOWN_TICKS` 6: one tap boards a seat once, per player and seat (a finger's hit can repeat within a few ticks, the interactives' rate).
  * An occupied seat is never boarded and never refused silently: the action bar says who has it.
  */
 export const SEAT_TAP = {
-  REACH_BLOCKS: 7.5, SIGHT_MARGIN_BLOCKS: 0.3, COOLDOWN_TICKS: 6,
+  REACH_BLOCKS: 7.5, SIGHT_MARGIN_BLOCKS: 0.3, FRAME_MARGIN_BLOCKS: 0.75, COOLDOWN_TICKS: 6,
   TEXT: {
     taken: 'Someone is already sitting here.',
     figure: 'Someone is sitting here - step right up to the seat and they will make room.',
@@ -112,6 +115,8 @@ export interface SeatTapConfig {
   box: { width: number; height: number; pivot: [number, number, number] };
   reach: number;
   sightMargin: number;
+  /** Cells within this of the seat's tap box are its own furniture (`SEAT_TAP.FRAME_MARGIN_BLOCKS`). */
+  frameMargin: number;
   cooldownTicks: number;
   /** Further seat types a tap boards that figures never borrow (the wand's "Add seat here" seat). */
   extraTypes: string[];
@@ -124,6 +129,7 @@ export function seatTapConfig(extraTypes: readonly string[] = [], given?: Partia
     box: given?.box ?? { width: SEAT_HIT_BOX.width, height: SEAT_HIT_BOX.height, pivot: [...SEAT_HIT_BOX.pivot] },
     reach: given?.reach ?? SEAT_TAP.REACH_BLOCKS,
     sightMargin: given?.sightMargin ?? SEAT_TAP.SIGHT_MARGIN_BLOCKS,
+    frameMargin: given?.frameMargin ?? SEAT_TAP.FRAME_MARGIN_BLOCKS,
     cooldownTicks: given?.cooldownTicks ?? SEAT_TAP.COOLDOWN_TICKS,
     extraTypes: [...extraTypes],
     text: { ...SEAT_TAP.TEXT, ...(given?.text ?? {}) },
@@ -1198,9 +1204,10 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
     const near = { x: Math.max(box.x0, Math.min(head.x, box.x1)), y: Math.max(box.y0, Math.min(head.y, box.y1)), z: Math.max(box.z0, Math.min(head.z, box.z1)) };
     if (Math.hypot(near.x - head.x, near.y - head.y, near.z - head.z) > ST.reach) return;
     if (body) {
-      // The seat's own cells (its chair's colliders) are never a wall; a line to the seat point or to the box's
-      // nearest point that crosses no other collider is a seat in plain view.
-      const own = (bx: number, by: number, bz: number): boolean => bx >= Math.floor(box.x0) && bx <= Math.floor(box.x1) && by >= Math.floor(box.y0) && by <= Math.floor(box.y1) && bz >= Math.floor(box.z0) && bz <= Math.floor(box.z1);
+      // The seat's own furniture (cells within `frameMargin` of its box) is never a wall; a line to the seat point or
+      // to the box's nearest point that crosses no other collider is a seat in plain view.
+      const m = ST.frameMargin ?? 0.75;
+      const own = (bx: number, by: number, bz: number): boolean => bx + 1 > box.x0 - m && bx < box.x1 + m && by + 1 > box.y0 - m && by < box.y1 + m && bz + 1 > box.z0 - m && bz < box.z1 + m;
       let pb: any;
       try { const p = player.location; pb = { x0: p.x - 0.3, x1: p.x + 0.3, y0: p.y, y1: p.y + 1.8, z0: p.z - 0.3, z1: p.z + 0.3 }; } catch { pb = undefined; }
       let clear = false;

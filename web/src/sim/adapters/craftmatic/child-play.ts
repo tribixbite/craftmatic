@@ -64,6 +64,8 @@ export const CRAFTMATIC_YIELDING_LINES: readonly RegExp[] = [/\[Brick Wand\].*10
 export const SEAT_TAP_REACH = 2.75;
 /** The most furniture seats one `tapSeats` step taps (a big house ships dozens; the first are judged). */
 const SEAT_TAP_MAX = 24;
+/** Ticks between one seat tap and the next (past the runtime's per-seat cooldown, `SEAT_TAP.COOLDOWN_TICKS` 6). */
+const SEAT_TAP_PAUSE_TICKS = 10;
 /** How long the child waits at an occupied seat for its figure to make room (figures.js yields within a few seconds). */
 const SEAT_TAP_YIELD_TICKS = 100;
 /**
@@ -282,7 +284,7 @@ function extraHandlers(pack: CraftmaticPack, appearance: AddonAppearance): Recor
         if (!e.valid || e.isPlayer || FIGURE_TYPE.test(e.typeId) || types.has(e.typeId)) continue;
         drawn.push(...(entityDrawn(appearance, e) ?? []));
       }
-      const opaque = drawn.filter(d => !d.glass).map(d => d.box);
+      const opaque = drawn.filter(d => !d.glass).map(d => d.box), glass = drawn.filter(d => d.glass).map(d => d.box);
       const f = placed.sizePct / 100;
       const labelOf = (s: SimEntity): string => pack.placement.actors.find(x => x.typeId === s.typeId && Math.hypot(a.x + x.x * f - s.location.x, a.z + x.z * f - s.location.z) < 0.05)?.label ?? s.typeId;
       const all = [...engine.entities.values()].filter(e => e.valid && types.has(e.typeId));
@@ -302,7 +304,15 @@ function extraHandlers(pack: CraftmaticPack, appearance: AddonAppearance): Recor
           const u = { x: d.x / len, y: d.y / len, z: d.z / len };
           return !opaque.some(b => rayBox(eye, u, b, len - SIGHT_MARGIN) !== undefined);
         };
-        const spots = approachSpots(engine, player, seat, SEAT_TAP_REACH, [], { aim: aimAt, anyPick: true }).filter(seen);
+        const throughGlass = (s: { feet: Vec3; aim: Vec3 }): boolean => {
+          const eye = { x: s.feet.x, y: s.feet.y + PLAYER_EYE_HEIGHT, z: s.feet.z };
+          const d = { x: s.aim.x - eye.x, y: s.aim.y - eye.y, z: s.aim.z - eye.z }, len = Math.hypot(d.x, d.y, d.z);
+          const u = { x: d.x / len, y: d.y / len, z: d.z / len };
+          return glass.some(b => rayBox(eye, u, b, len - SIGHT_MARGIN) !== undefined);
+        };
+        // A child steps where it sees the seat in the open before it looks through a window at it (a stable sort: nearest first otherwise).
+        const spots = approachSpots(engine, player, seat, SEAT_TAP_REACH, [], { aim: aimAt, anyPick: true }).filter(seen)
+          .sort((p, q) => Number(throughGlass(p)) - Number(throughGlass(q)));
         if (!spots.length) { ctx.note(`tap-boards-seat: ${label}: no free spot within ${SEAT_TAP_REACH} blocks sees it${sunk} - the MODEL's, not judged`); continue; }
         judged++;
         const s = spots[0]!;
@@ -319,7 +329,9 @@ function extraHandlers(pack: CraftmaticPack, appearance: AddonAppearance): Recor
           const on = player.ridingOn;
           const said = engine.timeline.entries.slice(since).filter(e => e.kind === 'actionbar').map(e => plainText(e.text)).pop();
           // Off again, back on the spot (a teleport dismounts, quirk `tp-dismounts`), for the next tap.
-          if (on) { teleport(ctx.sim.host, player, s.feet); await ctx.run(4); }
+          // Off again, then a moment (past the runtime's per-seat cooldown, `SEAT_TAP.COOLDOWN_TICKS`) before the next tap.
+          if (on) teleport(ctx.sim.host, player, s.feet);
+          await ctx.run(SEAT_TAP_PAUSE_TICKS);
           return { what: picked.entity ? (picked.entity === seat ? 'the seat' : picked.entity.typeId) : picked.blockedBy ?? 'nothing', ...(on ? { on } : {}), ...(said ? { said } : {}) };
         };
         const r = await tapAt(s.aim);
@@ -329,6 +341,9 @@ function extraHandlers(pack: CraftmaticPack, appearance: AddonAppearance): Recor
           ctx.note(`tap-boards-seat: ${label}: a tap ${from} seated the child${r.on === seat ? '' : ` on the seat beside it (${rel(r.on.location)})`}`);
           continue;
         }
+        // Refused "behind a wall" where the line from the eye passes drawn GLASS: the child sees the seat through a window
+        // it cannot reach through - the model's, noted.
+        if (r.said && !r.on && throughGlass(s)) { ctx.note(`tap-boards-seat: ${label}: seen only through drawn glass ${from}; the tap said "${r.said}" - the MODEL's, not judged`); judged--; continue; }
         if (seat.riderList().length && r.said) { ctx.note(`tap-boards-seat: ${label}: occupied (${seat.riderList().map(q => q.typeId).join(', ')}); the tap ${from} said "${r.said}"`); continue; }
         // Which fault it is: the same spot's tap at the seat entity's own pick box (where the device's Mount prompt
         // shows, Pixel round 28a's bench) - boarding there means the drawn seat lies outside the box; not boarding

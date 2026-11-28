@@ -947,9 +947,12 @@ describe('a tap on a furniture seat (SEAT-04)', () => {
 
   it('refuses a seat behind a collider wall (a tap ray passes colliders)', () => {
     const h = tapHost();
-    const { seat, player } = scene(h);
+    // The seat 3 blocks off, a wall a block clear of its furniture (`SEAT_TAP.FRAME_MARGIN_BLOCKS`) between.
+    const seat = h.spawn('craftmatic:a_seat', { x: 4.5, y: 0.45, z: 3.5 });
+    const player = h.addPlayer('Kid', { x: 4.5, y: 0, z: 6.5 });
+    h.run(2);
     h.fill({ x: 3, y: 0, z: 5 }, { x: 5, y: 2, z: 5 }, COLLIDER_BLOCK_ID);
-    lookAt(player, { x: 4.5, y: 0.45, z: 4.5 });
+    lookAt(player, { x: 4.5, y: 0.45, z: 3.5 });
     expect(pick(h.engine, player, 3).entity).toBe(seat);
     h.engine.emit('entityHitEntity', { damagingEntity: player, hitEntity: seat });
     h.run(2);
