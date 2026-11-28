@@ -156,8 +156,28 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   along x and along z in 1-block steps from 66 to 76 blocks, root height varied; compare with `visibleShare`, `--sides`).
 - Round 28a (Pixel 1.26.66.1, `output/device-round-2026-11-28a/pixel-28a/notes.md`, shots checked): 10316 seats - a TAP boards
   none (bench, figure seat: Mount prompt only; a 0.7 s hold boards); chair 3 and stool 1 take neither (chair only via the
-  Mount button; seated view inside geometry, collider headroom 0.32-0.38). `TODO(seat-tap)`: nothing answers a hit on a
-  furniture seat (SEAT-04 now PARTIAL). Moving parts: nothing confirmed (no prompt for lid_1/turnable_1; 2/3 unclear).
+  Mount button; seated view inside geometry, collider headroom 0.32-0.38). Moving parts: nothing confirmed (no prompt
+  for lid_1/turnable_1; 2/3 unclear).
+- SEAT-04 seat tap FIXED OFFLINE 2026-11-28 (worktree branch `worktree-agent-a2209812ad2a9a605`, commits fdeb45e9..af8bebc1,
+  not merged, device-unproved). Two causes, both reproduced: (1) nothing answered a hit on a furniture seat - figures.js
+  `seatTap` now boards it (occupied / behind a collider wall: action-bar refusal; a tap on a seated figure is its seat's,
+  one on a figure standing in front goes on to the seat); (2) the seat's only pick box (0.5 collision box ON the seat
+  point) floated over the drawn seat - 10316's shell is drawn 0.48 under the actors' frame (`TODO(grid-floor-half-cell)`),
+  so a tap on the cushion picked nothing (28a `seat1-low.jpg`); now `SEAT_HIT_BOX` 0.75 x 1 centred on the seat point.
+  Sim: `tap-seats-100` (child play, invariant `tap-boards-seat`: tap where the seat is DRAWN from a Survival spot within
+  2.75) and regression `seat-tap-10316-28a`. Before (28a pack) 0/7 boarded, every one "picked nothing" at the drawn seat
+  and "picked the seat, boarded nothing" at its own box; after (`output/seat-tap-aa03c45b/`, built at aa03c45b) 10316
+  7/7, 910004 7/7 (before 0/7), 76435 7/7 (before 0/7), 43267 5/5 (before 0/5, one bench tap took turnable_1), child
+  play 7/7 scenarios on all four, regressions `--sets=10316,910004,76435,43267` 4 OK. The favgate-41e9850b packs with
+  this tree's runtimes (`--runtime=tree`, old entity JSON): every remaining miss is a seat drawn 0.09-0.52 under its old
+  box (10797, 21360, 43267, 60380, 71040, 76269, 910047), fixed by a rebuild. DEVICE ROUND (Pixel, Survival, empty hand, 10316 at
+  100 % pinned 12600 -60 6000 from a pack built at af8bebc1 or later): from the 28a stand spots - stool `/tp @s 12618.5
+  -59.06 6002.5`, chair `12631.5 -59.25 6011.5`, figure seat `12610 -57.5 6010.5`, bench `12628 -55.19 6012.5` - TAP once
+  on the drawn cushion (not the air over it), then once more at the seat point: each must seat the player within a second
+  (HUD Position changes, dismount icon); a seated figure must say "Someone is sitting here - step right up ..." on the
+  action bar; also one HOLD each (must still seat), and record whether a chair tap seated the chair beside it (the chairs
+  stand 0.75 apart). Open: `TODO(seat-tap-manual)` (a pack with no figures.js), figure seats 0.43 over anything drawn
+  (`SEAT_BELOW_TORSO_LDU`), 10316's chairs under a drawn part at seated-eye height (the model's).
   Cleanup: 23 `/sdcard/Download/000-*.mcaddon` deleted; pack folders NOT deletable by adb (Permission denied): 2137 of
   ours unbound (`delete-list.txt`, 300k files), 64 ours bound (`kept-ours.txt`), 11 not ours. Settings -> Storage has only
   Select all over 81 pages; left for a decision (Select all + deselect 75 by tap, or leave).

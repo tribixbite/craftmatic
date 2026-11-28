@@ -769,7 +769,11 @@ Generate · Import · Upload · Gallery · Comparison · Map · Tiles · **LEGO*
   boarded nobody over three taps while `/ride` on it ran the chute (Pixel
   29c). Collider blocks have `selection_box: false`, so a tap's ray passes
   them - a seat inside a collider is reachable and `playerInteractWithBlock`
-  never fires for one; do not reach for a block handler.
+  never fires for one; do not reach for a block handler. Furniture seats
+  had no such handler until round 28a (figures.js `seatTap` now), and a pick
+  box must cover what is DRAWN: 10316's 0.5 seat box stood on the seat point
+  while the shell drew the chair 0.5 under it, so a tap on the cushion picked
+  nothing (`SEAT_HIT_BOX`; the sim taps the drawn seat, `tap-seats-100`).
 - **An LDraw part's origin is its TOP stud plane; the body runs to +Y (down).**
   A brick placed at y sits in [y, y+24], a plate in [y, y+8]; a brick ON a
   surface at s has its origin at s − 24. `54200` (Slope 31 1×1×⅔) is the

@@ -59,8 +59,8 @@ import { doorwayWalkSummary } from './interactive-walk.js';
 import { COCKPIT_CLIENT_LAGS, FREE_LOOK, NATIVE_HEADING_PROPERTY, NATIVE_STEER, cockpitCamera, cockpitLagFor, type CockpitClientLag, freeLookStart, freeLookStep, nativeSteerStart, nativeSteerStep, type FreeLookParams, type NativeSteerParams } from './vehicle-free-look.js';
 import { CAMERA_OWNER_TAG, CAMERA_SWEEP_TICKS, releaseOrphanCameras } from './camera-release.js';
 import { shareScriptWorld } from './player-roster.js';
-import { cellSpanLookup, figureLifeScript, FIGURE_TUNING, resolveFigureSpawn, separateFigureSpawns, type FigureSpawn, type SpanLookup } from './bedrock-figure-life.js';
-import { INTERACTIVE_FAMILY, INTERACTIVE_PROPERTY, OPEN_DEG, PASSAGE_KINDS, SWING_SECONDS, interactiveAnimation, interactiveBehavior, interactiveLangLines, interactiveRig, interactiveRuntimeItem, interactivesScript, interactiveHitboxes, interactiveNoun, separateHitboxes, INTERACTIVE_TURN_PROPERTY, INTERACTIVE_SIZE_PROPERTY, type InteractiveHitboxes, linkSharedDoorways, pairDoubleDoors, planInteractiveColliders, accessAvoidCells, captureDoorwayNeighbours, type InteractiveColliderPlan, INTERACTIVE_REACH_NOTE, type InteractiveRuntimeConfig, type InteractiveRuntimeItem, type SceneInteractive } from './bedrock-interactives.js';
+import { cellSpanLookup, figureLifeScript, FIGURE_TUNING, resolveFigureSpawn, seatTapConfig, separateFigureSpawns, type FigureSpawn, type SpanLookup } from './bedrock-figure-life.js';
+import { INTERACTIVE_FAMILY, INTERACTIVE_PROPERTY, OPEN_DEG, PASSAGE_KINDS, SWING_SECONDS, interactiveAnimation, interactiveBehavior, interactiveLangLines, interactiveRig, interactiveRuntimeItem, interactivesScript, interactiveHitboxes, interactiveNoun, separateHitboxes, SEAT_HIT_BOX, INTERACTIVE_TURN_PROPERTY, INTERACTIVE_SIZE_PROPERTY, type InteractiveHitboxes, linkSharedDoorways, pairDoubleDoors, planInteractiveColliders, accessAvoidCells, captureDoorwayNeighbours, type InteractiveColliderPlan, INTERACTIVE_REACH_NOTE, type InteractiveRuntimeConfig, type InteractiveRuntimeItem, type SceneInteractive } from './bedrock-interactives.js';
 declare const world: any;
 declare const system: any;
 declare const ModalFormData: any;
@@ -1093,6 +1093,11 @@ export function seatBehavior(id: string): unknown {
         'minecraft:damage_sensor': { triggers: [{ cause: 'all', deals_damage: 'no' }] },
         'minecraft:fire_immune': {},
         'minecraft:collision_box': { width: 0.5, height: 0.5 },
+        // What a tap or a hold picks (quirk `custom-hit-test-pick`): `SEAT_HIT_BOX`, half a block under the seat surface
+        // to half a block over it, so it covers the DRAWN seat (Pixel round 28a: the 0.5 collision box stood in the air
+        // over 10316's chair and stool, and a tap on the cushion passed under it). Declared in the BASE components only:
+        // a hit test re-declared by a size event is not picked (quirk `hit-test-size-event`), and it is not scaled.
+        'minecraft:custom_hit_test': { hitboxes: [{ ...SEAT_HIT_BOX, pivot: [...SEAT_HIT_BOX.pivot] }] },
         'minecraft:physics': { has_gravity: false, has_collision: false },
         'minecraft:pushable_by_block': {},
         // A figure the source seated rides too (placement.js addRider); the sit animation plays while it does.
@@ -3525,7 +3530,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
             }
             if (compiledIx.length) {
                 const items = buildIxItems();
-                interactiveConfig = { family: INTERACTIVE_FAMILY, property: INTERACTIVE_PROPERTY, label, dims: { width: colliders.grid.width, height: colliders.grid.height, length: colliders.grid.length }, colliders: { block: COLLIDER_BLOCK_ID, loState: colliderStates.lo, hiState: colliderStates.hi }, items, turnProperty: INTERACTIVE_TURN_PROPERTY, sizeProperty: INTERACTIVE_SIZE_PROPERTY };
+                interactiveConfig = { family: INTERACTIVE_FAMILY, property: INTERACTIVE_PROPERTY, label, dims: { width: colliders.grid.width, height: colliders.grid.height, length: colliders.grid.length }, colliders: { block: COLLIDER_BLOCK_ID, loState: colliderStates.lo, hiState: colliderStates.hi }, items, turnProperty: INTERACTIVE_TURN_PROPERTY, sizeProperty: INTERACTIVE_SIZE_PROPERTY, seatBox: { width: SEAT_HIT_BOX.width, height: SEAT_HIT_BOX.height, pivot: [...SEAT_HIT_BOX.pivot] } };
                 interactiveReport = compiledIx.map((c, k) => ({
                     type: c.typeId, kind: c.it.kind, part: c.it.part, label: c.label, parts: c.it.bricks.length, angleDeg: items[k]!.angle,
                     offGridDeg: c.it.offGridDeg, ...(items[k]!.opening ? { openingBlocks: items[k]!.opening } : {}),
@@ -4644,6 +4649,10 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         ...(creatorConfig ? { draftTypes: [creatorConfig.figureType] } : {}),
         seatTypes: scenerySeatTypes,
         ...(scenerySeatTypes.length ? { seatSafety: { lift: RIDE.SETDOWN_LIFT_BLOCKS, reach: RIDE.SETDOWN_REACH_BLOCKS, drop: RIDE.SETDOWN_DROP_BLOCKS } } : {}),
+        // A tap boards a furniture seat (SEAT-04) - the wand's "Add seat here" seat too, which figures never borrow.
+        // TODO(seat-tap-manual): a pack with neither figures nor furniture seats ships no figures.js, so its manual
+        // seat still boards only by a hold (and has no safe dismount either).
+        ...(scenerySeatTypes.length ? { seatTap: seatTapConfig(manualSeatId ? [`${PACK_NAMESPACE}:${manualSeatId}`] : []) } : {}),
         interactiveFamily: INTERACTIVE_FAMILY,
         colliders: placementColliders ? { block: placementColliders.block, loState: placementColliders.loState, hiState: placementColliders.hiState } : undefined,
         tuning: FIGURE_TUNING,

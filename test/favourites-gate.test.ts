@@ -73,6 +73,7 @@ describe('favourites gate', () => {
     const picked = regressionCasesForSets(REGRESSIONS, ['10261']);
     expect(picked.length).toBeGreaterThan(0);
     for (const c of picked) expect(c.newStem.startsWith('10261-')).toBe(true);
-    expect(regressionCasesForSets(REGRESSIONS, ['10316'])).toEqual([]);
+    expect(regressionCasesForSets(REGRESSIONS, ['11377'])).toEqual([]);
+    expect(regressionCasesForSets(REGRESSIONS, ['10316']).map(c => c.id)).toEqual(['seat-tap-10316-28a']);
   });
 });

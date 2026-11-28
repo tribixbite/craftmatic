@@ -69,6 +69,17 @@ export interface ApproachOptions {
    * closed cells before it taps again.
    */
   notWhere?: (feet: Vec3) => boolean;
+  /**
+   * Where the child's finger lands, from wherever it stands (default: the centre of the target's nearest pick box,
+   * `boxCentreAim`): the rings are searched round this point too. A furniture seat is tapped where the model DRAWS its
+   * seat, which need not be inside the seat entity's pick box (SEAT-04, Pixel round 28a).
+   */
+  aim?: (player: SimEntity, target: SimEntity) => Vec3;
+  /**
+   * Keep every standing spot within reach of the aim, whatever the tap's ray picks from it (default: only the spots
+   * from which it picks the target): for a check that judges what a tap at the aim picks.
+   */
+  anyPick?: boolean;
 }
 
 /**
@@ -116,10 +127,11 @@ export function findApproach(engine: SimEngine, player: SimEntity, target: SimEn
  */
 export function approachSpots(engine: SimEngine, player: SimEntity, target: SimEntity, reach = quirkValue('tap-is-hit', 'reachBlocks') - 0.5, exclude: readonly Vec3[] = [], options: ApproachOptions = {}, limit = Infinity): ApproachSpot[] {
   const saved = { loc: { ...player.location }, rot: { ...player.rotation } };
-  const a = boxCentreAim(player, target);
+  const aimAt = options.aim ?? boxCentreAim;
+  const a = aimAt(player, target);
   const rings = [...(options.inFront ? IN_FRONT_RINGS : []), 1.2, 1.8, 2.5, 3.2, 4].filter(r => r <= reach);
-  let found = searchSpots(engine, player, target, reach, exclude, options, limit, saved.loc, { centre: a, rings, top: a.y + APPROACH_LEVELS.above, bottom: a.y - PLAYER_EYE_HEIGHT - APPROACH_LEVELS.below, aim: boxCentreAim });
-  if (!found.length) {
+  let found = searchSpots(engine, player, target, reach, exclude, options, limit, saved.loc, { centre: a, rings, top: a.y + APPROACH_LEVELS.above, bottom: a.y - PLAYER_EYE_HEIGHT - APPROACH_LEVELS.below, aim: aimAt });
+  if (!found.length && !options.aim) {
     // A part BIGGER than the reach (a 400 % door: a 10-block box whose middle stands 5 blocks over its floor; 60380's
     // turntable, 3.7 blocks across): no spot is within reach of a box's centre, yet a tap picks it at any point of a
     // box within reach (quirk `tap-is-hit`), as a child taps the near part of a big door. Searched only when the
@@ -181,7 +193,7 @@ function searchSpots(engine: SimEngine, player: SimEntity, target: SimEntity, re
     if (options.notWhere?.(c.feet)) continue;
     player.location = { ...c.feet };
     lookAt(player, c.aim);
-    if (pick(engine, player).entity === target) found.push({ feet: c.feet, aim: c.aim, distance: c.distance });
+    if (options.anyPick || pick(engine, player).entity === target) found.push({ feet: c.feet, aim: c.aim, distance: c.distance });
   }
   return found;
 }

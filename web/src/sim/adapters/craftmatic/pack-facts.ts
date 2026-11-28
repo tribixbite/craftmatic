@@ -76,6 +76,11 @@ export interface CraftmaticPack {
   nativeMountTypes: string[];
   /** The scripts the pack ships (`scripts/*.js`). */
   scripts: string[];
+  /**
+   * The furniture seat types a child sits on (`scripts/figures.js` `seatTypes`: the chairs, benches, beds and figure
+   * seats the export found): what `tap-boards-seat` taps (SEAT-04). Empty for a pack with none.
+   */
+  sceneSeatTypes: string[];
 }
 
 const config = (pack: Pack, path: string): Record<string, unknown> | undefined => {
@@ -97,6 +102,7 @@ export function readCraftmaticPack(addon: Addon): CraftmaticPack | undefined {
     const ix = config(pack, 'scripts/interactives.js') as InteractiveRuntimeConfig | undefined;
     const rides = config(pack, 'scripts/rides.js') as { seatType?: string; rides?: Array<{ kind?: string; carType?: string; onVehicle?: string }> } | undefined;
     const funfair = config(pack, 'scripts/rides-funfair.js') as { seatType?: string; rides?: Array<{ kind?: string; carType?: string }>; constants?: Record<string, number> } | undefined;
+    const figures = config(pack, 'scripts/figures.js') as { seatTypes?: string[] } | undefined;
     const flyer = config(pack, 'scripts/flyer.js') as { mounts?: Array<{ cloudType?: string; summonTypes?: string[]; tapTypes?: string[] }> } | undefined;
     const nativeMountTypes: string[] = [], vehicleTypes: string[] = [];
     for (const [path, data] of pack.files) {
@@ -128,6 +134,7 @@ export function readCraftmaticPack(addon: Addon): CraftmaticPack | undefined {
       vehicleTypes,
       nativeMountTypes,
       scripts: [...pack.files.keys()].filter(p => /^scripts\/[^/]+\.js$/.test(p)),
+      sceneSeatTypes: [...(figures?.seatTypes ?? [])],
     };
   }
   return undefined;

@@ -348,6 +348,15 @@ export interface ColliderBodyProbe {
    */
   routeClear(dim: any, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, drop: number): boolean;
   /**
+   * Whether the straight line from `from` (an eye) to `to` crosses no collider form box and no other non-air block,
+   * short of the last `margin` blocks (the target's own frame). Cells `skip` names are never a wall (the target's own
+   * cell), nor is a box the player's own `body` (world box) overlaps: it stands round the player, not between
+   * (bedrock-interactives.ts `sightClear`, round 30h). Collider blocks have no selection box, so a tap's ray passes
+   * them (quirk `no-selection-box-passes-taps`): a runtime acting on a tap asks this before it acts through one.
+   */
+  sightClear(dim: any, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, margin: number,
+    skip?: (bx: number, by: number, bz: number) => boolean, body?: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }): boolean;
+  /**
    * The last-resort way out from `from` when no nearby point has a walk exit (`ESCAPE`): first the nearest standing
    * point WALK-CONNECTED to it (a breadth-first flood on a half-block lattice, every edge a `routeClear` walk, seeded
    * by the points within `seedReach` the body can step out to) that has a walk exit; else the model's EXTERIOR - the
@@ -576,7 +585,39 @@ export function colliderBodyProbe(kit: ColliderFormKit, loState: string, hiState
     return at;
   };
   const readSpan: ColliderBodyProbe['readSpan'] = (permutation) => kit.decodeStates(loState, permutation.getState(loState) as number, permutation.getState(hiState) as number);
-  return { readSpan, bodyFree, floorTop, hasWalkExit, routeClear, escape, settle };
+  /**
+   * Line of sight (`ColliderBodyProbe.sightClear`): samples every `SIGHT_SAMPLE` from `SIGHT_START` out to `margin`
+   * short of the end, the interactives runtime's own sampling (bedrock-interactives.ts `sightClear`: a 0.1 step finds
+   * a one-sixteenth band, the 0.3 start leaves the eye's own cell to `body`).
+   */
+  const SIGHT_SAMPLE = 0.1, SIGHT_START = 0.3;
+  const sightClear = (
+    dim: any, from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, margin: number,
+    skip?: (bx: number, by: number, bz: number) => boolean, body?: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number },
+  ): boolean => {
+    const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }, n = Math.hypot(d.x, d.y, d.z);
+    if (n < 1e-6) return true;
+    let last = '';
+    for (let s = SIGHT_START; s < n - margin; s += SIGHT_SAMPLE) {
+      const q = { x: from.x + d.x * s / n, y: from.y + d.y * s / n, z: from.z + d.z * s / n };
+      const bx = Math.floor(q.x), by = Math.floor(q.y), bz = Math.floor(q.z);
+      const key = `${bx},${by},${bz}`;
+      if (key === last) continue;
+      last = key;
+      if (skip?.(bx, by, bz)) continue;
+      // An unloaded block is not a wall the player could be looking through: the player stands next to it.
+      const boxes = boxesAt(dim, bx, by, bz);
+      if (!boxes) continue;
+      for (const w of boxes) {
+        if (!(q.x >= w[0] && q.x <= w[1] && q.y >= w[2] && q.y <= w[3] && q.z >= w[4] && q.z <= w[5])) continue;
+        // A box the player's own body overlaps (past a 1/64 sliver) stands AROUND the player, not between it and the target.
+        if (body && w[1] > body.x0 + 0.016 && w[0] < body.x1 - 0.016 && w[3] > body.y0 + 0.016 && w[2] < body.y1 - 0.016 && w[5] > body.z0 + 0.016 && w[4] < body.z1 - 0.016) continue;
+        return false;
+      }
+    }
+    return true;
+  };
+  return { readSpan, bodyFree, floorTop, hasWalkExit, routeClear, escape, settle, sightClear };
 }
 
 // ─── The blocks' definitions (the pack's `blocks/*.json`) ─────────────────────
