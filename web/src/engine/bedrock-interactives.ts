@@ -49,6 +49,7 @@ import { relayRounding } from './bedrock-collider-scale.js';
 import { DOORWAY_PASS_HEIGHT_LDU, DOORWAY_PASS_WIDTH_LDU, JUMP_HEIGHT_BLOCKS, PASSAGE_WIDTH_BLOCKS, PLAYER_WIDTH_BLOCKS } from './addon-scale.js';
 import { COLLIDER_BLOCK_ID, colliderState } from './bedrock-building-shell.js';
 import { COLLIDER_KIT, colliderBodyProbe, colliderFormKit, type ColliderFormKit } from './collider-form.js';
+import { SEAT_HIT_BOX } from './bedrock-figure-life.js';
 import { EMPTY_LAYER, LANDING_REACH, LANDING_RISE, LeakFlood, layerBoxes, parseFormState, type CellLayers } from './collider-clearance.js';
 
 declare const world: any;
@@ -1982,8 +1983,10 @@ export const worldHitBox = (origin: Vec3 | readonly number[], b: HitBox): WorldH
 /** Whether two boxes overlap by more than `eps` on every axis (touching is not overlapping). */
 export const hitBoxesOverlap = (a: WorldHitBox, b: WorldHitBox, eps = 0.01): boolean =>
   Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > eps && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > eps && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > eps;
-/** A seat entity's own tap box (`seatBehavior`: a 0.5 x 0.5 collision box standing on the seat point). */
-export const seatHitBox = (p: readonly number[]): WorldHitBox => ({ x0: p[0]! - 0.25, x1: p[0]! + 0.25, y0: p[1]!, y1: p[1]! + 0.5, z0: p[2]! - 0.25, z1: p[2]! + 0.25 });
+/** A furniture seat's tap box (bedrock-figure-life.ts `SEAT_HIT_BOX`, where its reasons are), re-exported for the hit-box separation. */
+export { SEAT_HIT_BOX };
+/** A seat entity's own tap box in the model frame (`SEAT_HIT_BOX` at the seat point `p`, 100 %). */
+export const seatHitBox = (p: readonly number[]): WorldHitBox => worldHitBox(p, SEAT_HIT_BOX);
 const SHRINK = 0.8, SHRINK_MIN = 0.08;
 
 /**
@@ -2132,6 +2135,11 @@ export interface InteractiveRuntimeConfig {
   /** The actor properties the rig's root follows: the placement's quarter turn and wand size. */
   turnProperty: string;
   sizeProperty: string;
+  /**
+   * A furniture seat's tap box relative to its origin (`SEAT_HIT_BOX`), for a tap `forward` hands on to a seat; the
+   * runtime falls back to the same values where an older pack's config lacks it.
+   */
+  seatBox?: { width: number; height: number; pivot: [number, number, number] } | undefined;
 }
 
 /** The dynamic properties the placement writes on a spawned interactive and the runtime keeps its state in. */
@@ -2680,12 +2688,16 @@ function interactivesRuntime(config: InteractiveRuntimeConfig, worldBlocks: type
       let seat = false;
       try { seat = seats && i === undefined && /_seat(_\d+)?$/.test(e.typeId || '') && !!e.getComponent('minecraft:rideable'); } catch { seat = false; }
       if (!(i !== undefined && pl) && !seat) continue;
+      // An occupied seat takes no forwarded tap (seat or rider, the tap was not for it): the part's refusal stands.
+      if (seat) { try { if ((e.getComponent('minecraft:rideable')?.getRiders?.() ?? []).length) continue; } catch { /* treat as free */ } }
       const l = e.location;
-      const boxes = seat ? [{ x0: l.x - 0.3, x1: l.x + 0.3, y0: l.y, y1: l.y + 0.6, z0: l.z - 0.3, z1: l.z + 0.3 }] : placedBoxes(e, config.items[i!]!, pl);
+      // The seat's own tap box (`SEAT_HIT_BOX`: what the device picks it by), the literals for an older pack's config.
+      const sb = config.seatBox ?? { width: 0.75, height: 1, pivot: [0, 0, 0] };
+      const boxes = seat ? [{ x0: l.x + sb.pivot[0] - sb.width / 2, x1: l.x + sb.pivot[0] + sb.width / 2, y0: l.y + sb.pivot[1] - sb.height / 2, y1: l.y + sb.pivot[1] + sb.height / 2, z0: l.z + sb.pivot[2] - sb.width / 2, z1: l.z + sb.pivot[2] + sb.width / 2 }] : placedBoxes(e, config.items[i!]!, pl);
       const t = Math.min(...boxes.map((b: any) => rayEntry(head, view, b)));
       if (!(t <= REACH) || (best && t >= best.t)) continue;
       if (seat) {
-        const c = { x: l.x, y: l.y + 0.3, z: l.z };
+        const c = { x: l.x, y: l.y + sb.pivot[1], z: l.z };
         const cell = { x: Math.floor(c.x), y: Math.floor(c.y), z: Math.floor(c.z) };
         if (!sightClear(e.dimension, head, c, (p: any) => Math.abs(p.x - cell.x) + Math.abs(p.y - cell.y) + Math.abs(p.z - cell.z) === 0, bodyBox(player))) continue;
       } else if (behindWall(player, e)) continue;

@@ -64,6 +64,72 @@ import type { SourceCell } from './bedrock-collider-scale.js';
  */
 export const SEAT_EGRESS = { NATIVE_REACH_BLOCKS: 2, RESEAT_LIMIT: 2, RESEAT_WINDOW_TICKS: 100 } as const;
 
+/**
+ * A furniture seat's tap box (`seatBehavior`'s `minecraft:custom_hit_test`; bedrock-interactives.ts re-exports it for
+ * the hit-box separation), relative to the seat point (the seat surface, the entity's origin): 0.75 wide - a minifig
+ * seat's two studs at 100 % - and a block tall CENTRED on the surface, so it covers the drawn cushion and the chair
+ * under it as well as the air a sitter's hips fill.
+ *
+ * Until 2026-11-28 the only pick box was the 0.5 x 0.5 collision box standing ON the seat point. Pixel round 28a
+ * (`output/device-round-2026-11-28a/pixel-28a/notes.md`, 10316 at 100 %, Survival): a chair and a stool took neither
+ * a tap nor a hold, because the box stood in the air over what the model draws - the chair's drawn seat plate and the
+ * stool's cushion 0.50 under their seat points (that pack draws its shell 0.48 under the actors' frame,
+ * `TODO(grid-floor-half-cell)`, which can leave a drawn seat anywhere up to half a block under its seat point) - and a
+ * tap on the cushion a child sees passed under the box (`shots/seat1-low.jpg`); the chair's Mount prompt showed only
+ * with the view pitched UP into the empty air over it (`seat3-clear.jpg`). Half a block under the surface reaches the
+ * drawn seat over that whole range. Not scaled by the wand: the seat entity is player-sized, and a hit-test box is
+ * neither multiplied by `minecraft:scale` nor picked when a size event re-declares it (quirks `custom-hit-test-pick`,
+ * `hit-test-size-event`).
+ */
+export const SEAT_HIT_BOX: { readonly width: number; readonly height: number; readonly pivot: [number, number, number] } = { width: 0.75, height: 1, pivot: [0, 0, 0] };
+
+/**
+ * A TAP on a furniture seat boards it (SEAT-04, `seatTap` in the runtime). On a touch screen a tap is a HIT
+ * (`entityHitEntity`, quirk `tap-is-hit`); only a press held ~0.5 s is the interact that mounts a vanilla rideable, and
+ * until 2026-11-28 nothing answered a hit on a furniture seat: Pixel round 28a tapped 10316's bench and a figure seat
+ * and got only the Mount prompt ~3 s later, while a 0.7 s hold seated (`shots/seat2-lp.jpg`, `seat6-lp.jpg`).
+ *   - `REACH_BLOCKS` 7.5: the eye to the seat's tap box. The device sends no hit from further than its own reach
+ *     (Creative 7.25, Survival 3.25 to a 0.5 box, quirk `tap-is-hit`), so this only refuses what no child's tap is;
+ *   - `SIGHT_MARGIN_BLOCKS` 0.3: the line from the eye to the seat ends this far short of it (the interactives'
+ *     `WALL_MARGIN`); collider blocks have no selection box, so a tap's ray reaches a seat through an invisible wall,
+ *     and the runtime boards only a seat with no collider between it and the eye (the cells the seat's own box
+ *     stands in are its chair, never a wall);
+ *   - `COOLDOWN_TICKS` 6: one tap boards once (a finger's hit can repeat within a few ticks, the interactives' rate).
+ * An occupied seat is never boarded and never refused silently: the action bar says who has it.
+ */
+export const SEAT_TAP = {
+  REACH_BLOCKS: 7.5, SIGHT_MARGIN_BLOCKS: 0.3, COOLDOWN_TICKS: 6,
+  TEXT: {
+    taken: 'Someone is already sitting here.',
+    figure: 'Someone is sitting here - step right up to the seat and they will make room.',
+    wall: 'The seat is behind a wall from here - step in front of it.',
+  },
+} as const;
+
+/** The seat-tap runtime's config (`FigureLifeConfig.seatTap`); `figureLifeScript` fills it from `SEAT_TAP` / `SEAT_HIT_BOX`. */
+export interface SeatTapConfig {
+  /** The seat entity's tap box, relative to its origin (`SEAT_HIT_BOX`). */
+  box: { width: number; height: number; pivot: [number, number, number] };
+  reach: number;
+  sightMargin: number;
+  cooldownTicks: number;
+  /** Further seat types a tap boards that figures never borrow (the wand's "Add seat here" seat). */
+  extraTypes: string[];
+  text: { taken: string; figure: string; wall: string };
+}
+
+/** The seat-tap config from `SEAT_TAP` and `SEAT_HIT_BOX`, keeping any field `given` already carries. */
+export function seatTapConfig(extraTypes: readonly string[] = [], given?: Partial<SeatTapConfig>): SeatTapConfig {
+  return {
+    box: given?.box ?? { width: SEAT_HIT_BOX.width, height: SEAT_HIT_BOX.height, pivot: [...SEAT_HIT_BOX.pivot] },
+    reach: given?.reach ?? SEAT_TAP.REACH_BLOCKS,
+    sightMargin: given?.sightMargin ?? SEAT_TAP.SIGHT_MARGIN_BLOCKS,
+    cooldownTicks: given?.cooldownTicks ?? SEAT_TAP.COOLDOWN_TICKS,
+    extraTypes: [...extraTypes],
+    text: { ...SEAT_TAP.TEXT, ...(given?.text ?? {}) },
+  };
+}
+
 /** Dynamic property holding a figure's home record (JSON string; see `FigureHome`). */
 export const FIGURE_HOME_PROPERTY = 'craftmatic:fig';
 
@@ -187,6 +253,8 @@ export interface FigureLifeConfig {
    * where it stands, once the wand releases it).
    */
   draftTypes?: string[] | undefined;
+  /** A tap on one of `seatTypes` (or `seatTap.extraTypes`) boards it (SEAT-04); `figureLifeScript` fills it where a config lacks it. */
+  seatTap?: SeatTapConfig | undefined;
   tuning: FigureTuning;
 }
 
@@ -1063,6 +1131,89 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
     }
   };
 
+  /**
+   * A tap boards a furniture seat (SEAT-04, `SEAT_TAP`). A tap is a HIT (`entityHitEntity`); a hold is the interact
+   * the device already turns into a mount, so only the hit is answered here. The hit lands on the seat, or on a
+   * figure: one sitting on a seat (its body box covers the seat's) makes that seat the one tapped, one standing in
+   * front of a seat (a seated figure stands up BESIDE its seat for a child who comes to it) hands the tap on along the
+   * view to the nearest seat behind it, as the interactives hand a tap on a figure to the part behind it. An
+   * occupied seat is refused on the action bar, a seat behind a collider wall too, else the player is seated
+   * (`addRider`, and the ride command where a client refuses it, as rides.js does).
+   */
+  const ST = config.seatTap;
+  const tapSeatTypes = new Set<string>([...config.seatTypes, ...(ST?.extraTypes ?? [])]);
+  const lastSeatTap = new Map<string, number>();
+  const say = (player: any, text: string): void => { try { player.onScreenDisplay?.setActionBar?.(text); } catch { /* left */ } };
+  const ridersOf = (seat: any): any[] => { try { return seat.getComponent('minecraft:rideable')?.getRiders?.() ?? []; } catch { return []; } };
+  /** The tap box of a seat in the world (`ST.box` at its origin). */
+  const seatBox = (l: any): { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number } => {
+    const b = ST!.box;
+    return { x0: l.x + b.pivot[0] - b.width / 2, x1: l.x + b.pivot[0] + b.width / 2, y0: l.y + b.pivot[1] - b.height / 2, y1: l.y + b.pivot[1] + b.height / 2, z0: l.z + b.pivot[2] - b.width / 2, z1: l.z + b.pivot[2] + b.width / 2 };
+  };
+  /** The ray's entry distance into a world box, or Infinity. */
+  const rayEntry = (o: any, d: any, b: any): number => {
+    let t0 = -Infinity, t1 = Infinity;
+    for (const [oo, dd, lo, hi] of [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z0, b.z1]] as number[][]) {
+      if (Math.abs(dd!) < 1e-12) { if (oo! < lo! || oo! > hi!) return Infinity; continue; }
+      const a = (lo! - oo!) / dd!, c = (hi! - oo!) / dd!;
+      t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c));
+    }
+    return t1 >= Math.max(t0, 0) ? Math.max(t0, 0) : Infinity;
+  };
+  /** The nearest of this pack's seats whose tap box the player's view ray enters within reach, or undefined. */
+  const seatOnRay = (player: any): any => {
+    let head: any, view: any, near: any[] = [];
+    try { head = player.getHeadLocation(); view = player.getViewDirection(); near = player.dimension.getEntities({ location: head, maxDistance: ST!.reach + 1 }); } catch { return undefined; }
+    let best: any, bestT = Infinity;
+    for (const e of near) {
+      if (!e || !tapSeatTypes.has(e.typeId)) continue;
+      let l: any;
+      try { l = e.location; } catch { continue; }
+      const t = rayEntry(head, view, seatBox(l));
+      if (t <= ST!.reach && t < bestT) { bestT = t; best = e; }
+    }
+    return best;
+  };
+  const seatTap = (player: any, hit: any): void => {
+    if (!ST || !player || player.typeId !== 'minecraft:player' || !hit || !hit.typeId) return;
+    let seat: any = hit;
+    if (!tapSeatTypes.has(hit.typeId)) {
+      if (!types.has(hit.typeId)) return;
+      try { seat = hit.getComponent('minecraft:riding')?.entityRidingOn; } catch { seat = undefined; }
+      if (!seat || !tapSeatTypes.has(seat.typeId)) seat = seatOnRay(player);
+      if (!seat) return;
+    }
+    try { if (player.getComponent('minecraft:riding')?.entityRidingOn) return; } catch { /* on foot */ }
+    const now = Number(system.currentTick ?? tick);
+    if (now - (lastSeatTap.get(player.id) ?? -1e9) < ST.cooldownTicks) return;
+    lastSeatTap.set(player.id, now);
+    const riders = ridersOf(seat);
+    if (riders.length) { say(player, riders.some((r: any) => types.has(r?.typeId)) ? ST.text.figure : ST.text.taken); return; }
+    let head: any, l: any;
+    try { head = player.getHeadLocation(); l = seat.location; } catch { return; }
+    if (!head || !l) return;
+    const box = seatBox(l);
+    const near = { x: Math.max(box.x0, Math.min(head.x, box.x1)), y: Math.max(box.y0, Math.min(head.y, box.y1)), z: Math.max(box.z0, Math.min(head.z, box.z1)) };
+    if (Math.hypot(near.x - head.x, near.y - head.y, near.z - head.z) > ST.reach) return;
+    if (body) {
+      // The seat's own cells (its chair's colliders) are never a wall; a line to the seat point or to the box's
+      // nearest point that crosses no other collider is a seat in plain view.
+      const own = (bx: number, by: number, bz: number): boolean => bx >= Math.floor(box.x0) && bx <= Math.floor(box.x1) && by >= Math.floor(box.y0) && by <= Math.floor(box.y1) && bz >= Math.floor(box.z0) && bz <= Math.floor(box.z1);
+      let pb: any;
+      try { const p = player.location; pb = { x0: p.x - 0.3, x1: p.x + 0.3, y0: p.y, y1: p.y + 1.8, z0: p.z - 0.3, z1: p.z + 0.3 }; } catch { pb = undefined; }
+      let clear = false;
+      try { clear = [{ x: l.x, y: l.y, z: l.z }, near].some(t => body.sightClear(player.dimension, head, t, ST.sightMargin, own, pb)); } catch { clear = true; }
+      if (!clear) { say(player, ST.text.wall); return; }
+    }
+    let ok = false;
+    try { ok = seat.getComponent('minecraft:rideable')?.addRider?.(player) === true; } catch { ok = false; }
+    if (!ok) {
+      // A client that refuses addRider for a player: the ride command on this seat's own spot (chairs stand 0.75 apart).
+      try { player.runCommand(`ride @s start_riding @e[type=${seat.typeId},c=1,x=${l.x},y=${l.y},z=${l.z},r=0.2]`); } catch { /* left */ }
+    }
+  };
+  try { world.afterEvents?.entityHitEntity?.subscribe?.((ev: any) => seatTap(ev.damagingEntity, ev.hitEntity)); } catch { /* not in this API */ }
+
   system.runInterval(() => {
     tick++;
     safeSeatDismounts();
@@ -1092,7 +1243,7 @@ export function figureLifeScript(config: FigureLifeConfig): string {
   // The seat watcher's bounds that are not the rides' policy: this module's own, filled in where the config (an
   // older pack's, rebuilt by the simulator's runtime swap) does not carry them.
   const S = config.seatSafety;
-  const shipped: FigureLifeConfig = S ? {
+  const withSafety: FigureLifeConfig = S ? {
     ...config,
     seatSafety: {
       ...S,
@@ -1102,5 +1253,9 @@ export function figureLifeScript(config: FigureLifeConfig): string {
       reseatWindowTicks: S.reseatWindowTicks ?? SEAT_EGRESS.RESEAT_WINDOW_TICKS,
     },
   } : config;
+  // Every pack with furniture seats answers a tap on one (SEAT-04); an older pack's config rebuilt here gets it too.
+  const shipped: FigureLifeConfig = config.seatTypes.length || config.seatTap?.extraTypes.length
+    ? { ...withSafety, seatTap: seatTapConfig(config.seatTap?.extraTypes ?? [], config.seatTap) }
+    : withSafety;
   return `import { world, system } from '@minecraft/server';\nconst CONFIG = ${JSON.stringify(shipped)};\n(${figureLifeRuntime.toString()})({ world, system }, CONFIG, ${planner}, ${JSON.stringify(FIGURE_HOME_PROPERTY)}, ${body});\n`;
 }

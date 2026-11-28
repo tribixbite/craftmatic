@@ -10,9 +10,11 @@ import { describe, expect, it } from 'vitest';
 import type { SourceCell } from '../web/src/engine/bedrock-collider-scale.js';
 import { host } from './_placement-host.js';
 import { simHost, solidBelow } from './_sim-host.js';
-import { blockSpan, cellSpanLookup, exploreWalkable, FIGURE_SEATING_GRACE_MS, FIGURE_SEATING_PROPERTY, FIGURE_TUNING, figureLifeScript, pathTo, resolveFigureSpawn, separateFigureSpawns, spawnLift, standFeetAt, type FigureLifeConfig, type SpanLookup } from '../web/src/engine/bedrock-figure-life.js';
+import { blockSpan, cellSpanLookup, exploreWalkable, FIGURE_SEATING_GRACE_MS, FIGURE_SEATING_PROPERTY, FIGURE_TUNING, figureLifeScript, SEAT_TAP, pathTo, resolveFigureSpawn, separateFigureSpawns, spawnLift, standFeetAt, type FigureLifeConfig, type SpanLookup } from '../web/src/engine/bedrock-figure-life.js';
 import { simulateFigureLife, type SimSample, type SimWorld } from '../web/src/sim/adapters/craftmatic/figure-life.js';
-import { seatBehavior } from '../web/src/engine/playable-addon.js';
+import { ENTITY_FORMAT_VERSION, seatBehavior } from '../web/src/engine/playable-addon.js';
+import { seatHitBox } from '../web/src/engine/bedrock-interactives.js';
+import { lookAt, pick, tap } from '../web/src/sim/input/touch.js';
 import { RIDE } from '../web/src/engine/bedrock-rides.js';
 import { COLLIDER_BLOCK_ID, COLLIDER_HI_STATE, COLLIDER_LO_STATE } from '../web/src/engine/bedrock-building-shell.js';
 import { COLLIDER_KIT, ESCAPE_OPTIONS, colliderBodyProbe, type Box16 } from '../web/src/engine/collider-form.js';
@@ -850,5 +852,96 @@ describe('76417 figure 9: a spawn over a form that does not reach its feet (FIG-
     expect(run(source)).toBeLessThan(0.5);
     const s = resolveFigureSpawn(whole, source, body, inside, { ...opts, carried });
     expect(run({ x: s.x, y: s.y, z: s.z })).toBeGreaterThan(4);
+  });
+});
+
+/**
+ * SEAT-04, Pixel round 2026-11-28a (`output/device-round-2026-11-28a/pixel-28a/notes.md`): on a touch screen a tap is a
+ * HIT, and nothing answered a hit on a furniture seat (10316's bench and figure seat raised only the Mount prompt; a
+ * 0.7 s hold seated), and the seat's only pick box stood in the air over the drawn seat (the chair and the stool took
+ * neither). The runtime is figures.js (`seatTap`), the box `SEAT_HIT_BOX`.
+ */
+describe('a tap on a furniture seat (SEAT-04)', () => {
+  const config = { figureTypes: ['craftmatic:a_fig1'], seatTypes: ['craftmatic:a_seat'], bodyHeights: {}, bodyHeight: 1.8, interactiveFamily: 'craftmatic_interactive', tuning: FIGURE_TUNING };
+  const figureJson = (id: string): Record<string, unknown> => ({ format_version: ENTITY_FORMAT_VERSION, 'minecraft:entity': { description: { identifier: id, is_spawnable: true, is_summonable: true }, components: {
+    'minecraft:type_family': { family: ['craftmatic_figure'] }, 'minecraft:collision_box': { width: 0.6, height: 1.7 },
+    'minecraft:physics': { has_gravity: false, has_collision: false },
+  } } });
+  const tapHost = () => simHost({
+    script: figureLifeScript({ ...config, colliders: { block: COLLIDER_BLOCK_ID, loState: COLLIDER_LO_STATE, hiState: COLLIDER_HI_STATE }, seatSafety: { lift: RIDE.SETDOWN_LIFT_BLOCKS, reach: RIDE.SETDOWN_REACH_BLOCKS, drop: RIDE.SETDOWN_DROP_BLOCKS } }),
+    colliders: true, terrain: solidBelow(0),
+    entities: { 'craftmatic:a_seat': seatBehavior('a_seat') as Record<string, unknown>, 'craftmatic:a_fig1': figureJson('craftmatic:a_fig1') },
+  });
+  /** A chair's seat 0.45 over the floor at (4.5, 4.5), the child 2 blocks south of it on the floor. */
+  const scene = (h: ReturnType<typeof tapHost>) => {
+    const seat = h.spawn('craftmatic:a_seat', { x: 4.5, y: 0.45, z: 4.5 });
+    const player = h.addPlayer('Kid', { x: 4.5, y: 0, z: 6.5 });
+    h.run(2);
+    return { seat, player };
+  };
+
+  it('declares SEAT_HIT_BOX as the seat\'s base hit test, half a block under its surface to half a block over it, and never per size', () => {
+    const e = (seatBehavior('a_seat') as { 'minecraft:entity': { components: Record<string, unknown>; component_groups: Record<string, Record<string, unknown>> } })['minecraft:entity'];
+    expect(e.components['minecraft:custom_hit_test']).toEqual({ hitboxes: [{ width: 0.75, height: 1, pivot: [0, 0, 0] }] });
+    expect(Object.values(e.component_groups).some(g => 'minecraft:custom_hit_test' in g)).toBe(false);
+    expect(seatHitBox([0, 2, 0])).toEqual({ x0: -0.375, x1: 0.375, y0: 1.5, y1: 2.5, z0: -0.375, z1: 0.375 });
+  });
+
+  it('picks the seat where its cushion is drawn up to half a block under the seat point (the 28a chair and stool)', () => {
+    const h = tapHost();
+    const { seat, player } = scene(h);
+    // The cushion a child sees, 0.48 under the seat point (that pack's shell offset): the old 0.5 box over the point missed it.
+    lookAt(player, { x: 4.5, y: 0.45 - 0.48, z: 4.5 });
+    expect(pick(h.engine, player, 3).entity).toBe(seat);
+  });
+
+  it('boards a furniture seat on a tap (a hit), where only a hold did', () => {
+    const h = tapHost();
+    const { seat, player } = scene(h);
+    tap(h.engine, player, seat);
+    h.run(2);
+    expect(player.ridingOn).toBe(seat);
+  });
+
+  it('refuses a seat someone sits on, on the action bar, never silently', () => {
+    const h = tapHost();
+    const { seat, player } = scene(h);
+    const other = h.addPlayer('Other', { x: 4.5, y: 0, z: 4.5 });
+    h.seat(other, seat); h.run(1);
+    tap(h.engine, player, seat);
+    h.run(2);
+    expect(player.ridingOn).toBeUndefined();
+    expect(h.lines('actionbar', 'Kid')).toEqual(['Someone is already sitting here.']);
+  });
+
+  it('answers a tap on a figure sitting on a seat with the figure making room, and hands a tap on a figure standing in front of a seat on to it', () => {
+    const h = tapHost();
+    const { seat, player } = scene(h);
+    const fig = h.spawn('craftmatic:a_fig1', { x: 4.5, y: 0.45, z: 4.5 });
+    h.seat(fig, seat); h.run(1);
+    h.engine.emit('entityHitEntity', { damagingEntity: player, hitEntity: fig });
+    h.run(2);
+    expect(player.ridingOn).toBeUndefined();
+    expect(h.lines('actionbar', 'Kid')).toEqual([SEAT_TAP.TEXT.figure]);
+    // It stands up in front of the seat (as a seated figure does for a child who comes to it): the tap goes on to the seat.
+    h.unseat(fig); fig.location = { x: 4.5, y: 0, z: 5.4 };
+    h.run(8);
+    lookAt(player, { x: 4.5, y: 0.45, z: 4.5 });
+    expect(pick(h.engine, player, 3).entity).toBe(fig);
+    h.engine.emit('entityHitEntity', { damagingEntity: player, hitEntity: fig });
+    h.run(2);
+    expect(player.ridingOn).toBe(seat);
+  });
+
+  it('refuses a seat behind a collider wall (a tap ray passes colliders)', () => {
+    const h = tapHost();
+    const { seat, player } = scene(h);
+    h.fill({ x: 3, y: 0, z: 5 }, { x: 5, y: 2, z: 5 }, COLLIDER_BLOCK_ID);
+    lookAt(player, { x: 4.5, y: 0.45, z: 4.5 });
+    expect(pick(h.engine, player, 3).entity).toBe(seat);
+    h.engine.emit('entityHitEntity', { damagingEntity: player, hitEntity: seat });
+    h.run(2);
+    expect(player.ridingOn).toBeUndefined();
+    expect(h.lines('actionbar', 'Kid')).toEqual([SEAT_TAP.TEXT.wall]);
   });
 });

@@ -653,6 +653,24 @@ export const REGRESSIONS: RegressionCase[] = [
   ...WORLD_REGRESSIONS,
   // Round 30m's open device defects: regressions-30m.ts.
   ...ROUND_30M_REGRESSIONS,
+  // ─── Round 28a (Pixel 1.26.66.1, 2026-11-28): a tap boards no furniture seat (SEAT-04) ───
+  {
+    id: 'seat-tap-10316-28a', title: '10316 (28a): a TAP boards no furniture seat - the bench and a figure seat only raise the Mount prompt, the chair and the stool take neither a tap nor a hold',
+    evidence: 'Pixel round 28a (`output/device-round-2026-11-28a/pixel-28a/notes.md` A, Survival, empty hand, 100 % pinned at 12600,-60,6000): bench and figure seat - a tap at screen centre (on the seat point) boarded nothing, the Mount prompt ~3 s later, a 0.7 s hold boarded (`shots/seat2-tap.jpg`, `seat2-lp.jpg`, `seat6-tap.jpg`, `seat6-lp.jpg`); chair and stool - neither a tap nor a hold on the drawn seat (`seat1-low.jpg`: the crosshair on the cushion, no prompt), the chair Mount prompt only with the view pitched up into the air over it (`seat3-clear.jpg`)',
+    // The two causes, each shown by the scenario (`tapSeats`): a tap on the drawn seat picks nothing (the seat entity's
+    // only pick box, its 0.5 collision box, stands on the seat point while that pack draws every seat 0.5 under it),
+    // and a tap at the seat entity's own box from the same spot picks the seat and boards nothing (no runtime answered a
+    // hit on a furniture seat). The device's stool tap at the seat point grazes that box's lowest 0.13 in the
+    // simulator; the device picked nothing there (an eye or crosshair a few hundredths lower, unmeasured).
+    oldPack: `${ROUND}/device-round-2026-11-28a/packs/10316-lord-of-the-rings-rivendell.mcaddon`, newStem: '10316-lord-of-the-rings-rivendell', expectNew: 'pass',
+    scenario: () => ({ name: 'seat-tap-10316-28a', steps: [...place, { kind: 'tapSeats' }], allowLines: allow }),
+    judge: r => {
+      const v = r.violations.filter(x => x.invariant === 'tap-boards-seat');
+      const tally = r.notes.find(n => /seat\(s\) a child sees boarded by a tap/.test(n)) ?? 'no tally';
+      if (!/ of [1-9]\d* seat\(s\)/.test(tally)) return { reproduced: false, evidence: tally, untested: 'no furniture seat was tapped' };
+      return { reproduced: v.length > 0, evidence: v.length ? `${v.length} seat(s): ${v.slice(0, 2).map(x => x.message).join(' / ')}` : tally };
+    },
+  },
 ];
 
 /** One auto-jump walk of `lift-top-fall-10261`, anchor-relative. */

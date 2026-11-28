@@ -33,11 +33,12 @@ import { COLLIDER_SLACK, FIGURE_TYPE, MODEL_FOOTHOLD, playHandlers, placedOf, st
 import { partVehicleTypes, registerAppearance, scriptedVehicleTypes, vehicleCourseHandlers } from './vehicle-course.js';
 import { DrawnWalkWorld, drawnReaches, drawnTopOver, drawnWalkEngine, entityDrawn, packAppearance } from './drawn.js';
 import { firstPersonSnapshot } from './snapshot.js';
-import { lookAt, pick } from '../../input/touch.js';
+import { boxCentreAim, lookAt, pick } from '../../input/touch.js';
 import { pickBoxes } from '../../input/ray.js';
 import { rayBox, type Box, type Vec3 } from '../../core/vec.js';
 import { PLAYER_EYE_HEIGHT, PLAYER_HEIGHT, PLAYER_WIDTH, STEP_HEIGHT, tickPlayer, type PlayerState, type SolidQuery, type TickResult } from '../../physics/body.js';
 import { quirkValue } from '../../quirks/registry.js';
+import { plainText } from '../../script-host/text.js';
 import { relayRounding } from '../../../engine/bedrock-collider-scale.js';
 import { rayParallelepiped } from '../../../engine/oriented-box.js';
 import type { SimEntity } from '../../entity/entity.js';
@@ -54,6 +55,38 @@ export const CRAFTMATIC_ALLOWED_LINES: readonly RegExp[] = [/BRICK_WAND_READY/, 
  * pinball") replacing it after 13 ticks is the next instruction, not a stolen one (simulator triage 2026-09-30).
  */
 export const CRAFTMATIC_YIELDING_LINES: readonly RegExp[] = [/\[Brick Wand\].*100 percent · done$/];
+
+/**
+ * How far a Survival child's tap reaches from the eye to the point it aims at, for `tap-boards-seat`: the device seated
+ * from 2.75 blocks of a box and refused from 3.0 (quirk `tap-is-hit`, Saga round 30w), so a spot within 2.75 of the
+ * drawn seat is one the device answers.
+ */
+export const SEAT_TAP_REACH = 2.75;
+/** The most furniture seats one `tapSeats` step taps (a big house ships dozens; the first are judged). */
+const SEAT_TAP_MAX = 24;
+/** How long the child waits at an occupied seat for its figure to make room (figures.js yields within a few seconds). */
+const SEAT_TAP_YIELD_TICKS = 100;
+/**
+ * How far round a seat point (x, z) and how far under it the drawn seat a child taps is looked for (blocks). The export
+ * puts a furniture seat ON its surface (a mould's pan, a brick seat's top), so the only gap between a seat point and
+ * its drawn seat the pipeline makes is the shell's half cell (< 0.5, `TODO(grid-floor-half-cell)`); a drawn top further
+ * under is not this seat's (the floor under a figure's seat on a ledge the export cannot read).
+ */
+const SEAT_DRAWN_FOOT = 0.2, SEAT_DRAWN_BELOW = 0.55;
+
+/**
+ * Where a child taps a furniture seat: the top of what the model draws under the seat point (the highest drawn top
+ * within `SEAT_DRAWN_FOOT` of it across, at most just over the seat point and at least `SEAT_DRAWN_BELOW` under it),
+ * a hair inside the cushion; the seat point itself where nothing is drawn there.
+ */
+export function drawnSeatPoint(drawn: readonly DrawnBox[], seat: Vec3): { point: Vec3; drawn: boolean } {
+  let top = -Infinity;
+  for (const d of drawn) {
+    const t = drawnTopOver(d, seat.x - SEAT_DRAWN_FOOT, seat.x + SEAT_DRAWN_FOOT, seat.z - SEAT_DRAWN_FOOT, seat.z + SEAT_DRAWN_FOOT);
+    if (t !== undefined && t <= seat.y + 0.05 && t >= seat.y - SEAT_DRAWN_BELOW && t > top) top = t;
+  }
+  return top === -Infinity ? { point: { ...seat }, drawn: false } : { point: { x: seat.x, y: top - 0.01, z: seat.z }, drawn: true };
+}
 
 /** How long figures live in the play scenario (5 simulated minutes). */
 export const FIGURE_LIFE_TICKS = 6000;
@@ -226,6 +259,85 @@ function extraHandlers(pack: CraftmaticPack, appearance: AddonAppearance): Recor
         await ctx.run(8);
       }
       ctx.note(`tapped ${parts.length} moving parts`);
+    },
+
+    /**
+     * `tap-boards-seat` (SEAT-04): every furniture seat the pack ships (`sceneSeatTypes`), tapped as a Survival child
+     * taps it - standing on a free spot within `SEAT_TAP_REACH` of the seat as the model DRAWS it (`drawnSeatPoint`:
+     * the cushion a child sees, which on a pack whose shell is drawn under the actors' frame is not where the seat
+     * entity stands), seeing it over the drawn geometry, the finger on it: a tap is a HIT (quirk `tap-is-hit`), and
+     * the tap must seat the child within a second. A seat someone occupies (a figure the source sat there, once the
+     * child stands at it and it has not made room) must say so on the action bar, never nothing. `{ only: [labels] }`
+     * taps only the seats whose placement label is one of them.
+     */
+    async tapSeats(step: AnyStep, ctx: StepContext) {
+      const types = new Set(pack.sceneSeatTypes);
+      if (!types.size) { ctx.note('tap-boards-seat: the pack ships no furniture seat'); return; }
+      const engine = ctx.sim.engine, player = ctx.player, placed = placedOf(ctx), a = placed.anchor;
+      const only = step['only'] as string[] | undefined;
+      const rel = (v: Vec3): string => `${(v.x - a.x).toFixed(2)},${(v.y - a.y).toFixed(2)},${(v.z - a.z).toFixed(2)}`;
+      // What the model draws, without the invisible seats' own token cubes (a seat entity's 1/8-block model).
+      const drawn: DrawnBox[] = [];
+      for (const e of engine.entities.values()) {
+        if (!e.valid || e.isPlayer || FIGURE_TYPE.test(e.typeId) || types.has(e.typeId)) continue;
+        drawn.push(...(entityDrawn(appearance, e) ?? []));
+      }
+      const opaque = drawn.filter(d => !d.glass).map(d => d.box);
+      const f = placed.sizePct / 100;
+      const labelOf = (s: SimEntity): string => pack.placement.actors.find(x => x.typeId === s.typeId && Math.hypot(a.x + x.x * f - s.location.x, a.z + x.z * f - s.location.z) < 0.05)?.label ?? s.typeId;
+      const all = [...engine.entities.values()].filter(e => e.valid && types.has(e.typeId));
+      const seats = all.filter(s => !only || only.includes(labelOf(s))).slice(0, SEAT_TAP_MAX);
+      const reach = quirkValue('tap-is-hit', 'serverReachSurvivalBlocks');
+      let boarded = 0, judged = 0;
+      for (const seat of seats) {
+        const label = `${labelOf(seat)} at ${rel(seat.location)}`;
+        const target = drawnSeatPoint(drawn, seat.location);
+        const sunk = target.drawn ? `; its seat is drawn ${(seat.location.y - target.point.y).toFixed(2)} under the seat point` : '; nothing is drawn within a half block under it (tapped at its own box)';
+        // The finger lands on the drawn seat; on a seat with nothing drawn right under it (a figure's seat on a ledge
+        // the export cannot read), where its sitter sat - the middle of its own pick box.
+        const aimAt = (pl: SimEntity, tg: SimEntity): Vec3 => (target.drawn ? target.point : boxCentreAim(pl, tg));
+        const seen = (s: { feet: Vec3; aim: Vec3 }): boolean => {
+          const eye = { x: s.feet.x, y: s.feet.y + PLAYER_EYE_HEIGHT, z: s.feet.z };
+          const d = { x: s.aim.x - eye.x, y: s.aim.y - eye.y, z: s.aim.z - eye.z }, len = Math.hypot(d.x, d.y, d.z);
+          const u = { x: d.x / len, y: d.y / len, z: d.z / len };
+          return !opaque.some(b => rayBox(eye, u, b, len - SIGHT_MARGIN) !== undefined);
+        };
+        const spots = approachSpots(engine, player, seat, SEAT_TAP_REACH, [], { aim: aimAt, anyPick: true }).filter(seen);
+        if (!spots.length) { ctx.note(`tap-boards-seat: ${label}: no free spot within ${SEAT_TAP_REACH} blocks sees it${sunk} - the MODEL's, not judged`); continue; }
+        judged++;
+        const s = spots[0]!;
+        teleport(ctx.sim.host, player, s.feet);
+        // A figure on the seat makes room for a child standing at it (figures.js); give it the time that takes.
+        for (let t = 0; t < SEAT_TAP_YIELD_TICKS && seat.riderList().length; t += 10) await ctx.run(10);
+        /** One tap along the look at `aim` from the spot: what it picked, what seated the child, what the action bar said. */
+        const tapAt = async (aim: Vec3): Promise<{ what: string; on?: SimEntity; said?: string }> => {
+          lookAt(player, aim);
+          const since = engine.timeline.entries.length;
+          const picked = pick(engine, player, reach);
+          if (picked.entity) engine.emit('entityHitEntity', { damagingEntity: player, hitEntity: picked.entity });
+          for (let t = 0; t < 20 && !player.ridingOn; t++) await ctx.run(1);
+          const on = player.ridingOn;
+          const said = engine.timeline.entries.slice(since).filter(e => e.kind === 'actionbar').map(e => plainText(e.text)).pop();
+          // Off again, back on the spot (a teleport dismounts, quirk `tp-dismounts`), for the next tap.
+          if (on) { teleport(ctx.sim.host, player, s.feet); await ctx.run(4); }
+          return { what: picked.entity ? (picked.entity === seat ? 'the seat' : picked.entity.typeId) : picked.blockedBy ?? 'nothing', ...(on ? { on } : {}), ...(said ? { said } : {}) };
+        };
+        const r = await tapAt(s.aim);
+        const from = `from ${rel(s.feet)} (eye ${s.distance.toFixed(2)} from where it is tapped, ${spots.length} spot(s) see it)`;
+        if (r.on && types.has(r.on.typeId)) {
+          boarded++;
+          ctx.note(`tap-boards-seat: ${label}: a tap ${from} seated the child${r.on === seat ? '' : ` on the seat beside it (${rel(r.on.location)})`}`);
+          continue;
+        }
+        if (seat.riderList().length && r.said) { ctx.note(`tap-boards-seat: ${label}: occupied (${seat.riderList().map(q => q.typeId).join(', ')}); the tap ${from} said "${r.said}"`); continue; }
+        // Which fault it is: the same spot's tap at the seat entity's own pick box (where the device's Mount prompt
+        // shows, Pixel round 28a's bench) - boarding there means the drawn seat lies outside the box; not boarding
+        // either means nothing answers a hit on the seat.
+        const own = target.drawn ? await tapAt(boxCentreAim(player, seat)) : undefined;
+        const ownText = own ? `; a tap at the seat entity's own pick box from there picked ${own.what} and ${own.on && types.has(own.on.typeId) ? 'BOARDED' : own.said ? `was refused: "${own.said}"` : 'boarded nothing'}` : '';
+        ctx.violate({ invariant: 'tap-boards-seat', message: `${label}: a tap ${from} picked ${r.what} and ${r.on ? `put the child on ${r.on.typeId}` : r.said ? `was refused: "${r.said}"` : 'boarded nothing, saying nothing'}${sunk}${ownText}`, evidence: { seat: seat.typeId, at: seat.location, feet: s.feet, aim: s.aim, picked: r.what, riders: seat.riderList().map(q => q.typeId), ...(own ? { ownBox: { picked: own.what, boarded: !!own.on } } : {}) } });
+      }
+      ctx.note(`tap-boards-seat: ${boarded} of ${judged} seat(s) a child sees boarded by a tap (${seats.length} tapped of ${all.length})`);
     },
 
     /** Walk up to each seated figure (it yields its seat), step away (it should take it back). */
@@ -763,6 +875,8 @@ export function childPlayScenarios(pack: CraftmaticPack, options: ChildPlayOptio
   // (76286's rider was inside the hull's envelope at 150 % and six blocks over it at 200 %, Saga 30k),
   // so the sizes a scenario places at cannot stand for the rest.
   out.push({ name: 'seats-every-size', description: 'Every rideable seat, as the device realises it, in or on the drawn vehicle at every wand size (SEAT-01).', steps: [{ kind: 'seatsEverySize' }], ...common });
+  // A Survival child taps every chair, bench, bed and figure seat where the model draws it (SEAT-04, Pixel round 28a).
+  if (pack.sceneSeatTypes.length) out.push({ name: 'tap-seats-100', description: 'Place at 100 percent; tap every furniture seat where it is drawn, from where a child stands within Survival reach: the tap boards it (SEAT-04); Undo.', steps: [{ kind: 'place', size: 100, rotation: 0 }, { kind: 'wait', ticks: 40 }, { kind: 'tapSeats' }, { kind: 'undo' }], ...common });
   return out;
 }
 
