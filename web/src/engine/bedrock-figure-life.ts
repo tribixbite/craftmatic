@@ -1147,7 +1147,7 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
    * (`addRider`, and the ride command where a client refuses it, as rides.js does).
    */
   const ST = config.seatTap;
-  const tapSeatTypes = new Set<string>([...config.seatTypes, ...(ST?.extraTypes ?? [])]);
+  const tapSeatTypes = new Set<string>([...(config.seatTypes ?? []), ...(ST?.extraTypes ?? [])]);
   const lastSeatTap = new Map<string, number>();
   const say = (player: any, text: string): void => { try { player.onScreenDisplay?.setActionBar?.(text); } catch { /* left */ } };
   const ridersOf = (seat: any): any[] => { try { return seat.getComponent('minecraft:rideable')?.getRiders?.() ?? []; } catch { return []; } };
@@ -1263,7 +1263,7 @@ export function figureLifeScript(config: FigureLifeConfig): string {
     },
   } : config;
   // Every pack with furniture seats answers a tap on one (SEAT-04); an older pack's config rebuilt here gets it too.
-  const shipped: FigureLifeConfig = config.seatTypes.length || config.seatTap?.extraTypes.length
+  const shipped: FigureLifeConfig = config.seatTypes?.length || config.seatTap?.extraTypes?.length
     ? { ...withSafety, seatTap: seatTapConfig(config.seatTap?.extraTypes ?? [], config.seatTap) }
     : withSafety;
   return `import { world, system } from '@minecraft/server';\nconst CONFIG = ${JSON.stringify(shipped)};\n(${figureLifeRuntime.toString()})({ world, system }, CONFIG, ${planner}, ${JSON.stringify(FIGURE_HOME_PROPERTY)}, ${body});\n`;
