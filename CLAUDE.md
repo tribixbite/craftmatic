@@ -325,6 +325,12 @@ Generate · Import · Upload · Gallery · Comparison · Map · Tiles · **LEGO*
   `model-vanishes` judges, ids `_f<ix>_<iy>_<iz>` (`shellLatticeFor`). Add a
   landmark to `SET_CANON`, never by title. The standard lattice only
   guarantees a cube within 16 blocks of the camera (70 - 54) is drawn.
+  **The root distance is HORIZONTAL** (Pixel 25f: landmark chunks 80-90
+  blocks away in 3-D, 67-73 across the ground, drew beside their siblings a
+  row down; the cut-off spread 69-73.5). Judge a device reading by eye against
+  the walk-away's `visibleShare`, never its `shellCubeShare` (the whole pack,
+  far side included: ~50 % from one side of a model drawn whole) - quoting the
+  cube share made the sim look pessimistic for a whole round.
   **A lattice chunk ships NO distance hull** (FID-03, 2026-10-22): each chunk
   switches on ITS OWN root's distance, so the 13-block cells (small enough
   to pass `planLodSwitch`) drew a model's far chunks as 1-block voxels beside

@@ -146,9 +146,11 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
 - NEXT: `TODO(grid-floor-half-cell)` (5582: why its lowest drawn geometry lands 0.40 over the pin when other models' sit on
   it - `_drawn_floor.ts <pack> "" --world`: shell_c0_0_n1 y 0.40; its source's lowest parts are 60583 bricks and a 30055
   fence reaching 8 LDU under the 4204 base brick (`output/grounded-1125/5582.txt`), so check whether a dropped or
-  sunk part, not the half cell, sets the floor); `TODO(cull-400-sim)` (the sim's walk-away under-predicts 25f's draws:
-  calibrate, then explain 21061 E-40); a 10316 seat round: walk ONTO the terrace in Survival with an empty hand,
-  tap a chair from ~1.5 blocks, then tap turnable_1..3 / lid_1 and watch them from outside.
+  sunk part, not the half cell, sets the floor); a 10316 seat round: walk ONTO the terrace in Survival with an empty
+  hand, tap a chair from ~1.5 blocks, then tap turnable_1..3 / lid_1 and watch them from outside;
+  `TODO(cull-spread)` (a Pixel probe: one shell chunk walked out along x and along z in 1-block steps from 66 to 76
+  blocks, root height varied, to split the 69.1-73.4 spread of 25f; the sim walk-away is calibrated to 25f, ledger
+  COL-03: compare a device reading with its `visibleShare`, `--sides` for the device's spots).
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,
