@@ -471,8 +471,23 @@ export const RENDER_CULL_MIN_UNITS = 1;
  * rounded down. Older observations of an actor drawn farther (the 09-19
  * Milano at 92-128, the 09-21 figures at 100) were on earlier builds, with
  * distance taken to the model rather than the actor, and are not reproduced.
+ *
+ * Pixel round 2026-11-25f (1.26.62.1, render distance 6, the three 400 %
+ * landmarks) showed the distance is HORIZONTAL: five shell chunks 80-90 blocks
+ * from the eye in 3-D but 67-73 horizontally were drawn, each with its sibling
+ * one cell row down. The cut-off there spread from 69.1 (gone, along x) to
+ * 73.4 (drawn, along z), around this value; the plan keeps 70.
  */
 export const ACTOR_DRAW_CEILING_BLOCKS = 70;
+
+/**
+ * Where the device's actor draw ceiling sat in Pixel round 2026-11-25f (1.26.62.1, render distance 6), camera to
+ * root, horizontal: chunks went at 69.1 (21065 E-40) and 69.6 (21061 E-40, both along x) yet were drawn at 72.5
+ * (21065 N-40) and 73.4 (21063 S-40, along z); round 09-26a's "gone" readings (71.6-72.4) sit inside. The cause
+ * of the spread is not known (TODO(cull-spread)). Only the simulator reads it (its walk-away reports the picture
+ * at both ends); the export plans with `ACTOR_DRAW_CEILING_BLOCKS`.
+ */
+export const ACTOR_DRAW_CEILING_SPREAD_BLOCKS = { low: 69, high: 73.5 } as const;
 
 /**
  * Camera-to-root distance past which the client stops drawing an actor with
@@ -484,10 +499,14 @@ export const ACTOR_DRAW_CEILING_BLOCKS = 70;
  * has a 0.025 box, which changes nothing under the clamp for a shell and
  * shortens a small vehicle's cull; the plan is made at 100 %, where declared
  * and realised are the same box.
+ *
+ * `ceiling` replaces the measured ceiling for a caller that asks "what if the
+ * device's ceiling sat elsewhere" (the simulator's walk-away band, quirk
+ * `actor-draw-ceiling`); the export plans with the default.
  */
-export function entityRenderCullBlocks(box: CollisionBox | undefined): number {
+export function entityRenderCullBlocks(box: CollisionBox | undefined, ceiling: number = ACTOR_DRAW_CEILING_BLOCKS): number {
   const width = Math.max(0, box?.width ?? 0), height = Math.max(0, box?.height ?? 0);
-  return Math.min(ACTOR_DRAW_CEILING_BLOCKS, RENDER_CULL_BLOCKS_PER_UNIT * Math.max(RENDER_CULL_MIN_UNITS, Math.hypot(width, height, width)));
+  return Math.min(ceiling, RENDER_CULL_BLOCKS_PER_UNIT * Math.max(RENDER_CULL_MIN_UNITS, Math.hypot(width, height, width)));
 }
 
 /**

@@ -150,7 +150,10 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Proof: 5582 with its fence and two 60583s raised 8 LDU (`output/fav4-1124/5582-raise8-21d28e95/`, source restored after)
   went from +0.40 to -0.46, and the sim PASSED it (it cannot see a sunk model). A worktree agent is adding a sunk check to
   the sim and laying the frame on the underside (`groundLdu`) for shell + colliders + actors, then rebuilding and walking.
-  A second worktree agent does `TODO(cull-400-sim)` (calibrate the walk-away against 25f, explain 21061 E-40).
+  `TODO(cull-400-sim)` DONE (merged): the sim walk-away reports the VISIBLE share and culls on the HORIZONTAL root
+  distance; all 51 25f spots match (3 only within the 69-73.5 spread); 21061 E-40 = its apse/crossing/spire column's roots
+  sit 69.6-70.1 blocks off, at the ceiling. Next there: `TODO(cull-spread)` (a Pixel probe: one shell chunk walked out
+  along x and along z in 1-block steps from 66 to 76 blocks, root height varied; compare with `visibleShare`, `--sides`).
 - Round 28a (Pixel 1.26.66.1, `output/device-round-2026-11-28a/pixel-28a/notes.md`, shots checked): 10316 seats - a TAP boards
   none (bench, figure seat: Mount prompt only; a 0.7 s hold boards); chair 3 and stool 1 take neither (chair only via the
   Mount button; seated view inside geometry, collider headroom 0.32-0.38). `TODO(seat-tap)`: nothing answers a hit on a

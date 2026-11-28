@@ -211,9 +211,12 @@ describe('first-person entity snapshots use the device draw cull', () => {
     expect((await picture({ width: 0.1, height: 0.1 }, { x: 0, y, z: 65 })).drawn).toBe(false);
   });
 
-  it('uses full 3-D camera-to-root distance, including height', async () => {
+  it('culls on the HORIZONTAL camera-to-root distance: a root high over the camera still draws (Pixel 25f)', async () => {
+    // Round 2026-11-25f: five landmark chunks 80-90 blocks from the eye in 3-D but 67-73 horizontally were drawn,
+    // each with its sibling one cell row down (quirk `actor-draw-ceiling`).
     const first = await picture({ width: 0.1, height: 0.1 }, { x: 0, y: 0, z: 1 });
-    expect((await picture({ width: 0.1, height: 0.1 }, { x: 0, y: first.eye.y + 65, z: 1 })).drawn).toBe(false);
+    expect((await picture({ width: 0.1, height: 0.1 }, { x: 0, y: first.eye.y + 65, z: 1 })).drawn).toBe(true);
+    expect((await picture({ width: 0.1, height: 0.1 }, { x: 0, y: first.eye.y + 65, z: 65 })).drawn).toBe(false);
   });
 
   it('caps a large collision box at the measured 70-block actor ceiling', async () => {

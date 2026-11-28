@@ -495,7 +495,15 @@ const topEastFall: RegressionCase = {
 // ─── 6. 10261 at 400 %: the shell not drawn from 40 blocks west (COL-03) ───
 
 /** One standpoint of `shell-unseen-400-10261-30m`. */
-interface ShellView { at: Vec3; shells: number; shellsDrawn: number; others: number; othersDrawn: number; nearestShell: number; cull: number }
+interface ShellView { at: Vec3; shells: number; shellsDrawn: number; shellCubes: number; shellCubesDrawn: number; others: number; othersDrawn: number; nearestShell: number; cull: number }
+
+/**
+ * The share of a shell's cubes a drawn sliver may hold and still read as "no shell" to a device reading by eye. Since
+ * the cull is read horizontally (Pixel 25f), the 30m pack's two west-edge chunks (53 and 58 of its ~20k cubes, roots
+ * 102 blocks UP and 4-43 out) count as drawn from 40 west; the 30m reading ("only figures and cars") cannot tell
+ * them from nothing.
+ */
+const SHELL_SLIVER_SHARE = 0.01;
 
 const shellUnseen400: RegressionCase = {
   id: 'shell-unseen-400-10261-30m', title: '10261 at 400 % (30m): from 40 blocks west of the pin only figures and cars are drawn - every shell chunk is culled (the lattice is planned for 200 %) (COL-03)',
@@ -520,9 +528,10 @@ const shellUnseen400: RegressionCase = {
           await ctx.run(2);
           const shot = clientSnapshot(ctx.sim.engine, appearance, ctx.player, client, { width: 160, height: 90 });
           const shells = shot.metrics.entities.filter(e => isShellEntityId(e.typeId)), others = shot.metrics.entities.filter(e => !isShellEntityId(e.typeId));
-          const row: ShellView = { at: rel(feet, a), shells: shells.length, shellsDrawn: shells.filter(e => e.state !== 'gone').length, others: others.length, othersDrawn: others.filter(e => e.state !== 'gone').length, nearestShell: r2(Math.min(...shells.map(e => e.dist3d))), cull: r2(Math.max(0, ...shells.map(e => e.cullBlocks))) };
+          const cubes = (e: { typeId: string }): number => appearance.byType.get(e.typeId)?.cubeCount ?? 0;
+          const row: ShellView = { at: rel(feet, a), shells: shells.length, shellsDrawn: shells.filter(e => e.state !== 'gone').length, shellCubes: shells.reduce((n, e) => n + cubes(e), 0), shellCubesDrawn: shells.filter(e => e.state !== 'gone').reduce((n, e) => n + cubes(e), 0), others: others.length, othersDrawn: others.filter(e => e.state !== 'gone').length, nearestShell: r2(Math.min(...shells.map(e => e.dist3d))), cull: r2(Math.max(0, ...shells.map(e => e.cullBlocks))) };
           rows.push(row);
-          ctx.note(`10261 at 400 % from ${JSON.stringify(row.at)} (pin-relative): shell chunks drawn ${row.shellsDrawn} of ${row.shells} (nearest root ${row.nearestShell} blocks, cull ${row.cull}); other actors drawn ${row.othersDrawn} of ${row.others}`);
+          ctx.note(`10261 at 400 % from ${JSON.stringify(row.at)} (pin-relative): shell chunks drawn ${row.shellsDrawn} of ${row.shells}, ${row.shellCubesDrawn} of ${row.shellCubes} cubes (nearest root ${row.nearestShell} blocks, cull ${row.cull}); other actors drawn ${row.othersDrawn} of ${row.others}`);
         }
         ctx.state['shellViews'] = rows;
         return undefined;
@@ -532,8 +541,8 @@ const shellUnseen400: RegressionCase = {
     const rows = (r.state['shellViews'] as ShellView[] | undefined) ?? [];
     const notes = r.notes.filter(n => /10261 at 400 % from/.test(n)).join('; ') || 'no view note';
     if (!rows.length || rows.every(v => !v.shells)) return { reproduced: false, evidence: notes, untested: 'no shell chunk was placed at 400 %' };
-    // The device's picture: figures/cars drawn, no shell. Any standpoint showing that reproduces it.
-    return { reproduced: rows.some(v => v.shells > 0 && v.shellsDrawn === 0 && v.othersDrawn > 0), attribution: 'pack', evidence: notes };
+    // The device's picture: figures/cars drawn, no shell (none, or a sliver an eye cannot see). Any standpoint showing that reproduces it.
+    return { reproduced: rows.some(v => v.shells > 0 && v.shellCubesDrawn <= SHELL_SLIVER_SHARE * v.shellCubes && v.othersDrawn > 0), attribution: 'pack', evidence: notes };
   },
 };
 
