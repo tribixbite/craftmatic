@@ -150,9 +150,14 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Proof: 5582 with its fence and two 60583s raised 8 LDU (`output/fav4-1124/5582-raise8-21d28e95/`, source restored after)
   went from +0.40 to -0.46, and the sim PASSED it (it cannot see a sunk model). A worktree agent is adding a sunk check to
   the sim and laying the frame on the underside (`groundLdu`) for shell + colliders + actors, then rebuilding and walking.
-  A second worktree agent does `TODO(cull-400-sim)` (calibrate the walk-away against 25f, explain 21061 E-40). Pixel round
-  28a (`output/device-round-2026-11-28a/brief-pixel-28a.md`, the 25f 10316 pack): 10316's seats tapped from free stand
-  spots within reach (offline spot search), turnable_1..3 / lid_1, then deleting our leftover pack folders on the Pixel.
+  A second worktree agent does `TODO(cull-400-sim)` (calibrate the walk-away against 25f, explain 21061 E-40).
+- Round 28a (Pixel 1.26.66.1, `output/device-round-2026-11-28a/pixel-28a/notes.md`, shots checked): 10316 seats - a TAP boards
+  none (bench, figure seat: Mount prompt only; a 0.7 s hold boards); chair 3 and stool 1 take neither (chair only via the
+  Mount button; seated view inside geometry, collider headroom 0.32-0.38). `TODO(seat-tap)`: nothing answers a hit on a
+  furniture seat (SEAT-04 now PARTIAL). Moving parts: nothing confirmed (no prompt for lid_1/turnable_1; 2/3 unclear).
+  Cleanup: 23 `/sdcard/Download/000-*.mcaddon` deleted; pack folders NOT deletable by adb (Permission denied): 2137 of
+  ours unbound (`delete-list.txt`, 300k files), 64 ours bound (`kept-ours.txt`), 11 not ours. Settings -> Storage has only
+  Select all over 81 pages; left for a decision (Select all + deselect 75 by tap, or leave).
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,
