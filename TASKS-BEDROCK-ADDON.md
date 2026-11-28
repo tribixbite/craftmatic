@@ -133,20 +133,27 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   `Ground: the source holds the model up on thin parts` naming the parts (`engine/model-grounding.ts`, the sim's own rule;
   4ceeaddc, 6398bf9a) - screened over gate-k it names 5582 6243 76417 11371 71040 910047 and no grounded set, misses
   76435/77092 (`TODO(grounded-warning-aabb)`); a line-up figure is raised by its lowest SOURCE part (22e3a126: 76435's
-  short legs 24 LDU under their hips kept the shell a cell up). OPEN: 5582 still reads 0.5 block - the grid's half-cell
-  rounding of the lowest part (`TODO(grid-floor-half-cell)`, WAND-07); 6243's masts are stood up from the recon's points,
+  short legs 24 LDU under their hips kept the shell a cell up). 5582's 0.5 block was the grid's half-cell rounding, FIXED 2026-11-28 (below); 6243's masts are stood up from the recon's points,
   a guess (`TODO(6243-rigging)`, render `output/grounded-a7/render-6243.png`).
 - MERGED 2026-11-26: the three gate-k doorways (6194 Door 1, 76269 Door 3, 910032 Door 4) were sim false positives
   - the model's own squeezes (812d0210, merge b2c6f246); 910032's - side is reached in the model only over a bench.
 - PUBLISHED 2026-11-26: EDITS.txt applied in clego `lego_sets/` (untracked data; old lines in EDITS.txt, index before
   in the session scratchpad) and republished `--only` ReconV3/5582 ReconV3/6243 DbixConvV3/76417 DbixConvV3/76435 + the
   index (hashes 49602059da25 677627b53495 0087716a3c06 da2f493866a8; clego a1a1bce0, local, not pushed). Merged 54409368.
-  Rebuilt from c7bb2181 (`output/fav4-1124/grounded-c7bb2181/`, sim.txt): 6243 76417 76435 pass all 6 scenarios; 5582
-  still hangs 0.5 (100 %) / 0.8 (150 %) blocks - `TODO(grid-floor-half-cell)`: its lowest geometry sits 0.40 over the pin.
-- NEXT: `TODO(grid-floor-half-cell)` (5582: why its lowest drawn geometry lands 0.40 over the pin when other models' sit on
-  it - `_drawn_floor.ts <pack> "" --world`: shell_c0_0_n1 y 0.40; its source's lowest parts are 60583 bricks and a 30055
-  fence reaching 8 LDU under the 4204 base brick (`output/grounded-1125/5582.txt`), so check whether a dropped or
-  sunk part, not the half cell, sets the floor); `TODO(cull-400-sim)` (the sim's walk-away under-predicts 25f's draws:
+  Rebuilt from c7bb2181 (`output/fav4-1124/grounded-c7bb2181/`, sim.txt): 6243 76417 76435 pass all 6 scenarios.
+- DONE 2026-11-28 (worktree branch `worktree-agent-a7b00d71268499aff`, NOT merged): the grid half-cell. The voxelizer's
+  row 0 is the integer cell holding the lowest geometry, so the shell (and all laid with it) stood in [-0.5, +0.5) of
+  the pin. `groundedSceneFrame` (bedrock-scene-actors.ts, 008a6b38) grounds the entity frame on the underside; the
+  sim's `model-sunk` (828e09c5) fails a base > a plate under the pin. Rebuilt 9 sets from 008a6b38
+  (`output/fav4-1124/floor-008a6b38/`, evidence `floor-008a6b38-sim1/`): shell floor 0.00 in all 9; child play 54
+  scenarios, 4 fail = 77092 hanging 2.3 (2.0 on its favgate pack: a source fault); regressions 11/0 (1
+  known-unreproduced); the three SCALE-06 lines identical; `_ix_passability` HOLEs 5582 3->0, 42670 3->0.
+  OPEN: (a) 42670 Garage door 1 at 100 % OK -> SEALED in `_ix_passability` (`pass-*-42670-*.txt`; its low-z border
+  margin, bought by the 0.48 float, is gone; the sim notes the + side "no room to stand" as the model's) - check
+  offline/on a device; 42670 Door 3 SEALED -> OK; (b) border/access margins changed (42670 4 sides -> low x, 21318
+  all -> none, 5482 none -> access 1/2 + border), so device spots on those sets shift by the margin; (c) a device
+  round on 5582 5482 77092 42670 21318; (d) merge into main.
+- NEXT: `TODO(cull-400-sim)` (the sim's walk-away under-predicts 25f's draws:
   calibrate, then explain 21061 E-40); a 10316 seat round: walk ONTO the terrace in Survival with an empty hand,
   tap a chair from ~1.5 blocks, then tap turnable_1..3 / lid_1 and watch them from outside.
 

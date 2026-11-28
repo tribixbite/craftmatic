@@ -691,6 +691,12 @@ Generate · Import · Upload · Gallery · Comparison · Map · Tiles · **LEGO*
   takes the Bedrock yaw and negates it. Until 2026-09-30 it (and the walk
   preview's holders) did not: a shell placed at 90 degrees drew 1.9 % of its
   colliders near geometry, 99.8 % negated (`output/sim-triage-0930/probes/yaw-check.ts`).
+- **The entity frame's `y` is the model's UNDERSIDE, not the voxel row 0** (WAND-07,
+  2026-11-28): `gridOrigin.y` is the integer cell holding the lowest geometry, so a shell laid on it stood
+  anywhere in [-0.5, +0.5) of the pin (5582 +0.40; an 8-LDU source raise flipped it to -0.46).
+  `groundedSceneFrame` moves the frame once, before anything is placed, so shell, colliders, doors, rides and
+  margins move together; what reads voxels AS ROWS (`alignVoxelGrid`, vanilla doors) keeps the integer row
+  (`voxelRowY`). A half-cell float also bought border margins ("a surface 0.48 blocks up" at the edge).
 - **Heights of what stands or sits on a model are measured from the frame the
   shell is laid in** (`actorGroundLdu`): the voxel grid holds figures too, so a
   figure line-up standing under the model's base (42652, 1.18 cells) lifts the
