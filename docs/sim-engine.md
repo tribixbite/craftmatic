@@ -398,7 +398,11 @@ alone, `adapters/craftmatic/seat-scale.ts`; the child-play scenario
 `seats-every-size`; it also judges every sized entity's collision box as the
 device realises it - declared x scale, quirk `collision-box-scales-with-entity`
 - against the 100 % box scaled once: `collision-box-scale`), `driveUnderFixture`, `flyMount`,
-`figuresLive`, `visitSeatedFigures`, `snapshot`;
+`figuresLive`, `visitSeatedFigures`, `snapshot`, `tapSeats` (SEAT-04, the child-play scenario
+`tap-seats-100`: every furniture seat tapped where the model DRAWS it - `drawnSeatPoint`, the top drawn within half a
+block under the seat point, else the seat's own box - from the nearest free Survival spot within 2.75 that sees it over
+the drawn geometry; the tap must seat the child, an occupied seat must say so: `tap-boards-seat`; a failure also taps
+the seat entity's own box from the same spot, which tells a pick box off the drawn seat from a missing hit handler);
 the hop's (`adapters/craftmatic/hop.ts`): `mountSpawned`, `fillTrain`,
 `flyIntoTrain`, `slideIntoParked`.
 
