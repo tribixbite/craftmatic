@@ -133,23 +133,27 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   `Ground: the source holds the model up on thin parts` naming the parts (`engine/model-grounding.ts`, the sim's own rule;
   4ceeaddc, 6398bf9a) - screened over gate-k it names 5582 6243 76417 11371 71040 910047 and no grounded set, misses
   76435/77092 (`TODO(grounded-warning-aabb)`); a line-up figure is raised by its lowest SOURCE part (22e3a126: 76435's
-  short legs 24 LDU under their hips kept the shell a cell up). OPEN: 5582 still reads 0.5 block - the grid's half-cell
-  rounding of the lowest part (`TODO(grid-floor-half-cell)`, WAND-07); 6243's masts are stood up from the recon's points,
+  short legs 24 LDU under their hips kept the shell a cell up). 5582's 0.5 block was the grid's half-cell rounding, FIXED 2026-11-28 (below); 6243's masts are stood up from the recon's points,
   a guess (`TODO(6243-rigging)`, render `output/grounded-a7/render-6243.png`).
 - MERGED 2026-11-26: the three gate-k doorways (6194 Door 1, 76269 Door 3, 910032 Door 4) were sim false positives
   - the model's own squeezes (812d0210, merge b2c6f246); 910032's - side is reached in the model only over a bench.
 - PUBLISHED 2026-11-26: EDITS.txt applied in clego `lego_sets/` (untracked data; old lines in EDITS.txt, index before
   in the session scratchpad) and republished `--only` ReconV3/5582 ReconV3/6243 DbixConvV3/76417 DbixConvV3/76435 + the
   index (hashes 49602059da25 677627b53495 0087716a3c06 da2f493866a8; clego a1a1bce0, local, not pushed). Merged 54409368.
-  Rebuilt from c7bb2181 (`output/fav4-1124/grounded-c7bb2181/`, sim.txt): 6243 76417 76435 pass all 6 scenarios; 5582
-  still hangs 0.5 (100 %) / 0.8 (150 %) blocks - `TODO(grid-floor-half-cell)`: its lowest geometry sits 0.40 over the pin.
-- IN FLIGHT 2026-11-28 (three background jobs; check `git worktree list` and their branches):
-  `TODO(grid-floor-half-cell)` IS the voxel half cell, systemic: the shell is placed at `sceneGridPoint(frame, originLdu)`
-  with the frame's INTEGER lowest cell (`minY`, ldraw-geometry.ts), so a shell floor lands anywhere in [-0.5, 0.5) around
-  the pin - 57 favourites from -0.48 (77092) / -0.45 (5482) to +0.47 (42670) (`output/fav4-1124/shellfloor-41e9850b.txt`).
-  Proof: 5582 with its fence and two 60583s raised 8 LDU (`output/fav4-1124/5582-raise8-21d28e95/`, source restored after)
-  went from +0.40 to -0.46, and the sim PASSED it (it cannot see a sunk model). A worktree agent is adding a sunk check to
-  the sim and laying the frame on the underside (`groundLdu`) for shell + colliders + actors, then rebuilding and walking.
+  Rebuilt from c7bb2181 (`output/fav4-1124/grounded-c7bb2181/`, sim.txt): 6243 76417 76435 pass all 6 scenarios.
+- DONE 2026-11-28 (merged): the grid half-cell. The voxelizer's
+  row 0 is the integer cell holding the lowest geometry, so the shell (and all laid with it) stood in [-0.5, +0.5) of
+  the pin. `groundedSceneFrame` (bedrock-scene-actors.ts, 008a6b38) grounds the entity frame on the underside; the
+  sim's `model-sunk` (828e09c5) fails a base > a plate under the pin. Rebuilt 9 sets from 008a6b38
+  (`output/fav4-1124/floor-008a6b38/`, evidence `floor-008a6b38-sim1/`): shell floor 0.00 in all 9; child play 54
+  scenarios, 4 fail = 77092 hanging 2.3 (2.0 on its favgate pack: a source fault); regressions 11/0 (1
+  known-unreproduced); the three SCALE-06 lines identical; `_ix_passability` HOLEs 5582 3->0, 42670 3->0.
+  OPEN: (a) 42670 Garage door 1 at 100 % OK -> SEALED in `_ix_passability` (`pass-*-42670-*.txt`; its low-z border
+  margin, bought by the 0.48 float, is gone; the sim notes the + side "no room to stand" as the model's) - check
+  offline/on a device; 42670 Door 3 SEALED -> OK; (b) border/access margins changed (42670 4 sides -> low x, 21318
+  all -> none, 5482 none -> access 1/2 + border), so device spots on those sets shift by the margin; (c) a device
+  round on 5582 5482 77092 42670 21318.
+- 2026-11-28 MERGED:
   `TODO(cull-400-sim)` DONE (merged): the sim walk-away reports the VISIBLE share and culls on the HORIZONTAL root
   distance; all 51 25f spots match (3 only within the 69-73.5 spread); 21061 E-40 = its apse/crossing/spire column's roots
   sit 69.6-70.1 blocks off, at the ceiling. Next there: `TODO(cull-spread)` (a Pixel probe: one shell chunk walked out
@@ -158,8 +162,7 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   none (bench, figure seat: Mount prompt only; a 0.7 s hold boards); chair 3 and stool 1 take neither (chair only via the
   Mount button; seated view inside geometry, collider headroom 0.32-0.38). Moving parts: nothing confirmed (no prompt
   for lid_1/turnable_1; 2/3 unclear).
-- SEAT-04 seat tap FIXED OFFLINE 2026-11-28 (worktree branch `worktree-agent-a2209812ad2a9a605`, commits fdeb45e9..af8bebc1,
-  not merged, device-unproved). Two causes, both reproduced: (1) nothing answered a hit on a furniture seat - figures.js
+- SEAT-04 seat tap FIXED OFFLINE 2026-11-28 (merged, device-unproved). Two causes, both reproduced: (1) nothing answered a hit on a furniture seat - figures.js
   `seatTap` now boards it (occupied / behind a collider wall: action-bar refusal; a tap on a seated figure is its seat's,
   one on a figure standing in front goes on to the seat); (2) the seat's only pick box (0.5 collision box ON the seat
   point) floated over the drawn seat - 10316's shell is drawn 0.48 under the actors' frame (`TODO(grid-floor-half-cell)`),
@@ -181,6 +184,9 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Cleanup: 23 `/sdcard/Download/000-*.mcaddon` deleted; pack folders NOT deletable by adb (Permission denied): 2137 of
   ours unbound (`delete-list.txt`, 300k files), 64 ours bound (`kept-ours.txt`), 11 not ours. Settings -> Storage has only
   Select all over 81 pages; left for a decision (Select all + deselect 75 by tap, or leave).
+- NEXT: one Pixel round from a pack built at or after this merge: the SEAT-04 checklist above (10316 taps) plus
+  the floor check (5582 5482 42670 21318 77092 at 100 %: ON GROUND / GAP / SUNK by a ground shot each) and 42670
+  Garage door 1 walked through at 100 %; then `TODO(cull-spread)`.
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,

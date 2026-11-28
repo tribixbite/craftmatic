@@ -13,12 +13,16 @@ import type { ParsedBrick } from './ldraw-parser.js';
 import type { LdrawPartMesh } from './ldraw-part-geometry.js';
 import type { SceneGridFrame } from './bedrock-scene-actors.js';
 import { placementBox } from './scene-vehicles.js';
+import { LDU_PER_BLOCK } from './lego-scale.js';
 
 /** An axis-aligned box in blocks (y up). */
 export interface GroundBox { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }
 
-/** A placed model's footing: how far its broad base starts over the ground, and what share of it reaches the ground. */
-export interface GroundedVerdict { hanging: boolean; hangBlocks: number; groundShare: number; message?: string }
+/**
+ * A placed model's footing: how far its broad base starts over the ground, what share of it reaches the ground, and
+ * how far its broad base starts UNDER the ground (`sinkBlocks`, 0 when it starts at or over it).
+ */
+export interface GroundedVerdict { hanging: boolean; hangBlocks: number; groundShare: number; sunk: boolean; sinkBlocks: number; message?: string }
 
 /** The raster cell (blocks at 100 %) the footprint per height band is counted on. */
 const GROUND_CELL = 0.25;
@@ -35,6 +39,15 @@ const GROUND_SHARE_MIN = 0.02;
 const HANG_MIN_BLOCKS = 0.5;
 /** The height band the footprint is counted in (blocks at 100 %): a quarter block, so a base is read to within it. */
 const GROUND_BAND = 0.25;
+/**
+ * A model is SUNK when its broad base starts more than this far under the ground (blocks at 100 %): one plate (8 LDU)
+ * at minifig scale, 0.15 blocks. The export lays the model's underside on the pin plane exactly (WAND-07, 2026-11-28),
+ * so a grounded pack reads 0 to float noise; before that the voxel grid's row-0 rounding put the underside anywhere in
+ * [-0.5, +0.5) blocks of the pin (5582 rebuilt with its fence raised 8 LDU drew its whole base 0.46 under the grass,
+ * and the floating-only rule passed it). A plate is the least a child sees as "the base is in the ground"; a part
+ * thinner than the base reaching under it (10316's hairs) does not count, only the broad base does.
+ */
+const SINK_MAX_BLOCKS = 8 / LDU_PER_BLOCK;
 
 /**
  * Whether boxes standing on `groundY` hang over it on thin parts. The boxes are rastered on a `GROUND_CELL` grid in
@@ -45,7 +58,7 @@ const GROUND_BAND = 0.25;
  * far more than 1 % on the ground. Overlapping boxes count once.
  */
 export function groundedVerdict(boxes: readonly GroundBox[], groundY: number, f: number): GroundedVerdict {
-  if (!boxes.length) return { hanging: false, hangBlocks: 0, groundShare: 1 };
+  if (!boxes.length) return { hanging: false, hangBlocks: 0, groundShare: 1, sunk: false, sinkBlocks: 0 };
   const cell = GROUND_CELL * f, band = GROUND_BAND * f;
   const top = Math.max(...boxes.map(b => b.y1));
   const bands = Math.max(1, Math.ceil((top - groundY) / band));
@@ -57,14 +70,46 @@ export function groundedVerdict(boxes: readonly GroundBox[], groundY: number, f:
   }
   const area = cells.map(s => s.size);
   const widest = Math.max(...area);
-  if (!widest) return { hanging: false, hangBlocks: 0, groundShare: 1 };
+  if (!widest) return { hanging: false, hangBlocks: 0, groundShare: 1, sunk: false, sinkBlocks: 0 };
   const broad = area.findIndex(a => a >= BROAD_SHARE * widest);
   const hangBlocks = broad * band, groundShare = area[0]! / widest;
   const hanging = hangBlocks >= HANG_MIN_BLOCKS * f && groundShare < GROUND_SHARE_MIN;
+  const sinkBlocks = sinkUnderGround(boxes, groundY, f);
+  const sunk = !hanging && sinkBlocks > SINK_MAX_BLOCKS * f;
   return {
-    hanging, hangBlocks, groundShare,
+    hanging, hangBlocks, groundShare, sunk, sinkBlocks,
     ...(hanging ? { message: `the model hangs ${hangBlocks.toFixed(1)} blocks over the ground: its broad base starts there and only ${(groundShare * 100).toFixed(2)} percent of its footprint reaches the ground (thin parts under it)` } : {}),
+    ...(sunk ? { message: `the model is sunk ${sinkBlocks.toFixed(2)} blocks under the ground: its broad base starts that far below the pin plane` } : {}),
   };
+}
+
+/**
+ * How far (blocks, >= 0) the BROAD base of `boxes` starts under `groundY`: the same footprint bands as
+ * `groundedVerdict`, but counted up from the lowest drawn box instead of from the ground, so what lies under the
+ * ground is read too (`groundedVerdict` clamps it into the ground band). The broad base is the lowest band whose
+ * footprint is `BROAD_SHARE` of the widest; its bottom is the lowest box starting in that band (exact when the base
+ * is the lowest thing drawn, else to within a band).
+ */
+function sinkUnderGround(boxes: readonly GroundBox[], groundY: number, f: number): number {
+  const lo = Math.min(...boxes.map(b => b.y0));
+  if (lo >= groundY) return 0;
+  const cell = GROUND_CELL * f, band = GROUND_BAND * f;
+  const top = Math.max(...boxes.map(b => b.y1));
+  const bands = Math.max(1, Math.ceil((top - lo) / band));
+  const cells: Array<Set<string>> = Array.from({ length: bands }, () => new Set<string>());
+  for (const b of boxes) {
+    const k0 = Math.max(0, Math.floor((b.y0 - lo) / band)), k1 = Math.min(bands - 1, Math.floor((b.y1 - lo - 1e-6) / band));
+    const i0 = Math.floor(b.x0 / cell), i1 = Math.ceil(b.x1 / cell), j0 = Math.floor(b.z0 / cell), j1 = Math.ceil(b.z1 / cell);
+    for (let k = k0; k <= k1; k++) for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) cells[k]!.add(`${i},${j}`);
+  }
+  const area = cells.map(c => c.size);
+  const widest = Math.max(...area);
+  if (!widest) return 0;
+  const broad = area.findIndex(a => a >= BROAD_SHARE * widest);
+  const start = lo + broad * band;
+  const starting = boxes.filter(b => b.y0 >= start - 1e-9 && b.y0 < start + band).map(b => b.y0);
+  const bottom = starting.length ? Math.min(...starting) : start;
+  return Math.max(0, groundY - bottom);
 }
 
 /** The items whose box starts under a hanging model's broad base (`depthBlocks` under the base's own underside), deepest first, and the verdict. */

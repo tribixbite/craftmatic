@@ -33,6 +33,21 @@ export function padGridXZ(grid: BlockGrid, m: GridMargin): BlockGrid {
   return out;
 }
 
+/**
+ * The grid with `rows` empty rows added on TOP: nothing moves (row 0 stays where it is). For geometry lifted past the
+ * last row by grounding the scene frame on the model's underside (`groundedSceneFrame`).
+ */
+export function padGridTop(grid: BlockGrid, rows: number): BlockGrid {
+  if (rows <= 0) return grid;
+  const out = new BlockGrid(grid.width, grid.height + rows, grid.length);
+  for (let y = 0; y < grid.height; y++) for (let z = 0; z < grid.length; z++) for (let x = 0; x < grid.width; x++) {
+    const state = grid.get(x, y, z);
+    if (state !== 'minecraft:air') out.set(x, y, z, state);
+  }
+  for (const be of grid.blockEntities) out.blockEntities.push({ ...be, pos: [be.pos[0], be.pos[1], be.pos[2]] });
+  return out;
+}
+
 /** A horizontal footprint in grid blocks: its centre and half extents. */
 export interface Footprint { x: number; z: number; halfX: number; halfZ: number }
 

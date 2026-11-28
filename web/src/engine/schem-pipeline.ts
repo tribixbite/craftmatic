@@ -20,7 +20,7 @@
  */
 
 import type { PlacementDetail } from '../brickgen/levels/levels.js';
-import { padGridXZ } from './grid-margin.js';
+import { padGridTop, padGridXZ } from './grid-margin.js';
 import { withoutBuildTools } from './build-tools.js';
 import { labelHeuristicsAllowed, type PackProfile } from './pack-profile.js';
 import type { ParsedBrick } from './ldraw-parser.js';
@@ -471,7 +471,7 @@ export async function runSchemPipeline(
     const { buildPlayableAddon, measureCoasterTrain } = await import('./playable-addon.js');
     const { bedrockExportNotes } = await import('./bedrock-export-notes.js');
     const { discoverPlayableComponents, isSceneryLabel, isWholeVehicleLabel, knownScreenAnchors, withPlayableBounds } = await import('./playable-components.js');
-    const { DOOR_MAX_OFF_GRID_DEG, discoverSceneActors, settleLooseAccessories, applySceneDoors, measureSceneAccess, recommendAccessScale, runtimeDoorCandidates, sceneFloorPoint, sceneGridPoint, yawForFacing, actorGroundLdu, groundLiftWarning } = await import('./bedrock-scene-actors.js');
+    const { DOOR_MAX_OFF_GRID_DEG, discoverSceneActors, settleLooseAccessories, applySceneDoors, measureSceneAccess, recommendAccessScale, runtimeDoorCandidates, sceneFloorPoint, sceneGridPoint, yawForFacing, actorGroundLdu, groundLiftWarning, groundedSceneFrame, sceneRowsNeeded } = await import('./bedrock-scene-actors.js');
     const { isFigurePart, isTorso, repairFigureTorsos, describeTorsoRepairs } = await import('./ldraw-entity-compiler.js');
     const { ACCESS_DOOR_MAX_OFF_GRID_DEG, accessMarginFor, borderMarginFor } = await import('./bedrock-interactives.js');
     const { createPartGeometryProvider } = await import('./ldraw-part-geometry.js');
@@ -505,6 +505,11 @@ export async function runSchemPipeline(
     let railOnly = false;
     let runtimeDoors: import('./bedrock-scene-actors.js').RuntimeDoorCandidate[] = [];
     let shell: { bricks: ParsedBrick[]; frame: NonNullable<typeof sourceOrigin> } | undefined;
+    /**
+     * The voxel grid's own integer row-0 cell (`gridOrigin.y`), kept when the entity frame is grounded on the model's
+     * underside (`groundedSceneFrame`): what reads the voxel grid AS ROWS (aligning the scenery grid) stays on it.
+     */
+    let voxelRowY: number | undefined;
     let pinball: { plan: import('./bedrock-pinball.js').PinballPlan; frame: NonNullable<typeof sourceOrigin> } | undefined;
     // Slides and lifts (bedrock-rides.ts): paths in grid coordinates, the lift car's own bricks.
     let rides: { frame: NonNullable<typeof sourceOrigin>; items: Array<{ kind: import('./bedrock-rides.js').RideKind; label: string; path: Array<[number, number, number]>; exits?: Array<[number, number, number]>; startStop?: number; carBricks?: ParsedBrick[] }> } | undefined;
@@ -630,6 +635,19 @@ export async function runSchemPipeline(
         if (!sourceOrigin && (scene.figures.length || scene.seats.length || scene.doors.length)) {
           warnings.push('Figures, seats and doors were found but the source geometry did not resolve, so they stay as blocks.');
         } else if (sourceOrigin) {
+          // The entity frame grounded ON the model's underside (WAND-07): the voxelizer's row 0 is the integer cell
+          // holding the lowest geometry, so the shell and everything laid with it stood up to half a block over or
+          // under the pin plane (5582 +0.40, 77092 -0.48). Moved here, before anything is placed on the frame, the
+          // shell, its colliders, doors, rides, the coaster, stairs and margins move together, and the figures and
+          // seats measured from the underside (`sceneFloorPoint`) agree with them. Only for the brick-accurate shell:
+          // the coloured-block export's voxels ARE its model, and its vanilla doors are cut into their rows.
+          if (entityDoors) {
+            voxelRowY = sourceOrigin.y;
+            sourceOrigin = groundedSceneFrame(sourceOrigin, scene.groundLdu);
+            // A lift of up to half a cell can carry the top past the grid's last row: add the rows, empty.
+            const rows = sceneRowsNeeded(sourceOrigin);
+            if (rows !== undefined && rows > grid.height) grid = padGridTop(grid, rows - grid.height);
+          }
           // Access margin (bedrock-interactives.ts `accessMarginFor`, docs/bedrock-interactivity.md
           // "Access steps"): a door hung more than a jump over the ground near the model's edge
           // gets room past that edge for an invisible stair down to the ground. The grid and its
@@ -784,8 +802,9 @@ export async function runSchemPipeline(
             if (found.length) {
               rides = { frame, items: found.map(r => ({ kind: r.kind, label: r.label,
                 // A slide is part of the shell, so its running line uses the shell's exact grid frame. Measuring
-                // from the model underside can differ by the voxelizer's sub-cell row-0 rounding and float the
-                // rider over the rendered chute. Lift cars remain actor-grounded with their exits and figures.
+                // from the model underside differed by the voxelizer's sub-cell row-0 rounding until the frame was
+                // grounded on the underside (WAND-07); the two now agree, and the shell's frame stays the one a
+                // chute is drawn in. Lift cars remain actor-grounded with their exits and figures.
                 path: r.pathLdu.map(p => r.kind === 'slide' ? sceneGridPoint(frame, p) : grid3(p)),
                 ...(r.exitsLdu ? { exits: r.exitsLdu.map(grid3) } : {}), ...(r.startStop !== undefined ? { startStop: r.startStop } : {}), ...(r.carBricks ? { carBricks: r.carBricks } : {}) })) };
               for (const r of found) for (const b of r.carBricks ?? []) movable.add(b);
@@ -985,7 +1004,8 @@ export async function runSchemPipeline(
         const scenery = await runSchemPipeline({ ...sceneryInput, format: 'guide',
           source: { ...source, bricks: source.bricks.filter(b => !movable.has(b)) } }, onProgress);
         if (!sourceOrigin || !scenery.gridOrigin) throw new Error('Scenery alignment requires resolved source geometry.');
-        grid = alignVoxelGrid(scenery.grid, scenery.gridOrigin, sourceOrigin, grid);
+        // Voxel ROWS align on the voxel frame (`voxelRowY`), not on the underside-grounded entity frame.
+        grid = alignVoxelGrid(scenery.grid, scenery.gridOrigin, voxelRowY === undefined ? sourceOrigin : { ...sourceOrigin, y: voxelRowY }, grid);
       }
       if (sceneDoors.length && sourceOrigin) {
         onProgress('cutting doorways and hanging doors');

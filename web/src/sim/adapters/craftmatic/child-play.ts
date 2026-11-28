@@ -111,8 +111,10 @@ function extraHandlers(pack: CraftmaticPack, appearance: AddonAppearance): Recor
     async modelGrounded(_step: AnyStep, ctx: StepContext) {
       const placed = placedOf(ctx);
       const v = groundedVerdict(staticDrawn(ctx, appearance, pack), placed.anchor.y, placed.sizePct / 100);
-      ctx.note(`model-grounded: broad base ${v.hangBlocks.toFixed(2)} blocks up, ${(v.groundShare * 100).toFixed(2)} percent of the widest band's footprint on the ground`);
+      ctx.note(`model-grounded: broad base ${v.hangBlocks.toFixed(2)} blocks up (${v.sinkBlocks.toFixed(2)} under the ground), ${(v.groundShare * 100).toFixed(2)} percent of the widest band's footprint on the ground`);
       if (v.hanging) ctx.violate({ invariant: 'model-grounded', message: v.message!, evidence: { hangBlocks: v.hangBlocks, groundShare: v.groundShare, at: placed.anchor } });
+      // Sunk into the ground (WAND-07): the broad base starts more than a plate under the pin plane.
+      if (v.sunk) ctx.violate({ invariant: 'model-sunk', message: v.message!, evidence: { sinkBlocks: v.sinkBlocks, at: placed.anchor } });
     },
     /**
      * Every doorway side a child can WALK to from where it placed over what the model draws, it reaches over the

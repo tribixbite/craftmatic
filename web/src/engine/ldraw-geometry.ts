@@ -1449,6 +1449,10 @@ export async function voxelizeLDrawGeometry(
   const cells = new CellStore();
   const colors = new Set<number>();
   let fallbackPartCount = 0;
+  // The lowest and highest point of every placement that emitted cells (LDraw y, down: the lowest is the LARGEST y).
+  // The grid's row 0 is the integer cell holding the lowest point, which rounds it by up to half a cell; the export
+  // grounds its entity frame on the real underside (`groundedSceneFrame`, WAND-07) and pads the grid's top from these.
+  let lowestLdu = -Infinity, highestLdu = Infinity;
   // Per-brick cell range + world-LDU extent, for the inter-part contact pass
   // AND the block-shape pass (which needs each part's real vertical extent to
   // tell a half-occupied cell from a full one).
@@ -1513,6 +1517,7 @@ export async function voxelizeLDrawGeometry(
             cells.push(x, y, z, blockId);
             colors.add(brick.color);
           }
+      if (cells.count > fbStart) { if (byMax > lowestLdu) lowestLdu = byMax; if (byMin < highestLdu) highestLdu = byMin; }
       if (trackFootprints && cells.count > fbStart) {
         footprints.push({
           part: brick.part, start: fbStart, end: cells.count, blockId,
@@ -1543,6 +1548,8 @@ export async function voxelizeLDrawGeometry(
       emitted = true;
     });
     if (emitted) {
+      if (wyx > lowestLdu) lowestLdu = wyx;
+      if (wyn < highestLdu) highestLdu = wyn;
       colors.add(brick.color);
       if (trackFootprints) {
         footprints.push({
@@ -1635,7 +1642,7 @@ export async function voxelizeLDrawGeometry(
     uniqueColors: colors.size,
     dimensions: { w, h, l },
     warning,
-    gridOrigin: { x: minX, y: minY, z: minZ, scale, cellXZ: LDU_XZ, cellY: LDU_PER_Y },
+    gridOrigin: { x: minX, y: minY, z: minZ, scale, cellXZ: LDU_XZ, cellY: LDU_PER_Y, ...(Number.isFinite(lowestLdu) ? { lowestLdu, highestLdu } : {}) },
     unmappedColors: [...unmappedColorSet],
     wasFlipped: shouldFlip,
     fallbackPartCount,

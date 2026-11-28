@@ -958,8 +958,12 @@ export async function discoverSceneActors(bricks: ParsedBrick[], provider: PartG
   return { figures, posedFigures, seats, doors, figureBricks, doorBricks, meshes, warnings, groundLdu: Number.isFinite(groundLdu) ? groundLdu : NaN };
 }
 
-/** The voxelizer's grid frame (`VoxelizeResult.gridOrigin`). */
-export interface SceneGridFrame { x: number; y: number; z: number; scale: number; cellXZ: number; cellY: number }
+/**
+ * The voxelizer's grid frame (`VoxelizeResult.gridOrigin`). Its `y` is the integer row-0 cell from the voxelizer, or -
+ * after `groundedSceneFrame` - the model's underside in cells, fractional. `lowestLdu` / `highestLdu` are the
+ * voxelized geometry's lowest and highest points (LDraw y, down), when the voxelizer reported them.
+ */
+export interface SceneGridFrame { x: number; y: number; z: number; scale: number; cellXZ: number; cellY: number; lowestLdu?: number; highestLdu?: number }
 
 /**
  * An LDraw point in grid coordinates (fractional cells). The grid is LDraw
@@ -1001,6 +1005,43 @@ export function actorGroundLdu(frame: SceneGridFrame, groundLdu: number): number
   // LDraw y (down) of the grid's row-0 bottom: where `sceneGridPoint`'s height is 0.
   const gridBottomLdu = -frame.y * frame.cellY;
   return groundLdu < gridBottomLdu - frame.cellY / 2 ? gridBottomLdu : groundLdu;
+}
+
+/**
+ * The scene frame with its height grounded ON the model's underside (WAND-07, 2026-11-28): `sceneGridPoint` then puts
+ * the underside (`actorGroundLdu`'s plane) at height 0 exactly, the pin plane the wand pins to.
+ *
+ * The voxelizer's row 0 is the INTEGER cell holding the lowest geometry (cells centred on integers: cell i holds
+ * [i - 1/2, i + 1/2)), so in its frame the underside lay anywhere in [-0.5, +0.5) blocks of the pin: 5582 drew its
+ * lowest geometry 0.40 over the grass, the same source with an 8-LDU raise 0.46 under it (one cell flipped), 77092
+ * -0.48 and 42670 +0.47 over the favourites. The shell, its colliders, doors and every other moving part, the coaster,
+ * the rides, stairs and margins are all laid through `sceneGridPoint` over the frame, so moving the frame's `y` is the
+ * ONE place that moves them together; figures and seats, measured from the underside (`sceneFloorPoint`), already
+ * stood on it and now agree with the shell. The voxel grid's own ROWS are not moved: what reads voxels as rows
+ * (aligning a separately voxelized grid, cutting vanilla doors into the coloured-block export) keeps the integer frame.
+ *
+ * The underside is the model's own (`groundLdu`), or - when figures under it reach more than half a cell lower, the
+ * `actorGroundLdu` case - the lowest voxelized point (`lowestLdu`), so a raised shell stays over the figures under it.
+ * No underside (NaN: a whole-model vehicle, whose bricks are no scene) leaves the frame as it is.
+ */
+export function groundedSceneFrame(frame: SceneGridFrame, groundLdu: number): SceneGridFrame {
+  if (!Number.isFinite(groundLdu)) return frame;
+  const lowest = frame.lowestLdu;
+  const underside = lowest !== undefined && Number.isFinite(lowest)
+    ? (lowest > groundLdu + frame.cellY / 2 ? lowest : groundLdu)
+    : actorGroundLdu(frame, groundLdu);
+  return { ...frame, y: -underside / frame.cellY };
+}
+
+/**
+ * How many grid rows the geometry needs in `frame` (`highestLdu`'s height, rounded up), or undefined when the frame
+ * does not know its top. Grounding the frame lifts the geometry by up to half a cell, which can carry the top past
+ * the voxel grid's last row; the caller pads the grid's top to this.
+ */
+export function sceneRowsNeeded(frame: SceneGridFrame): number | undefined {
+  const top = frame.highestLdu;
+  if (top === undefined || !Number.isFinite(top)) return undefined;
+  return Math.ceil(sceneGridPoint(frame, [0, top, 0])[1] - 1e-6);
 }
 
 /** How far (LDU) a figure's floor may sit below the model's underside before it is raised: a plate's slack. */

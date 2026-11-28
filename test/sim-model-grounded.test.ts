@@ -79,6 +79,30 @@ describe('sim child play: the placed model stands on the ground (model-grounded,
     expect(treeHouse.hanging).toBe(false);
   });
 
+  it('a base sunk half a block into the ground is sunk, not grounded (5582 raise8, WAND-07: the half-cell row-0 rounding)', () => {
+    // 5582 with its fence raised 8 LDU onto the base's underside (output/fav4-1124/5582-raise8-21d28e95): the voxel
+    // grid's row 0 rounded to the cell centre above, and the whole base drew 0.46 blocks under the pin plane.
+    const v = groundedVerdict([box(0, -0.46, 0, 30, 0.11, 30), box(1, 0.11, 1, 29, 8, 29)], 0, 1);
+    expect(v.hanging).toBe(false);
+    expect(v.sunk).toBe(true);
+    expect(v.sinkBlocks).toBeCloseTo(0.46, 2);
+    expect(v.message).toMatch(/under the ground/);
+    // The same at 200 percent (0.92 blocks down).
+    const h = 2;
+    expect(groundedVerdict([box(0, -0.46 * h, 0, 30 * h, 0.11 * h, 30 * h), box(1 * h, 0.11 * h, 1 * h, 29 * h, 8 * h, 29 * h)], 0, h).sunk).toBe(true);
+  });
+
+  it('a base within a plate of the ground, and a thin part under a grounded base, are not sunk', () => {
+    // A tenth of a block under: within a plate (8 LDU) at minifig scale.
+    expect(groundedVerdict([box(0, -0.1, 0, 20, 0.3, 10), box(1, 0.3, 1, 19, 8, 9)], 0, 1).sunk).toBe(false);
+    // 10316's hairs 0.5 under a base that stands on the ground: the BROAD base is what sinks or not.
+    const hair = groundedVerdict([box(0, 0, 0, 20, 0.4, 10), box(1, 0.4, 1, 19, 8, 9), box(5, -0.5, 5, 5.2, 0, 5.2)], 0, 1);
+    expect(hair.sunk).toBe(false);
+    expect(hair.hanging).toBe(false);
+    // A grounded house reads no sink at all.
+    expect(groundedVerdict([box(0, 0, 0, 16, 0.4, 16), box(1, 0.4, 1, 15, 8, 15)], 0, 1).sinkBlocks).toBeCloseTo(0, 6);
+  });
+
   it('a model with nothing drawn is not judged', () => {
     expect(groundedVerdict([], 0, 1).hanging).toBe(false);
   });
