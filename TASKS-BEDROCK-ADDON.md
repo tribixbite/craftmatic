@@ -184,9 +184,14 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Cleanup: 23 `/sdcard/Download/000-*.mcaddon` deleted; pack folders NOT deletable by adb (Permission denied): 2137 of
   ours unbound (`delete-list.txt`, 300k files), 64 ours bound (`kept-ours.txt`), 11 not ours. Settings -> Storage has only
   Select all over 81 pages; left for a decision (Select all + deselect 75 by tap, or leave).
-- NEXT: one Pixel round from a pack built at or after this merge: the SEAT-04 checklist above (10316 taps) plus
-  the floor check (5582 5482 42670 21318 77092 at 100 %: ON GROUND / GAP / SUNK by a ground shot each) and 42670
-  Garage door 1 walked through at 100 %; then `TODO(cull-spread)`.
+- 2026-11-28 merge 6a5b597f (e4c95c3d, ed1ed960): the grounded frame stood 10316 on two spare hairs lying 27 LDU
+  under its plates (sim `model-grounded` 0.5 on the 75faa8ae packs; device 25e had it on the ground). The frame now
+  grounds on the model's own underside (`groundLdu`, never the lowest voxel) and `settleLooseAccessories` lifts an
+  untouched piece sunk under it. Packs `output/device-round-2026-11-28b/packs-ed1ed960/` (6 sets): sim 39 scenarios,
+  only 77092's known 2.3 hang fails; regressions 0 failed. Shell floors 0.00 (10316 -0.08). `packs/` = superseded.
+- IN FLIGHT: Pixel round 28b (brief `output/device-round-2026-11-28b/brief-pixel-28b.md`, evidence `pixel-28b/`):
+  SEAT-04 taps on 10316 (7 seats), floor check 5582 5482 42670 21318 77092, 42670 Garage door 1 walk. If it never
+  reported, check `output/.phone-lock` and rerun the brief. Then `TODO(cull-spread)`.
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,
