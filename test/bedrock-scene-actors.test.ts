@@ -427,9 +427,13 @@ describe('sceneFloorPoint', () => {
     expect(sceneRowsNeeded(g)).toBe(9);
     const sunk = { ...row, lowestLdu: 0.46 * LDU_PER_BLOCK, highestLdu: -9.4 * LDU_PER_BLOCK };
     expect(sceneRowsNeeded(groundedSceneFrame(sunk, 0.46 * LDU_PER_BLOCK))).toBe(10);
-    // Figures under the model by more than half a cell keep the shell over them: the lowest voxelized point is the floor.
-    const lineUp = { ...row, lowestLdu: 1.18 * LDU_PER_BLOCK };
-    expect(sceneGridPoint(groundedSceneFrame(lineUp, 0), [0, 1.18 * LDU_PER_BLOCK, 0])[1]).toBeCloseTo(0, 9);
+    // Figure geometry under the model's own underside (10316: two lying figures' hair 0.5 under its base plates) does
+    // NOT lift the model: the model's underside stays on the pin and what is under it sinks. Upright line-ups were
+    // raised onto the underside before the grid was built (`raiseFiguresToModelUnderside`).
+    const lineUp = { ...row, lowestLdu: 0.51 * LDU_PER_BLOCK };
+    const grounded = groundedSceneFrame(lineUp, 0);
+    expect(sceneGridPoint(grounded, [0, 0, 0])[1]).toBeCloseTo(0, 9);
+    expect(actorGroundLdu(grounded, 0)).toBe(0);
     // No underside (a whole-model vehicle): the frame is left as it is.
     expect(groundedSceneFrame(row, NaN)).toBe(row);
   });
@@ -823,5 +827,14 @@ describe('the display scatter (settleLooseAccessories)', () => {
     const aside = brick('goblet.dat', 300, -50, 0);
     settleLooseAccessories([plate, aside], meshes, new Set(), isAccessory);
     expect(aside.y).toBe(8);
+  });
+  it('lifts one that touches nothing and sinks under the model\'s underside onto it (10316\'s spare hair, WAND-07)', () => {
+    // 10316 lays two spare hairs in front of the model, tilted, 27 LDU under its base plates: as the lowest geometry
+    // they were the model's underside and the whole model hung 0.5 blocks over the grass on them.
+    const plate = brick('plate.dat', 0, 0, 0); // underside at y 8
+    const sunk = brick('goblet.dat', 300, 35, 0); // bottom at y 35: 27 LDU under the underside
+    const settled = settleLooseAccessories([plate, sunk], meshes, new Set(), isAccessory);
+    expect(settled).toEqual([{ part: 'goblet.dat', description: 'Minifig Goblet', dropLdu: -27 }]);
+    expect(sunk.y).toBe(8);
   });
 });
