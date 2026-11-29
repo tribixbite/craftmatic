@@ -189,9 +189,14 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   grounds on the model's own underside (`groundLdu`, never the lowest voxel) and `settleLooseAccessories` lifts an
   untouched piece sunk under it. Packs `output/device-round-2026-11-28b/packs-ed1ed960/` (6 sets): sim 39 scenarios,
   only 77092's known 2.3 hang fails; regressions 0 failed. Shell floors 0.00 (10316 -0.08). `packs/` = superseded.
-- IN FLIGHT: Pixel round 28b (brief `output/device-round-2026-11-28b/brief-pixel-28b.md`, evidence `pixel-28b/`):
-  SEAT-04 taps on 10316 (7 seats), floor check 5582 5482 42670 21318 77092, 42670 Garage door 1 walk. If it never
-  reported, check `output/.phone-lock` and rerun the brief. Then `TODO(cull-spread)`.
+- Pixel round 28b DONE (`output/device-round-2026-11-28b/pixel-28b/notes.md`, ed1ed960, 1.26.66.1): SEAT-04 one tap
+  boarded 7/7 10316 seats (DONE-DEVICE); floors 5582 5482 21318 on the grass, 42670 feet on the grass (slab on them as
+  built), 77092 lowest parts on the grass, none sunk; 42670 Garage door 1 PASSES out->in and in->out open, blocked
+  closed - `_ix_passability`'s SEALED is a harness false negative (`TODO(ix-approach-spot)`, interactive-walk.ts).
+  Side findings: `/testfor <set>_shell` finds nothing (shells are `_shell_c<ix>_<iy>_<iz>` chunks: use a chunk id in
+  briefs); 77092's first "Place now" placed nothing (retry worked, cause unknown); 12 new pack folders left on the
+  phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
+- NEXT: `TODO(ix-approach-spot)` (offline); `TODO(cull-spread)` (Pixel probe); 60380 regrounding check (rebuild, sim).
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,
