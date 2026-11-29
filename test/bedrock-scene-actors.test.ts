@@ -828,4 +828,13 @@ describe('the display scatter (settleLooseAccessories)', () => {
     settleLooseAccessories([plate, aside], meshes, new Set(), isAccessory);
     expect(aside.y).toBe(8);
   });
+  it('lifts one that touches nothing and sinks under the model\'s underside onto it (10316\'s spare hair, WAND-07)', () => {
+    // 10316 lays two spare hairs in front of the model, tilted, 27 LDU under its base plates: as the lowest geometry
+    // they were the model's underside and the whole model hung 0.5 blocks over the grass on them.
+    const plate = brick('plate.dat', 0, 0, 0); // underside at y 8
+    const sunk = brick('goblet.dat', 300, 35, 0); // bottom at y 35: 27 LDU under the underside
+    const settled = settleLooseAccessories([plate, sunk], meshes, new Set(), isAccessory);
+    expect(settled).toEqual([{ part: 'goblet.dat', description: 'Minifig Goblet', dropLdu: -27 }]);
+    expect(sunk.y).toBe(8);
+  });
 });

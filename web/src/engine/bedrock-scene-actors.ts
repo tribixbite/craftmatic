@@ -164,7 +164,8 @@ const ACCESSORY_TOUCH_LDU = 1;
  * The display scatter: figure-vocabulary parts outside every NPC that touch
  * NOTHING (no other placement's box within `ACCESSORY_TOUCH_LDU` on every
  * axis) are set straight down onto the first surface under them - another
- * part's top overlapping them in plan, else the model's underside.
+ * part's top overlapping them in plan, else the model's underside. One sunk
+ * UNDER the model's underside (10316's spare hairs) is lifted onto it.
  *
  * Measured first (`_figure_parts_census.ts --support`, 76417 DbixConvV3,
  * 2026-09-26): 84 figure parts stand outside the 13 NPCs - vault loot (22
@@ -193,17 +194,21 @@ export function settleLooseAccessories(bricks: ParsedBrick[], meshes: ReadonlyMa
   const boxes = new Map<ParsedBrick, { min: Vec3; max: Vec3 }>();
   for (const b of bricks) { if (exclude.has(b)) continue; const box = boxOf(b); if (box) boxes.set(b, box); }
   if (!boxes.size) return [];
-  // LDraw y is DOWN: the underside is the largest y.
-  const ground = Math.max(...[...boxes.values()].map(x => x.max[1]));
   const loose = [...boxes.keys()].filter(b => isAccessory(b, meshes.get(b.part)?.description ?? ''));
+  // LDraw y is DOWN: the underside is the largest y. It is the MODEL's (every placement but the loose accessories):
+  // a loose piece sunk under it must not set the floor it is measured against (10316's spare hairs, 27 LDU under its
+  // plates, were the underside and hung the whole model 0.5 blocks over the grass). With nothing but accessories,
+  // their own lowest point.
+  const looseIds = new Set(loose);
+  const modelBottoms = [...boxes].filter(([b]) => !looseIds.has(b)).map(([, x]) => x.max[1]);
+  const ground = Math.max(...(modelBottoms.length ? modelBottoms : [...boxes.values()].map(x => x.max[1])));
   const T = ACCESSORY_TOUCH_LDU;
   const settled: SettledAccessory[] = [];
   const touch = (p: { min: Vec3; max: Vec3 }, q: { min: Vec3; max: Vec3 }): boolean => [0, 1, 2].every(i => q.min[i]! <= p.max[i]! + T && q.max[i]! >= p.min[i]! - T);
   // Held means touching the model or an accessory the model holds (a flag in a signal holder on a
   // wall), grown to a fixpoint. Accessories that only touch EACH OTHER are not held: the page's 16
   // goblets in front of 76417 stand in a grid 20 LDU apart, every one touching its neighbours.
-  const looseSet = new Set(loose);
-  const held = new Set<ParsedBrick>([...boxes.keys()].filter(b => !looseSet.has(b)));
+  const held = new Set<ParsedBrick>([...boxes.keys()].filter(b => !looseIds.has(b)));
   for (let grew = true; grew;) {
     grew = false;
     for (const b of loose) {
@@ -222,8 +227,9 @@ export function settleLooseAccessories(bricks: ParsedBrick[], meshes: ReadonlyMa
       const plan = ob.min[0]! < box.max[0]! - T && ob.max[0]! > box.min[0]! + T && ob.min[2]! < box.max[2]! - T && ob.max[2]! > box.min[2]! + T;
       if (plan && ob.min[1]! >= box.max[1]! && ob.min[1]! < surface) surface = ob.min[1]!;
     }
-    const drop = surface - box.max[1];
-    if (!(drop > T)) continue;
+    // Sunk under the model's underside (touching nothing, so standing on nothing): lift it onto the underside.
+    const drop = box.max[1] > ground + T ? ground - box.max[1] : surface - box.max[1];
+    if (!(Math.abs(drop) > T)) continue;
     b.y += drop;
     box.min[1] += drop; box.max[1] += drop;
     settled.push({ part: b.part, description: meshes.get(b.part)?.description ?? '', dropLdu: Math.round(drop * 10) / 10 });
