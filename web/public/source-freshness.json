@@ -1,35 +1,35 @@
 {
- "generated": "2026-11-23 18:32:17",
+ "generated": "2026-11-30 19:33:32",
  "model_index": {
   "source": "https://craftmatic.click/lego-models-index.json",
   "generated": "2026-09-20",
-  "sets": 10177
+  "sets": 10179
  },
  "catalog": {
-  "sets": 28686,
-  "buildable": 16775
+  "sets": 28705,
+  "buildable": 16785
  },
  "channels": {
-  "dbix_skulist": 1989,
-  "omr_sets": 1421
+  "dbix_skulist": 1991,
+  "omr_sets": 1423
  },
  "sourceless": {
-  "total": 6281,
-  "recent": 563,
-  "harvestable_dbix": 31,
+  "total": 6289,
+  "recent": 571,
+  "harvestable_dbix": 32,
   "harvestable_omr": 1,
-  "no_known_channel": 6249
+  "no_known_channel": 6256
  },
  "harvest_dbix": [
-  "21065-1",
   "75457-1",
-  "11388-1",
+  "21375-1",
   "21373-1",
   "72154-1",
   "72306-1",
   "11390-1",
   "11379-1",
   "11387-1",
+  "4002026-1",
   "21371-1",
   "76352-1",
   "40868-1",
@@ -41,6 +41,7 @@
   "40880-1",
   "76347-1",
   "76787-1",
+  "40888-1",
   "40958-1",
   "40898-1",
   "40909-1",
@@ -63,7 +64,7 @@
   "910064-1 Dustmark Keep (2026, 3960p)",
   "910060-1 Sushi Restaurant (2026, 3604p)",
   "4000351-1 FIFA World Cup Official Trophy – Champions Edition (2026, 2845p)",
-  "910065-1 Coconut Cape (2026, 2387p)",
+  "910065-1 Coconut Cape (2026, 2388p)",
   "910062-1 Alchemist's Shop (2026, 2319p)",
   "45832-1 BIOGLOW Challenge Set (2026, 2096p)",
   "45834-1 BIOGLOW Future Edition Set (2026, 1990p)",
@@ -96,6 +97,7 @@
   "5009934-1 Dragonfly Garden (2026, 154p)",
   "5010075-1 Dolphin (2026, 153p)",
   "6675837-1 Witch's Flight (2026, 153p)",
+  "5010880-1 Retro Space M-Tron (2026, 150p)",
   "6681246-1 Santa's Workshop (2026, 150p)",
   "5011071-1 Gingerbread House (2026, 149p)",
   "6670939-1 Macy's Parade 100 Santa Soars (2026, 145p)",
@@ -206,6 +208,7 @@
   "42233-4 Cement Truck (2026, 38p)",
   "6614210-1 Fries Stand (2026, 38p)",
   "6614222-1 Unicorn (2026, 38p)",
+  "6677056-1 Gryffindor (2026, 38p)",
   "6680477-1 Soap Box Racer (2026, 38p)",
   "10462-1 Frozen Creative Box with Elsa and Olaf (2026, 37p)",
   "6572895-1 Herschel Pencil (2026, 37p)",
@@ -235,6 +238,7 @@
   "RAINBOW-1 Rainbow (2026, 30p)",
   "2D001186-1 Valeria with Puppy (2026, 29p)",
   "6557640-13 Race Car (2026, 29p)",
+  "6677056-2 Hufflepuff (2026, 29p)",
   "L0002223-1 Street Sweeper (2026, 29p)",
   "L0002258-1 Hero and Snow Golem (2026, 29p)",
   "L0002282-1 Venom with Mech (2026, 29p)",
@@ -253,9 +257,6 @@
   "L0002251-1 Cactus Knight (2026, 26p)",
   "10463-1 Dinosaur Spidey-Rex vs. Green Goblin (2026, 25p)",
   "6614220-1 Micro Pink Rose (2026, 25p)",
-  "L0002221-1 Construction Worker (2026, 25p)",
-  "L0002214-1 Jay and Mutation Monster (2026, 24p)",
-  "L0002252-1 Space Sentinel, Enderman and Endermite (2026, 24p)",
-  "L0002253-1 Parrot Handler with Skeleton, Skeleton Spawner and Dungeon (2026, 24p)"
+  "L0002221-1 Construction Worker (2026, 25p)"
  ]
 }
