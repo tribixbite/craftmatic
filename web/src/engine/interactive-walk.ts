@@ -656,10 +656,10 @@ export function walkThroughDoorway(pack: DoorwayWalkPack, index: number, sizePct
   if (!spots['-1'] || !spots['1']) {
     // One side cannot reach the doorway at all, open: the model put solid
     // geometry or a drop there (a door set into rock, a false door).
-    // TODO(ix-approach-spot): 42670 Garage door 1 at 100 % reads SEALED here (no spot on its outside, beside the
-    // grid edge since the half-cell margin went) while the Pixel walked through it both ways, open (round 28b,
-    // `output/device-round-2026-11-28b/pixel-28b/shots/garage-walk-1b.jpg`): the spot search does not reach the
-    // ground past the grid's edge. Search the ground beyond the grid before calling a side unreachable.
+    // 42670 Garage door 1 at 100 % reads SEALED here and the device agrees: the Pixel crossed the leaf plane from
+    // the street and stopped one block in (round 28b, `garage-walk-1b.jpg`: 3 s of stick from z 6108 reached only
+    // 6104, grid z 4, where the column walk's (17, 4) has no onward move - a wall band at x 17..17.5 of (17, 3)).
+    // A one-block alcove behind a door is the "dead end" rule above, not a missed spot past the grid's edge.
     return {
       ...base, outcome: starts.length ? 'sealed' : 'no-approach',
       directions: (['-1', '1'] as const).map(sd => ({ from: Number(sd) as -1 | 1, outcome: spots[sd] ? 'passed' as const : 'no-approach' as const, ...(spots[sd] ? {} : { reason: 'no-spot' as const }), ticks: 0, crossed: 0, ...(spots[sd] ? { start: { x: r2(spots[sd]!.x), y: r2(spots[sd]!.y), z: r2(spots[sd]!.z) } } : {}) })),

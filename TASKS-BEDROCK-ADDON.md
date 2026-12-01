@@ -192,11 +192,13 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
 - Pixel round 28b DONE (`output/device-round-2026-11-28b/pixel-28b/notes.md`, ed1ed960, 1.26.66.1): SEAT-04 one tap
   boarded 7/7 10316 seats (DONE-DEVICE); floors 5582 5482 21318 on the grass, 42670 feet on the grass (slab on them as
   built), 77092 lowest parts on the grass, none sunk; 42670 Garage door 1 PASSES out->in and in->out open, blocked
-  closed - `_ix_passability`'s SEALED is a harness false negative (`TODO(ix-approach-spot)`, interactive-walk.ts).
+  closed. Re-read 2026-11-30: out->in reached only z 6104 in 3 s (`garage-walk-1b.jpg`), the one-block alcove the
+  harness calls SEALED (column (17, 4) has no onward move) - the harness agrees with the device; no fix.
   Side findings: `/testfor <set>_shell` finds nothing (shells are `_shell_c<ix>_<iy>_<iz>` chunks: use a chunk id in
   briefs); 77092's first "Place now" placed nothing (retry worked, cause unknown); 12 new pack folders left on the
   phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
-- NEXT: `TODO(ix-approach-spot)` (offline); `TODO(cull-spread)` (Pixel probe); 60380 regrounding check (rebuild, sim).
+- NEXT: all-favourites build at 97e78d54 (`output/fav-all-97e78d54/`, sim + regressions); `TODO(cull-spread)` (Pixel probe);
+  60380 regrounding check (in that build).
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,
