@@ -197,9 +197,13 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Side findings: `/testfor <set>_shell` finds nothing (shells are `_shell_c<ix>_<iy>_<iz>` chunks: use a chunk id in
   briefs); 77092's first "Place now" placed nothing (retry worked, cause unknown); 12 new pack folders left on the
   phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
-- NEXT: all-favourites build at 133505b1 (worktree `.worktrees/sweep-a6b29f54`, out `output/fav-all-133505b1/`, log
-  `output/fav-all-133505b1.log`; then `bun scripts/sim.ts <dir>` and `--scenario=regressions --new=<dir>`); 60380
-  regrounding check (in that build); `TODO(cull-spread)` (Pixel probe). `output/fav-all-97e78d54/` was stopped (stale).
+- SENT 2026-12-01: all 44 favourites at 133505b1 (`output/fav-all-133505b1/`, 44/44 OK, ~5 h; 10261 alone 79 min),
+  `output/share-2026-12-01-133505b1/craftmatic-favourites-133505b1-part{1,2}of2.zip` (+ PACKS.md, SHA256SUMS). Sim
+  (`output/fav-all-133505b1-sim.md`): 292 scenarios, 16 fail = known source-fault hangs 11371 0.8 / 71040 1.0 /
+  77092 2.3 / 910047 1.3 at 100+150 %, plus 11371 Doors 2+3 door-approach-on-foot at 100 % turn 0 (known open);
+  60380 passes all 7 (regrounding OK). Regressions (`-regr.md`): 56 selected, 0 failed, 27 not tested (non-favourites).
+  Not yet on a device. Stale worktrees `.worktrees/sweep-97e78d54`, `sweep-a6b29f54` left (removal is recursive: ask).
+- NEXT: `TODO(cull-spread)` (Pixel probe); a device round with these packs (SEAT-04 manual seat tap is offline-only).
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,
