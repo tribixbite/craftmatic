@@ -21,6 +21,8 @@ import { extractFile, listZipEntries } from '../web/src/engine/zip-utils.js';
 import { LDU_PER_BLOCK } from '../web/src/engine/lego-scale.js';
 import type { ParsedBrick } from '../web/src/engine/ldraw-parser.js';
 import type { SceneGridFrame } from '../web/src/engine/bedrock-scene-actors.js';
+import { readAddon } from '../web/src/sim/pack/pack.js';
+import { simHost, solidBelow } from './_sim-host.js';
 
 /** A grid frame with the cell origin at LDraw 0 and minifig-scale cells. */
 const frame: SceneGridFrame = { x: 0, y: 0, z: 0, scale: 1, cellXZ: LDU_PER_BLOCK, cellY: LDU_PER_BLOCK };
@@ -858,6 +860,34 @@ describe('the building shell', () => {
     expect(Math.max(...tops)).toBeLessThan(0);
     expect(Math.min(...geo['minecraft:geometry'].flatMap(m => m.bones.flatMap(b => b.cubes.map(c => c.origin[1]!))))).toBeCloseTo(-32, 5);
     expect(geo['minecraft:geometry'][0]!.description.visible_bounds_offset[1]).toBeLessThan(0);
+  });
+
+  // SEAT-04 / TODO(seat-tap-manual): the wand's "Add seat here" seat boarded only by a hold in a pack with neither
+  // figures nor mould seats, because only those packs shipped figures.js (the tap runtime and the safe set-down).
+  it('lets a tap board the wand\'s manual seat in a pack with no figures and no mould seats (SEAT-04)', async () => {
+    const grid = new BlockGrid(4, 3, 4);
+    for (let x = 0; x < 4; x++) for (let z = 0; z < 4; z++) grid.set(x, 0, z, 'minecraft:red_concrete');
+    const bricks: ParsedBrick[] = [{ part: '3001.dat', color: 4, x: 2 * C, y: 0, z: -2 * C, rot: I }];
+    const pack = await buildPlayableAddon(grid, { stem: 'shed', label: 'Shed', partGeometry: provider(), shell: { bricks, frame }, pbr: false });
+    const buffer = pack.bytes.buffer.slice(pack.bytes.byteOffset, pack.bytes.byteOffset + pack.bytes.byteLength) as ArrayBuffer;
+    expect(listZipEntries(buffer)).toContain('Craftmatic_shed_BP/scripts/figures.js');
+    expect(new TextDecoder().decode(await extractFile(buffer, 'Craftmatic_shed_BP/scripts/main.js'))).toContain("import './figures.js';");
+    const figures = new TextDecoder().decode(await extractFile(buffer, 'Craftmatic_shed_BP/scripts/figures.js'));
+    const config = JSON.parse(/const CONFIG = (.*);\n/.exec(figures)![1]!) as { figureTypes: string[]; seatTypes: string[]; seatTap?: { extraTypes: string[] }; seatSafety?: unknown };
+    expect(config.figureTypes).toEqual([]);
+    expect(config.seatTap?.extraTypes).toEqual(['craftmatic:shed_manual_seat']);
+    expect(config.seatSafety).toBeDefined();
+    // The safe set-down covers it too: a rider sneaking off a manual seat walled in by stone is put outside.
+    const bp = (await readAddon(pack.bytes)).packs.find(p => p.kind === 'behavior')!;
+    const seatFile = [...bp.files].find(([p]) => p === 'entities/shed_manual_seat.json')!;
+    const h = simHost({ script: figures, entry: 'scripts/figures.js', files: { [seatFile[0]]: seatFile[1] }, terrain: solidBelow(0) });
+    h.fill({ x: -1, y: 0, z: -1 }, { x: 1, y: 2, z: 1 }, 'minecraft:stone');
+    const seat = h.spawn('craftmatic:shed_manual_seat', { x: 0.5, y: 0, z: 0.5 });
+    const rider = h.addPlayer('Rider', { x: 0.5, y: 0, z: 0.5 });
+    h.seat(rider, seat); h.run(1);
+    h.controls(rider, { sneak: true }); h.run(1);
+    expect(rider.ridingOn).toBeUndefined();
+    expect(rider.location).toMatchObject({ x: 2.5, y: 0, z: 0.5 });
   });
 
   it('archives an undersized leaf as separate exact geometry at its source-frame origin', async () => {

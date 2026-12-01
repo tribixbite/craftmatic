@@ -642,6 +642,8 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
   const { world, system } = mc;
   const T = config.tuning;
   const watchedSeats = new Map<string, { seat: any; dimension: any; at: { x: number; y: number; z: number }; k: number }>();
+  /** Seats whose rider is set down safely: the scenery seats and the tap-only ones (`seatTap.extraTypes`: the wand's manual seat). */
+  const safetySeatTypes = new Set<string>([...(config.seatTypes ?? []), ...(config.seatTap?.extraTypes ?? [])]);
   /** Re-seats in a row per player (`seatSafety.reseatLimit` within `reseatWindowTicks`): a held Sneak must not loop. */
   const reseats = new Map<string, { n: number; tick: number }>();
   /**
@@ -652,7 +654,7 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
    * with none of those is the player put back on the seat, at most `reseatLimit` times in a row.
    */
   const safeSeatDismounts = (): void => {
-    if (!body || !config.seatSafety || !config.seatTypes.length) return;
+    if (!body || !config.seatSafety || !safetySeatTypes.size) return;
     const S = config.seatSafety;
     let players: any[] = [];
     try { players = world.getAllPlayers(); } catch { return; }
@@ -661,7 +663,7 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
     for (const player of players) {
       let riding: any;
       try { riding = player.getComponent('minecraft:riding')?.entityRidingOn; } catch { riding = undefined; }
-      if (riding && config.seatTypes.includes(riding.typeId)) {
+      if (riding && safetySeatTypes.has(riding.typeId)) {
         const l = riding.location;
         // The wand's size (`minecraft:scale`, at least 1) scales the search as it scales the rides' set-down: a 400 %
         // chair is four times as deep, and a 2-block reach never left its own seat cushion.

@@ -179,7 +179,7 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   on the drawn cushion (not the air over it), then once more at the seat point: each must seat the player within a second
   (HUD Position changes, dismount icon); a seated figure must say "Someone is sitting here - step right up ..." on the
   action bar; also one HOLD each (must still seat), and record whether a chair tap seated the chair beside it (the chairs
-  stand 0.75 apart). Open: `TODO(seat-tap-manual)` (a pack with no figures.js), figure seats 0.43 over anything drawn
+  stand 0.75 apart). The wand's manual seat taps and sets down safely in every shell pack (2026-11-30, offline). Open: figure seats 0.43 over anything drawn
   (`SEAT_BELOW_TORSO_LDU`), 10316's chairs under a drawn part at seated-eye height (the model's).
   Cleanup: 23 `/sdcard/Download/000-*.mcaddon` deleted; pack folders NOT deletable by adb (Permission denied): 2137 of
   ours unbound (`delete-list.txt`, 300k files), 64 ours bound (`kept-ours.txt`), 11 not ours. Settings -> Storage has only

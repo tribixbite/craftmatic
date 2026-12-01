@@ -4644,15 +4644,20 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
     // Figure life (bedrock-figure-life.ts): where every figure NPC walks, pauses and sits.
     const figureTypes = Object.keys(figureBodies);
     const scenerySeatTypes = [...new Set(actors.filter(a => /_seat$/.test(a.typeId)).map(a => a.typeId))];
-    if (figureTypes.length || scenerySeatTypes.length) files.push({ name: `${bp}scripts/figures.js`, data: text(figureLifeScript({
+    /**
+     * The wand's "Add seat here" seat (`manualSeatId`, every shell pack) boards on a tap and sets its rider down
+     * safely through the same runtime (SEAT-04), so a pack whose only seat it is ships figures.js too.
+     */
+    const manualSeatTypes = manualSeatId ? [`${PACK_NAMESPACE}:${manualSeatId}`] : [];
+    const tapSeats = scenerySeatTypes.length > 0 || manualSeatTypes.length > 0;
+    const shipsFigureLife = figureTypes.length > 0 || tapSeats;
+    if (shipsFigureLife) files.push({ name: `${bp}scripts/figures.js`, data: text(figureLifeScript({
         figureTypes, bodyHeights: figureBodies, bodyHeight: 1.8,
         ...(creatorConfig ? { draftTypes: [creatorConfig.figureType] } : {}),
         seatTypes: scenerySeatTypes,
-        ...(scenerySeatTypes.length ? { seatSafety: { lift: RIDE.SETDOWN_LIFT_BLOCKS, reach: RIDE.SETDOWN_REACH_BLOCKS, drop: RIDE.SETDOWN_DROP_BLOCKS } } : {}),
+        ...(tapSeats ? { seatSafety: { lift: RIDE.SETDOWN_LIFT_BLOCKS, reach: RIDE.SETDOWN_REACH_BLOCKS, drop: RIDE.SETDOWN_DROP_BLOCKS } } : {}),
         // A tap boards a furniture seat (SEAT-04) - the wand's "Add seat here" seat too, which figures never borrow.
-        // TODO(seat-tap-manual): a pack with neither figures nor furniture seats ships no figures.js, so its manual
-        // seat still boards only by a hold (and has no safe dismount either).
-        ...(scenerySeatTypes.length ? { seatTap: seatTapConfig(manualSeatId ? [`${PACK_NAMESPACE}:${manualSeatId}`] : []) } : {}),
+        ...(tapSeats ? { seatTap: seatTapConfig(manualSeatTypes) } : {}),
         interactiveFamily: INTERACTIVE_FAMILY,
         colliders: placementColliders ? { block: placementColliders.block, loState: placementColliders.loState, hiState: placementColliders.hiState } : undefined,
         tuning: FIGURE_TUNING,
@@ -4698,7 +4703,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         ...(funfairConfig ? ["import './rides-funfair.js';"] : []),
         ...(flyerConfig ? ["import './flyer.js';"] : []),
         ...(hasHop ? ["import './hop.js';"] : []),
-        ...(figureTypes.length || scenerySeatTypes.length ? ["import './figures.js';"] : []),
+        ...(shipsFigureLife ? ["import './figures.js';"] : []),
     ].join('\n');
     // The README's flying-cloud paragraph, in the helicopter paragraph's voice, only for a pack that has a mount.
     const flyerReadme = flyerMounts.length ? ` Flying ${flyerMounts.map(m => m.label).join(' and ')}: tap the figure riding it (or the cloud under them) and a cloud of your own puffs into being beside you, with you on it. Push the joystick to fly where you look; Jump climbs straight up; pull the joystick BACK while holding Jump, or look down while holding Jump, to descend. It hovers in place when you let go. Dismount (sneak) leaves you where you are - in the air you float gently down - and the cloud waits there for you; an empty cloud fades away after a minute, and only a few can be about at once. The figure keeps its own cloud and flies a lap round the set on it.` : '';
