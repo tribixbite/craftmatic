@@ -197,8 +197,9 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Side findings: `/testfor <set>_shell` finds nothing (shells are `_shell_c<ix>_<iy>_<iz>` chunks: use a chunk id in
   briefs); 77092's first "Place now" placed nothing (retry worked, cause unknown); 12 new pack folders left on the
   phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
-- NEXT: all-favourites build at 97e78d54 (`output/fav-all-97e78d54/`, sim + regressions); `TODO(cull-spread)` (Pixel probe);
-  60380 regrounding check (in that build).
+- NEXT: all-favourites build at 133505b1 (worktree `.worktrees/sweep-a6b29f54`, out `output/fav-all-133505b1/`, log
+  `output/fav-all-133505b1.log`; then `bun scripts/sim.ts <dir>` and `--scenario=regressions --new=<dir>`); 60380
+  regrounding check (in that build); `TODO(cull-spread)` (Pixel probe). `output/fav-all-97e78d54/` was stopped (stale).
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,
