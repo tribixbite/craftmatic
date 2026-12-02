@@ -1003,6 +1003,11 @@ Record per point: pass/fail, the CMVT/CMCAM lines around it, a clip.
 
 ## Phones
 
+- **Check-out rule (the user, 2026-12-02):** every Saga, the Pixel 8 Pro and the Note 10 5G may be `adb connect`ed and
+  used by any agent while it holds the phone's check-out in `/sdcard/agent-sharing.md` ON the phone:
+  `bash ~/.claude/skills/android-test-devices/device-share.sh status|out|in -s <serial> ...` (3 = held by another
+  agent: stop; 4 = stale: ask the user). Check in whatever happens. The local `.phone-lock`/`.saga-lock` stay too.
+  Saga O1N1XT172301887 answered at `192.168.0.144:5555` (the user's connect, 2026-12-02).
 - **Distilled for any project (2026-11-06):** global skills `android-test-devices` (who may be touched, hard
   rules, adb recipes) and `bedrock-addon-modding` (engine facts, test ladder, `quirks-reference.md` generated
   from `web/src/sim/quirks/registry.ts` - regenerate after adding quirks:
