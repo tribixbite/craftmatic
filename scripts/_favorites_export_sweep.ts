@@ -10,20 +10,23 @@
  * is answered with the measured share of placements the budget coarsened,
  * rather than by eye.
  *
- * Usage: bun scripts/_favorites_export_sweep.ts [set…] [--out DIR] [--keep] [--geometry DIR] [--with-gabby] [--with-regressions] [--faces=DIR]
+ * Usage: bun scripts/_favorites_export_sweep.ts [set…] [--out DIR] [--keep] [--geometry DIR] [--with-gabby] [--with-regressions] [--faces=DIR | --no-faces]
  *   Each pack is built under the LEGO tab's label (`Name (set-1)`) and written as `<set>-<name words>.mcaddon`,
  *   the stem the regression set looks for, so `bun scripts/sim.ts DIR --scenario=regressions` tests this build.
  *   --with-gabby  also build the Gabby's Dollhouse sets.
  *   --with-regressions  also build every pack the regression set names (`newStem`): its sets beyond the favourites
  *                 (the Gabby sets, 7140 X-wing) and its fixture packs (`FIXTURE_PACKS`: nimbus-fixture).
- *   --faces=DIR   pass face art to every export (`_playable_ref.ts --faces=`; local builds only).
+ *   --faces=DIR   pass face art to every export (`_playable_ref.ts --faces=`; local builds only). DEFAULT: the
+ *               newest `output/faces-art-*` folder when one exists - a favourites build without it ships blank
+ *               faces on every head no LDraw library prints (the 2026-12-01 share: 76417 4 face textures, 24
+ *               with it). `--no-faces` builds without, and says so.
  *   --keep      do not re-export a set whose .mcaddon is already in DIR.
  *   --geometry  also write each set's part geometry per collider cell to
  *               DIR/<set>.json (`_ix_cell_geometry.ts`), the truth
  *               `_ix_sealed_causes.ts` walks a sealed doorway over.
  * Output: DIR/<stem>.mcaddon, DIR/<stem>.json, DIR/summary.json.
  */
-import { existsSync, mkdirSync, writeFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { firstPickSource, legoTabLabel, packStem, readModelsIndex, sweepTargets } from './favourite-sets.ts';
 import { coarsenedShareOf, type EntityContentDiag } from './pack-content.ts';
@@ -34,7 +37,16 @@ const OUT = outIndex >= 0 ? argv[outIndex + 1]! : 'output/bedrock-entity-qa/favo
 const KEEP = argv.includes('--keep');
 const WITH_GABBY = argv.includes('--with-gabby');
 const WITH_REGRESSIONS = argv.includes('--with-regressions');
-const FACES = argv.find(a => a.startsWith('--faces='));
+/** The newest face-art folder under output/ (`faces-art-<MMDD>[x]`, gen-face-art.py), or undefined. */
+function defaultFacesDir(): string | undefined {
+  if (!existsSync('output')) return undefined;
+  const dirs = readdirSync('output').filter(d => /^faces-art-/.test(d) && statSync(`output/${d}`).isDirectory())
+    .map(d => ({ d, t: statSync(`output/${d}`).mtimeMs })).sort((a, b) => b.t - a.t);
+  return dirs[0] ? `output/${dirs[0].d}` : undefined;
+}
+const NO_FACES = argv.includes('--no-faces');
+const FACES = argv.find(a => a.startsWith('--faces=')) ?? (NO_FACES ? undefined : (d => (d ? `--faces=${d}` : undefined))(defaultFacesDir()));
+console.log(FACES ? `face art: ${FACES.slice('--faces='.length)}` : 'face art: NONE - heads no LDraw library prints ship blank faces');
 const geometryIndex = argv.indexOf('--geometry');
 const GEOMETRY = geometryIndex >= 0 ? argv[geometryIndex + 1]! : undefined;
 if (GEOMETRY) mkdirSync(GEOMETRY, { recursive: true });
