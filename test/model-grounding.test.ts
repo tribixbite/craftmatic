@@ -17,6 +17,13 @@ import type { SceneGridFrame } from '../web/src/engine/bedrock-scene-actors.js';
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): GroundBox => ({ x0, y0, z0, x1, y1, z1 });
 
 describe('model grounding: one rule for the sim and the export (PROC-20, grounded-favourites)', () => {
+  it('reads a model drawn as hundreds of thousands of boxes without a stack overflow (TODO(grounded-warning-aabb))', () => {
+    // 77092's source, one box per drawn triangle, is ~1M boxes: a `Math.max(...boxes.map(...))` spread overflowed the stack.
+    const many: GroundBox[] = [];
+    for (let i = 0; i < 400_000; i++) many.push(box(i % 600 * 0.05, 0, Math.floor(i / 600) * 0.05, i % 600 * 0.05 + 0.05, 1, Math.floor(i / 600) * 0.05 + 0.05));
+    expect(groundedVerdict(many, 0, 1).hanging).toBe(false);
+  });
+
   it('the sim judges with the engine rule', () => {
     const boxes = [box(0, 6, 0, 30, 6.4, 15), box(2, 6.4, 2, 28, 14, 13), box(10, 0.3, 5, 10.25, 6, 5.25)];
     expect(simGroundedVerdict(boxes.map(b => ({ box: b, glass: false })), 0, 1)).toEqual(groundedVerdict(boxes, 0, 1));
@@ -42,6 +49,33 @@ describe('model grounding: one rule for the sim and the export (PROC-20, grounde
     const tree = partsUnderBroadBase([{ box: box(3, 0, 3, 5, 6, 5), item: 'trunk' }, { box: box(0, 6, 0, 8, 7, 8), item: 'floor' }, { box: box(1, 7, 1, 7, 10, 7), item: 'house' }], 1);
     expect(tree.verdict.hanging).toBe(false);
     expect(tree.under).toEqual([]);
+  });
+
+  it('the export warning reads a low part by its drawn surface, not its box: a thin part lying at 45 degrees (77092)', () => {
+    // 77092's curved windscreens lie on their sides under the base: their boxes covered 2.3 percent of the footprint at
+    // ground level (over the 2 percent line, no warning) where the drawn shells cover well under it (the sim: hanging).
+    // A raised 32 x 32 base on a thin rod lying diagonally under it: the rod's box is a 283 x 283 LDU square (19 percent
+    // of the base's footprint), the rod itself about 1.4 percent.
+    const tri = (a: number[], b: number[], c: number[]) => ({ a, b, c, color: 16 });
+    const boxTris = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+      const v = (i: number) => [i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0];
+      const faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+      return faces.flatMap(([a, b, c, d]) => [tri(v(a!), v(b!), v(c!)), tri(v(a!), v(c!), v(d!))]);
+    };
+    const mesh = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, description: string): LdrawPartMesh =>
+      ({ partId: description, resolvedAs: description, triangles: boxTris(x0, y0, z0, x1, y1, z1), studs: [], bounds: { min: [x0, y0, z0], max: [x1, y1, z1] }, unresolvedRefs: [], description } as unknown as LdrawPartMesh);
+    const meshes = new Map<string, LdrawPartMesh | null>([
+      ['plate.dat', mesh(-320, -8, -320, 320, 0, 320, 'Baseplate 32 x 32')],
+      ['wall.dat', mesh(-300, -200, -300, 300, 0, 300, 'Wall')],
+      ['rod.dat', mesh(-200, -4, -4, 200, 4, 4, 'Bar 10L')],
+    ]);
+    const c = Math.SQRT1_2;
+    const at = (part: string, x: number, y: number, z: number, rot = [1, 0, 0, 0, 1, 0, 0, 0, 1]): ParsedBrick => ({ part, color: 16, x, y, z, rot } as ParsedBrick);
+    const bricks = [at('plate.dat', 0, -64, 0), at('wall.dat', 0, -72, 0), at('rod.dat', 0, 0, 0, [c, 0, c, 0, 1, 0, -c, 0, c])];
+    const frame: SceneGridFrame = { x: 0, y: 0, z: 0, scale: 1, cellXZ: 20, cellY: 24 };
+    const line = hangingPartsWarning(bricks, meshes, frame);
+    expect(line).toBeDefined();
+    expect(line).toContain('rod');
   });
 
   it('the export warning names the source parts that hold the model up, in LDraw units (76417: the pitchfork)', () => {

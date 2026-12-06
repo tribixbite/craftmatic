@@ -49,6 +49,14 @@ const GROUND_BAND = 0.25;
  */
 const SINK_MAX_BLOCKS = 8 / LDU_PER_BLOCK;
 
+/** The least / greatest of `pick` over `items` by a loop: a `Math.min(...items.map(...))` spread overflows the stack
+ * past a few hundred thousand items (a source read one box per drawn triangle is ~1M, TODO(grounded-warning-aabb)). */
+function extreme<T>(items: readonly T[], pick: (item: T) => number, most: boolean): number {
+  let v = most ? -Infinity : Infinity;
+  for (const item of items) { const x = pick(item); if (most ? x > v : x < v) v = x; }
+  return v;
+}
+
 /**
  * Whether boxes standing on `groundY` hang over it on thin parts. The boxes are rastered on a `GROUND_CELL` grid in
  * `GROUND_BAND` height bands (both times the size factor `f`) from `groundY`: the BROAD base is the lowest band whose
@@ -60,7 +68,7 @@ const SINK_MAX_BLOCKS = 8 / LDU_PER_BLOCK;
 export function groundedVerdict(boxes: readonly GroundBox[], groundY: number, f: number): GroundedVerdict {
   if (!boxes.length) return { hanging: false, hangBlocks: 0, groundShare: 1, sunk: false, sinkBlocks: 0 };
   const cell = GROUND_CELL * f, band = GROUND_BAND * f;
-  const top = Math.max(...boxes.map(b => b.y1));
+  const top = extreme(boxes, b => b.y1, true);
   const bands = Math.max(1, Math.ceil((top - groundY) / band));
   const cells: Array<Set<string>> = Array.from({ length: bands }, () => new Set<string>());
   for (const b of boxes) {
@@ -69,7 +77,7 @@ export function groundedVerdict(boxes: readonly GroundBox[], groundY: number, f:
     for (let k = k0; k <= k1; k++) for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) cells[k]!.add(`${i},${j}`);
   }
   const area = cells.map(s => s.size);
-  const widest = Math.max(...area);
+  const widest = extreme(area, a => a, true);
   if (!widest) return { hanging: false, hangBlocks: 0, groundShare: 1, sunk: false, sinkBlocks: 0 };
   const broad = area.findIndex(a => a >= BROAD_SHARE * widest);
   const hangBlocks = broad * band, groundShare = area[0]! / widest;
@@ -91,10 +99,10 @@ export function groundedVerdict(boxes: readonly GroundBox[], groundY: number, f:
  * is the lowest thing drawn, else to within a band).
  */
 function sinkUnderGround(boxes: readonly GroundBox[], groundY: number, f: number): number {
-  const lo = Math.min(...boxes.map(b => b.y0));
+  const lo = extreme(boxes, b => b.y0, false);
   if (lo >= groundY) return 0;
   const cell = GROUND_CELL * f, band = GROUND_BAND * f;
-  const top = Math.max(...boxes.map(b => b.y1));
+  const top = extreme(boxes, b => b.y1, true);
   const bands = Math.max(1, Math.ceil((top - lo) / band));
   const cells: Array<Set<string>> = Array.from({ length: bands }, () => new Set<string>());
   for (const b of boxes) {
@@ -103,12 +111,12 @@ function sinkUnderGround(boxes: readonly GroundBox[], groundY: number, f: number
     for (let k = k0; k <= k1; k++) for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) cells[k]!.add(`${i},${j}`);
   }
   const area = cells.map(c => c.size);
-  const widest = Math.max(...area);
+  const widest = extreme(area, a => a, true);
   if (!widest) return 0;
   const broad = area.findIndex(a => a >= BROAD_SHARE * widest);
   const start = lo + broad * band;
   const starting = boxes.filter(b => b.y0 >= start - 1e-9 && b.y0 < start + band).map(b => b.y0);
-  const bottom = starting.length ? Math.min(...starting) : start;
+  const bottom = starting.length ? extreme(starting, v => v, false) : start;
   return Math.max(0, groundY - bottom);
 }
 
@@ -121,7 +129,7 @@ export interface UnderBroadBase<T> { verdict: GroundedVerdict; under: Array<{ it
  */
 export function partsUnderBroadBase<T>(items: ReadonlyArray<{ box: GroundBox; item: T }>, f: number): UnderBroadBase<T> {
   if (!items.length) return { verdict: groundedVerdict([], 0, f), under: [] };
-  const groundY = Math.min(...items.map(i => i.box.y0));
+  const groundY = extreme(items, i => i.box.y0, false);
   const verdict = groundedVerdict(items.map(i => i.box), groundY, f);
   if (!verdict.hanging) return { verdict, under: [] };
   // The broad base's band starts at `baseY` (a quarter block's resolution); its own underside is the lowest box at or
@@ -129,7 +137,7 @@ export function partsUnderBroadBase<T>(items: ReadonlyArray<{ box: GroundBox; it
   const bandY = groundY + verdict.hangBlocks;
   const below = (i: { box: GroundBox }): boolean => i.box.y0 < bandY - 1e-6;
   const rest = items.filter(i => !below(i));
-  const baseY = rest.length ? Math.min(...rest.map(i => i.box.y0)) : bandY;
+  const baseY = rest.length ? extreme(rest, i => i.box.y0, false) : bandY;
   const under = items.filter(below).map(i => ({ item: i.item, depthBlocks: baseY - i.box.y0 }));
   under.sort((a, b) => b.depthBlocks - a.depthBlocks);
   return { verdict, under };
@@ -139,6 +147,36 @@ export function partsUnderBroadBase<T>(items: ReadonlyArray<{ box: GroundBox; it
  * hairs 25-27 LDU under it at a 53.3-LDU cell (0.51) - the sim reads the shipped pack grounded, 0.00 blocks - while
  * 11377's 3662 frames 32-40 LDU under (0.6-0.75) held its plate up on the Pixel (round 25d). Between the two. */
 const SINKS_WITHIN_CELLS = 0.55;
+
+/** How far over a hanging model's broad base (blocks, by the box reading) the parts read by their surface reach up. */
+const SURFACE_READ_ABOVE_BLOCKS = 1;
+
+/**
+ * A placed part's drawn surface as small boxes (blocks, y up): points sampled over each triangle no further apart than
+ * half a ground cell, each the centre of a box that wide - what the part covers, where its box covers its whole
+ * extent. Undefined for a mesh without real triangles (the box stands).
+ */
+function surfaceBoxes(b: ParsedBrick, mesh: LdrawPartMesh, across: number, up: number): GroundBox[] | undefined {
+  const r = b.rot ?? [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const step = GROUND_CELL / 2, half = step / 2, out: GroundBox[] = [];
+  const world = (v: readonly number[]): [number, number, number] => [
+    (r[0]! * v[0]! + r[1]! * v[1]! + r[2]! * v[2]! + b.x) * across,
+    -(r[3]! * v[0]! + r[4]! * v[1]! + r[5]! * v[2]! + b.y) * up,
+    (r[6]! * v[0]! + r[7]! * v[1]! + r[8]! * v[2]! + b.z) * across,
+  ];
+  for (const t of mesh.triangles) {
+    if (!t || !t.a || !t.b || !t.c) return undefined;
+    const a = world(t.a), p = world(t.b), q = world(t.c);
+    const edge = Math.max(Math.hypot(p[0] - a[0], p[1] - a[1], p[2] - a[2]), Math.hypot(q[0] - a[0], q[1] - a[1], q[2] - a[2]), Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]));
+    const n = Math.max(1, Math.ceil(edge / step));
+    for (let i = 0; i <= n; i++) for (let j = 0; i + j <= n; j++) {
+      const u = i / n, v = j / n;
+      const x = a[0] + (p[0] - a[0]) * u + (q[0] - a[0]) * v, y = a[1] + (p[1] - a[1]) * u + (q[1] - a[1]) * v, z = a[2] + (p[2] - a[2]) * u + (q[2] - a[2]) * v;
+      out.push({ x0: x - half, x1: x + half, y0: y, y1: y + 1e-4, z0: z - half, z1: z + half });
+    }
+  }
+  return out;
+}
 
 /** How many of the parts under the base a warning names. */
 const WARNING_PARTS = 6;
@@ -152,11 +190,27 @@ const WARNING_PARTS = 6;
 export function hangingPartsWarning(bricks: readonly ParsedBrick[], meshes: ReadonlyMap<string, LdrawPartMesh | null | undefined>, frame: SceneGridFrame): string | undefined {
   // Blocks at the pack's 100 %, y up (LDraw y is down): the grid's own scale per LDU on each axis.
   const across = frame.scale / frame.cellXZ, up = frame.scale / frame.cellY;
-  const items = bricks.map(b => {
+  const boxed = bricks.map(b => {
     const p = placementBox(b, meshes.get(b.part));
     return { box: { x0: p.min[0] * across, x1: p.max[0] * across, z0: p.min[2] * across, z1: p.max[2] * across, y0: -p.max[1] * up, y1: -p.min[1] * up }, item: b };
   });
-  const { verdict, under: all } = partsUnderBroadBase(items, 1);
+  // A part's BOX overstates what it covers when the part is curved or lies turned (77092's windscreens on their sides:
+  // their boxes put 2.3 percent of the footprint on the ground, over the line, where the drawn shells - what the sim
+  // and the player see - put well under it). The parts low enough to decide the ground bands are read by their drawn
+  // surface instead (`surfaceBoxes`); everything over them keeps its box.
+  const first = partsUnderBroadBase(boxed, 1);
+  const groundY = extreme(boxed, i => i.box.y0, false);
+  const lowTop = groundY + first.verdict.hangBlocks + SURFACE_READ_ABOVE_BLOCKS;
+  const items = boxed.flatMap(i => {
+    const mesh = meshes.get(i.item.part);
+    const surface = i.box.y0 < lowTop && mesh ? surfaceBoxes(i.item, mesh, across, up) : undefined;
+    return surface?.length ? surface.map(box => ({ box, item: i.item })) : [i];
+  });
+  const { verdict, under: sampled } = partsUnderBroadBase(items, 1);
+  // One row per part (a surface read gives many), at its deepest.
+  const deepest = new Map<ParsedBrick, number>();
+  for (const u of sampled) deepest.set(u.item, Math.max(deepest.get(u.item) ?? 0, u.depthBlocks));
+  const all = [...deepest].map(([item, depthBlocks]) => ({ item, depthBlocks })).sort((a, b) => b.depthBlocks - a.depthBlocks);
   // A part reaching about half a voxel cell or less under the base fills no grid row of its own (the voxelizer
   // centres cells), so the shell still starts at the base and the part sinks.
   const under = all.filter(u => u.depthBlocks / up > SINKS_WITHIN_CELLS * frame.cellY);
