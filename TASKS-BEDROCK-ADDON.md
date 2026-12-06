@@ -209,7 +209,9 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   pack `output/seat-95f7981f/`, shots checked): PASS - found at once at the mark with the pin moved off, one tap boards,
   safe set-down, Undo removes, re-place brings it back once. Found: "Remove seat 1" left the live seat until Undo (the
   placement's state copy kept the new ids) - FIXED offline (test `removes the live seat entity when its marker is
-  removed`); NEXT a device check of Remove on a rebuilt 10316, then SEAT-04 back to DONE-DEVICE. Once spawned it boarded on a tap and set the rider down safely. 60380 ON GROUND; 11371 GAP ~0.7-0.8
+  removed`); Saga 06d (`output/device-round-2026-12-06d/saga/notes.md`, pack `output/seat-d3b80d59/`): Remove PASS on a
+  fresh placement and after a re-place - SEAT-04 DONE-DEVICE. Open, minor: after Undo the wand keeps its last pin (re-pin
+  before re-placing); the wand form re-opens after Remove; content logs on the Saga came back empty in 06c. Once spawned it boarded on a tap and set the rider down safely. 60380 ON GROUND; 11371 GAP ~0.7-0.8
   (known source fault 85941). 11371 Door 2/3: walk-only stops at Origin z+13 on all three lines (= sim
   `door-approach-on-foot`, still open), one manual jump reaches the door; the door opened only from ~1.3 blocks. 42670 Garage
   door 1 as Pixel 28b (open PASS both ways, closed blocks ~1 block into the panel). Side notes: a tap on a seat WITH the wand
