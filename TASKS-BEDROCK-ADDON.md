@@ -216,6 +216,11 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   `door-approach-on-foot`, still open), one manual jump reaches the door; the door opened only from ~1.3 blocks. 42670 Garage
   door 1 as Pixel 28b (open PASS both ways, closed blocks ~1 block into the panel). Side notes: a tap on a seat WITH the wand
   in hand boards the seat (the menu opens on a hold); content log flushed only its first 4 KB.
+- 11371 FIXED at the source 2026-12-06 (clego 6d559907, `output/fix-11371-85941/EDITS.txt`): its one 85941 half-cylinder
+  still sat 52 LDU under the base on the dropped learned row; moved by Studio's 35312 row, republished (R2 + both index
+  copies, readback sha 5bd99515). Rebuilt pack `output/fix-11371-85941/packs/` (cfdb70c9): sim 7/7 - grounded at 100/150 %
+  and Doors 2/3 reached on foot (both were the same part: the 0.8 hang made the plaza step 1.2). Device retest open.
+  Wand (cfdb70c9): Undo puts the pin back on the undone build; Remove seat closes the menu.
 - `TODO(cull-spread)` probes, Pixel 1.26.66.1 render distance 6 (shots checked): 06a (21061 spire, `output/device-round-2026-12-06a/
   pixel/notes.md`, `stations.log`) gone at 67.999 E / 72 N / 73 S of its root; 06b (21065 spire, `output/device-round-2026-12-06b/
   pixel/notes.md`) gone at 70 E / 73 N (S hidden). Cut-off ~72 round a point OFF the root; the root's world-chunk centre fits
