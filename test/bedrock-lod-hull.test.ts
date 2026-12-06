@@ -3,7 +3,7 @@
  * shell of an entity's FINAL emitted cube list, switched in by camera distance.
  */
 import { describe, expect, it } from 'vitest';
-import { ACTOR_DRAW_CEILING_BLOCKS, buildLodHull, entityRenderCullBlocks, LOD_CULL_MARGIN_BLOCKS, LOD_EMPTY_GEOMETRY, LOD_EMPTY_GEOMETRY_ID, LOD_LARGEST_SIZE_FACTOR, MIN_LOD_NEAREST_CUBE_BLOCKS, planLodSwitch, RENDER_CULL_BLOCKS_PER_UNIT, UNITS_PER_BLOCK } from '../web/src/engine/bedrock-lod-hull.js';
+import { ACTOR_DRAW_CEILING_BLOCKS, ACTOR_DRAW_CEILING_SPREAD_BLOCKS, buildLodHull, entityRenderCullBlocks, LOD_CULL_MARGIN_BLOCKS, LOD_EMPTY_GEOMETRY, LOD_EMPTY_GEOMETRY_ID, LOD_LARGEST_SIZE_FACTOR, MIN_LOD_NEAREST_CUBE_BLOCKS, planLodSwitch, RENDER_CULL_BLOCKS_PER_UNIT, UNITS_PER_BLOCK } from '../web/src/engine/bedrock-lod-hull.js';
 import { resolveLdrawEntityMaterial } from '../web/src/engine/ldraw-entity-materials.js';
 import { bedrockInGameText, buildPlayableAddon, DEFAULT_LOD_DISTANCE, DEVICE_CUBOID_BUDGET, type PlayableAddonOptions } from '../web/src/engine/playable-addon.js';
 import { createPartGeometryProvider } from '../web/src/engine/ldraw-part-geometry.js';
@@ -233,6 +233,15 @@ describe('the render cull and the LOD switch', () => {
     }
     expect(ACTOR_DRAW_CEILING_BLOCKS).toBeGreaterThan(64);
     expect(ACTOR_DRAW_CEILING_BLOCKS).toBeLessThan(71.6);
+  });
+
+  it('keeps a ceiling spread that holds every cut-off measured from the root (Pixel 25f, 06a, 06b)', () => {
+    // Camera-to-root, horizontal. 06a (21061's spire): drawn 66.999 / gone 67.999 east, drawn 71 / gone 72 north,
+    // drawn 72 / gone 73 south. 06b (21065's spire): drawn 72 / gone 73 north, drawn 69.5 / gone 70 east. 25f: gone at
+    // 69.1, drawn at 73.1 (21063 S-40). No one centre (root, chunk centre, or a mix) fits them all.
+    const goneAt = [67.999, 72, 73, 73, 70, 69.1], drawnAt = [66.999, 71, 72, 72, 69.5, 73.1];
+    expect(ACTOR_DRAW_CEILING_SPREAD_BLOCKS.low).toBeLessThan(Math.min(...goneAt));
+    expect(ACTOR_DRAW_CEILING_SPREAD_BLOCKS.high).toBeGreaterThanOrEqual(Math.max(...drawnAt));
   });
 
   it('drops the 76417 shell hull its needle had planned at ~120 blocks, where no actor is drawn (round 2026-09-26a)', () => {

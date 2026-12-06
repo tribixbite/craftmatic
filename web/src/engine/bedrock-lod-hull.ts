@@ -481,13 +481,18 @@ export const RENDER_CULL_MIN_UNITS = 1;
 export const ACTOR_DRAW_CEILING_BLOCKS = 70;
 
 /**
- * Where the device's actor draw ceiling sat in Pixel round 2026-11-25f (1.26.62.1, render distance 6), camera to
- * root, horizontal: chunks went at 69.1 (21065 E-40) and 69.6 (21061 E-40, both along x) yet were drawn at 72.5
- * (21065 N-40) and 73.4 (21063 S-40, along z); round 09-26a's "gone" readings (71.6-72.4) sit inside. The cause
- * of the spread is not known (TODO(cull-spread)). Only the simulator reads it (its walk-away reports the picture
- * at both ends); the export plans with `ACTOR_DRAW_CEILING_BLOCKS`.
+ * Where the device's actor draw ceiling sat, camera to root, horizontal. Pixel round 2026-11-25f (1.26.62.1, render
+ * distance 6): chunks went at 69.1 (21065 E-40) and 69.6 (21061 E-40, both along x) yet were drawn at 72.5 (21065
+ * N-40) and 73.4 (21063 S-40, along z); round 09-26a's "gone" readings (71.6-72.4) sit inside. Pixel rounds
+ * 2026-12-06a/b (1.26.66.1) walked one chunk out a block at a time: 21061's spire went at 67.999 east, 72 north, 73
+ * south of its root; 21065's spire at 70 east, 73 north. The cut-off is ~72 round a point that is NOT the root, and
+ * neither the centre of the root's world chunk (06a fit, 06b north did not) nor (chunk-centre x, root z) (06a/06b
+ * fit, 25f did not) fits every reading (`output/device-round-2026-12-06b/pixel/notes.md`; the chunk-centre draft is
+ * kept as `output/device-round-2026-12-06b/chunk-cull-draft.patch`). Cause unknown (TODO(cull-spread)). Only the
+ * simulator reads it (its walk-away reports the picture at both ends); the export plans with
+ * `ACTOR_DRAW_CEILING_BLOCKS`, which a cut-off as low as 67.999 undercuts (TODO(cull-chunk-plan)).
  */
-export const ACTOR_DRAW_CEILING_SPREAD_BLOCKS = { low: 69, high: 73.5 } as const;
+export const ACTOR_DRAW_CEILING_SPREAD_BLOCKS = { low: 67.5, high: 73.5 } as const;
 
 /**
  * Camera-to-root distance past which the client stops drawing an actor with

@@ -327,7 +327,10 @@ Generate · Import · Upload · Gallery · Comparison · Map · Tiles · **LEGO*
   guarantees a cube within 16 blocks of the camera (70 - 54) is drawn.
   **The root distance is HORIZONTAL** (Pixel 25f: landmark chunks 80-90
   blocks away in 3-D, 67-73 across the ground, drew beside their siblings a
-  row down; the cut-off spread 69-73.5). Judge a device reading by eye against
+  row down; the cut-off spread 69-73.5, and 1-block walks in Pixel 06a/06b
+  read 67.999-73 from the root: ~72 round a point OFF the root that neither the
+  root's world-chunk centre nor any mix tried fits - `TODO(cull-spread)`, sim
+  band 67.5-73.5). Judge a device reading by eye against
   the walk-away's `visibleShare`, never its `shellCubeShare` (the whole pack,
   far side included: ~50 % from one side of a model drawn whole) - quoting the
   cube share made the sim look pessimistic for a whole round.

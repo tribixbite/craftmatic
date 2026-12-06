@@ -212,14 +212,15 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   `door-approach-on-foot`, still open), one manual jump reaches the door; the door opened only from ~1.3 blocks. 42670 Garage
   door 1 as Pixel 28b (open PASS both ways, closed blocks ~1 block into the panel). Side notes: a tap on a seat WITH the wand
   in hand boards the seat (the menu opens on a hold); content log flushed only its first 4 KB.
-- Pixel 06a (`output/device-round-2026-12-06a/pixel/notes.md`, `stations.log`, shots checked): 21061's spire chunk at 400 %
-  culled 66.999/67.999 east, 71/72 north, 72/73 south of its ROOT = 72.0/72.5 from the centre of its 16 x 16 WORLD chunk
-  in all three; the chunk-centre rule also fits all nine per-chunk 25f readings, but the 25f 21065 S-40 shot (central mass
-  missing) contradicts it. Sim change drafted UNCOMMITTED in the working tree (`actorCullDistance`,
-  `ACTOR_DRAW_CHUNK_CEILING_BLOCKS` 72.25, walk-away `corner`, tests in sim-engine / sim-client): 21061 + 21063 match 25f
-  exactly, 21065 E-40/S-40 do not. Deciding probe Pixel 06b IN FLIGHT (`output/device-round-2026-12-06b/brief-pixel-06b.md`:
-  21065's spire root ~6 blocks off its chunk centre in z; chunk rule cuts ~66 N / ~78 S, root rule ~70-72 both).
-  If the chunk rule holds: commit, then `TODO(cull-chunk-plan)` (the export plans reach from the root at 70).
+- `TODO(cull-spread)` probes, Pixel 1.26.66.1 render distance 6 (shots checked): 06a (21061 spire, `output/device-round-2026-12-06a/
+  pixel/notes.md`, `stations.log`) gone at 67.999 E / 72 N / 73 S of its root; 06b (21065 spire, `output/device-round-2026-12-06b/
+  pixel/notes.md`) gone at 70 E / 73 N (S hidden). Cut-off ~72 round a point OFF the root; the root's world-chunk centre fits
+  06a + all nine 25f per-chunk readings but not 06b north; (chunk-centre x, root z) fits 06a/06b but not 25f (gone at 71.4,
+  drawn at 73.1). Unexplained: sim keeps the root rule, band widened to 67.5-73.5 (guard `keeps a ceiling spread that holds
+  every cut-off`). Draft chunk-centre sim kept as `output/device-round-2026-12-06b/chunk-cull-draft.patch` (+ walk-away
+  `corner` pin). Next if pursued: probe a chunk whose root sits far off its chunk centre in BOTH x and z, from 8 bearings,
+  and one SMALL non-shell actor (armor stand) for the same rule. `TODO(cull-chunk-plan)`: the export plans reach from the
+  root at 70 while a chunk can go at 68.
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,

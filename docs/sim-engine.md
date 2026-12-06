@@ -54,9 +54,10 @@ First-person raster snapshots use the exporter's measured collision-box
 draw-distance policy on the HORIZONTAL eye-to-actor-root distance (quirk
 `actor-draw-ceiling`): Pixel round 2026-11-25f drew 400 % landmark chunks
 80-90 blocks from the eye in 3-D (67-73 horizontally) beside their siblings a
-cell row down, so the root's height does not count. The ceiling itself spread
-from 69 to 73.5 blocks in that round (`ACTOR_DRAW_CEILING_SPREAD_BLOCKS`,
-TODO(cull-spread)). It does not reproduce every graphics setting.
+cell row down, so the root's height does not count. The ceiling itself spreads
+from 67.5 to 73.5 blocks from the root (`ACTOR_DRAW_CEILING_SPREAD_BLOCKS`: 25f,
+and the 1-block walks of Pixel rounds 2026-12-06a/b, which put the cut-off ~72
+round a point offset from the root that no tried rule predicts; TODO(cull-spread)). It does not reproduce every graphics setting.
 
 A walk-away (`--scenario=walk-away`) reports, per spot, the share of the
 model's VISIBLE silhouette drawn (`visibleShare`: shell pixels with the cull
