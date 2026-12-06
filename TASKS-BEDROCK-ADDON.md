@@ -219,8 +219,19 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
 - 11371 FIXED at the source 2026-12-06 (clego 6d559907, `output/fix-11371-85941/EDITS.txt`): its one 85941 half-cylinder
   still sat 52 LDU under the base on the dropped learned row; moved by Studio's 35312 row, republished (R2 + both index
   copies, readback sha 5bd99515). Rebuilt pack `output/fix-11371-85941/packs/` (cfdb70c9): sim 7/7 - grounded at 100/150 %
-  and Doors 2/3 reached on foot (both were the same part: the 0.8 hang made the plaza step 1.2). Device retest open.
-  Wand (cfdb70c9): Undo puts the pin back on the undone build; Remove seat closes the menu.
+  and Doors 2/3 reached on foot (both were the same part: the 0.8 hang made the plaza step 1.2). Saga 06e
+  (`output/device-round-2026-12-06e/saga/notes.md`, shots checked): ON GROUND (`floor-1-crop.jpg`), all three street lines
+  walk onto the plaza to the shop door plane with NO jump (`w19-positions.jpg` z 6217 -> 6208; 02a stopped at 6213), and
+  after Undo the wand reopens at the undone pin 12700 -60 6200 (`c-m5.jpg`) and Place puts it back (wand cfdb70c9; Remove
+  seat closes the menu). Remaining "known source fault" hangs in the favourites (`TODO(grounded-favourites)`), traced
+  2026-12-06 with `_lowest_parts.ts`, NOT repaired - each needs a placement reference (the set images in
+  `clego/lego_sets/Images/` are 320 px; `IO/71040-1.io` is a part grid at identity, no assembly):
+  71040 (MecabricksLDR): two 87601 stockade doors, one upright at y -251, one turned Rz 180 at y -45 stacked under it and
+  57.8 LDU under the base (lines 577-578); 77092_sm01 (DbixConvV3): four of five 41751 curved windscreens (olive, lying
+  on their sides, Studio row Ry -90 + (-2, -0.96, -0.4)) reach 92-132 LDU under the base (lines 1111, 1240, 1275, 1675);
+  910047 (IOModel2V2): a 90981 spider's web 72 LDU under the base. Recipe once placed: edit the line, EDITS.txt,
+  `sync_models_r2.py --only <rel> --no-index`, readback sha, patch the hash in both index copies, upload the index,
+  rebuild, sim.
 - `TODO(cull-spread)` probes, Pixel 1.26.66.1 render distance 6 (shots checked): 06a (21061 spire, `output/device-round-2026-12-06a/
   pixel/notes.md`, `stations.log`) gone at 67.999 E / 72 N / 73 S of its root; 06b (21065 spire, `output/device-round-2026-12-06b/
   pixel/notes.md`) gone at 70 E / 73 N (S hidden). Cut-off ~72 round a point OFF the root; the root's world-chunk centre fits
