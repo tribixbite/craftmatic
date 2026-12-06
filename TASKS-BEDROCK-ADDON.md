@@ -205,9 +205,11 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
 - Saga round 02a DONE (`output/device-round-2026-12-02a/saga-373/notes.md`, O1N1XT412200373 1.26.66.1, 133505b1 packs, shots
   checked): 10316 seats 1/2/3/6 one tap each; manual seat: marked on the PLACED model it had no entity until a re-place and
   was read against the wand's live pin (12 blocks off) - FIXED offline 2026-12-06 (`placedFrame` in the Undo record, the
-  mark read against the placement stood in and spawned at once; test `marks a seat inside the PLACED model`), DEVICE
-  RETEST NEXT (10316 at 100 %, place, walk to chair A, Add seat here, `/testfor` the manual seat type = found at once, one
-  tap, Undo removes it). Once spawned it boarded on a tap and set the rider down safely. 60380 ON GROUND; 11371 GAP ~0.7-0.8
+  mark read against the placement stood in and spawned at once). Saga 06c (`output/device-round-2026-12-06c/saga/notes.md`,
+  pack `output/seat-95f7981f/`, shots checked): PASS - found at once at the mark with the pin moved off, one tap boards,
+  safe set-down, Undo removes, re-place brings it back once. Found: "Remove seat 1" left the live seat until Undo (the
+  placement's state copy kept the new ids) - FIXED offline (test `removes the live seat entity when its marker is
+  removed`); NEXT a device check of Remove on a rebuilt 10316, then SEAT-04 back to DONE-DEVICE. Once spawned it boarded on a tap and set the rider down safely. 60380 ON GROUND; 11371 GAP ~0.7-0.8
   (known source fault 85941). 11371 Door 2/3: walk-only stops at Origin z+13 on all three lines (= sim
   `door-approach-on-foot`, still open), one manual jump reaches the door; the door opened only from ~1.3 blocks. 42670 Garage
   door 1 as Pixel 28b (open PASS both ways, closed blocks ~1 block into the panel). Side notes: a tap on a seat WITH the wand

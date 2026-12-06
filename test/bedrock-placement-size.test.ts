@@ -355,6 +355,32 @@ describe('wand runtime: size, aim and turning', () => {
     expect(seat!.entity.remove).toHaveBeenCalled();
   });
 
+  // SEAT-04, Saga round 2026-12-06c (`output/device-round-2026-12-06c/saga/notes.md`, `v7-tf-after-remove2.jpg`):
+  // "Remove seat 1" took the marker off the menu (0/12) but the placed seat entity stayed until Undo.
+  it('removes the live seat entity when its marker is removed from a placed model (SEAT-04)', async () => {
+    const h = host({ stem: 'removed-chair', label: 'Removed chair', width: 4, height: 3, length: 2, tiles: [tile],
+      manualSeatTypeId: 'craftmatic:removed_chair_manual_seat', settleTicks: 1, finalHoldTicks: 1 });
+    await h.open({ action: 'Pin corner at my feet' }, { canceled: true });
+    await h.open({ action: 'Place' }, { selection: 0 });
+    await h.flush(1000);
+    h.player.location = { x: 101, y: 65, z: 201 };
+    await h.open({ action: 'Add seat here' });
+    await h.flush(1000);
+    // Undo, then place again at the same pin: the remembered marker comes back as a NEW entity.
+    await h.open({ action: 'Undo last placement' });
+    await h.flush(1000);
+    h.player.location = { x: 100, y: 64, z: 200 };
+    await h.open({ action: 'Pin corner at my feet' }, { canceled: true });
+    await h.open({ action: 'Place' }, { selection: 0 });
+    await h.flush(1000);
+    const seats = h.spawned.filter(s => s.typeId === 'craftmatic:removed_chair_manual_seat');
+    expect(seats.length).toBe(2);
+    const live = seats[1]!;
+    await h.open({ action: 'Manage marked seats' }, { selection: 0 }, { canceled: true });
+    await h.flush(1000);
+    expect(live.entity.remove).toHaveBeenCalled();
+  });
+
   it('lifts a figure spawned inside a full collider cell to the first clear cell, and says so when the aim finds no block', async () => {
     const g = new BlockGrid(2, 3, 2);
     for (let x = 0; x < 2; x++) for (let z = 0; z < 2; z++) { g.set(x, 0, z, 'craftmatic:collider[lo=0,hi=16]'); g.set(x, 1, z, 'craftmatic:collider[lo=0,hi=16]'); }

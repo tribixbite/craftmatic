@@ -2467,6 +2467,9 @@ If your last placement is in the way, undo it first.`)
         if (entity) entities.push(entity.id); else failedActors.push(`marked seat ${k + 1}`);
         await wait(settle);
       }
+      // `st` is a copy of the wand's state: hand the new seat ids back, or "Remove seat" and the next re-place act on
+      // the OLD ids and leave this placement's seats standing (Saga round 2026-12-06c, `v7-tf-after-remove2.jpg`).
+      state(p).manualSeatIds = st.manualSeatIds;
       saveManualSeats(p, st);
       // A figure the source seated on a chair rides that chair's seat entity (its sit pose plays while riding).
       // `addRider` can refuse in the spawn tick (the Pixel refused the orbit's companion
