@@ -197,6 +197,15 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Side findings: `/testfor <set>_shell` finds nothing (shells are `_shell_c<ix>_<iy>_<iz>` chunks: use a chunk id in
   briefs); 77092's first "Place now" placed nothing (retry worked, cause unknown); 12 new pack folders left on the
   phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
+- FACES MISSING in the 2026-12-01 share: built without `--faces`, so every head no LDraw library prints shipped blank
+  (76417: 4 face textures vs 24 in favgate-41e9850b). The sweep now defaults to the newest `output/faces-art-*`
+  (5fe48ebb). REBUILD IN FLIGHT 2026-12-06: `output/fav-all-5fe48ebb/` (`--faces=output/faces-art-1115`, log
+  `output/fav-all-5fe48ebb.log`, ~5 h) -> sim + regressions -> zip -> send, replacing the 12-01 share.
+  `TODO(10316-faces)`: Rebrickable lists every 10316 minifig's head print (`clego/rebrickable_tables`, inventory 164965:
+  Frodo 3626cpr3941, Sam 3654, Bilbo 3939, Gloin 3947, Gimli 3959, Arwen 2040, Pippin 3954, Merry 3283, Gandalf 2623,
+  Boromir 3940, Legolas 2587, Elrond 3942, Aragorn 3938, elves 2265/2859, statues 3956); the source's heads and torsos
+  are plain `3626`/`973`, so match figures by hair mould + torso colour, map to BrickLink `3626pb<N>`, add HEAD_PRINT
+  lines, `gen-face-art.py --ids`.
 - SENT 2026-12-01: all 44 favourites at 133505b1 (`output/fav-all-133505b1/`, 44/44 OK, ~5 h; 10261 alone 79 min),
   `output/share-2026-12-01-133505b1/craftmatic-favourites-133505b1-part{1,2}of2.zip` (+ PACKS.md, SHA256SUMS). Sim
   (`output/fav-all-133505b1-sim.md`): 292 scenarios, 16 fail = known source-fault hangs 11371 0.8 / 71040 1.0 /
