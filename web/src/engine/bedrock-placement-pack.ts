@@ -1226,7 +1226,7 @@ function placementRuntime(config: any, openVehicleControls: ((player: any) => Pr
     for (let i = 1; i < n; i++) try { p.setDynamicProperty?.(`${undoKey}:${i}`, undefined); } catch {}
   };
   const saveHistory = (p: any, h: any) => {
-    const text = JSON.stringify({ v: 1, dimension: h.dimension, backups: h.backups, entities: h.entities, bounds: h.bounds, tag: h.tag });
+    const text = JSON.stringify({ v: 1, dimension: h.dimension, backups: h.backups, entities: h.entities, bounds: h.bounds, tag: h.tag, ...(h.frame ? { frame: h.frame } : {}) });
     const n = Math.max(1, Math.ceil(text.length / UNDO_CHUNK));
     if (n > UNDO_MAX_CHUNKS) { tell(p, `§eThis placement's Undo record is too large to keep across a reload (${text.length} characters); Undo works until the world closes.`); clearHistory(p); return; }
     try {
@@ -1244,7 +1244,8 @@ function placementRuntime(config: any, openVehicleControls: ((player: any) => Pr
       for (let i = 1; i < n; i++) text += String(p.getDynamicProperty?.(`${undoKey}:${i}`) ?? '');
       const h = JSON.parse(text);
       if (!h || h.v !== 1 || typeof h.dimension !== 'string' || !Array.isArray(h.backups) || !Array.isArray(h.entities)) return undefined;
-      return { dimension: h.dimension, backups: h.backups, entities: h.entities, bounds: h.bounds, tag: h.tag };
+      const f = h.frame, frame = f && f.anchor && [f.anchor.x, f.anchor.y, f.anchor.z, f.rotation, f.size].every(Number.isFinite) ? f : undefined;
+      return { dimension: h.dimension, backups: h.backups, entities: h.entities, bounds: h.bounds, tag: h.tag, ...(frame ? { frame } : {}) };
     } catch { return undefined; }
   };
   /** This player's last placement: the script's memory, else the record a previous session saved. */
@@ -1497,6 +1498,32 @@ function placementRuntime(config: any, openVehicleControls: ((player: any) => Pr
   const removeManualSeatEntities = (st: any) => {
     for (const id of st.manualSeatIds || []) try { world.getEntity(id)?.remove(); } catch {}
     st.manualSeatIds = [];
+  };
+  /** The frame a placement was made in (pin, turn, size): what a later marked seat is read against. */
+  const placedFrame = (st: any) => ({ anchor: { x: st.anchor.x, y: st.anchor.y, z: st.anchor.z }, rotation: st.rotation, size: st.size });
+  /**
+   * Spawn marked seat `k` (model-local `seat`) in placement frame `frame`: warns when it sits in a wall-height
+   * collider, tags it with the placement's Undo tag and records it on the player's state. Returns the entity, or
+   * undefined when it could not be spawned (said to the player).
+   */
+  const spawnManualSeat = (p: any, dim: any, frame: any, seat: any, k: number, tag: string, st: any): any => {
+    const q = worldPoint(frame, seat);
+    try {
+      if (config.colliders) {
+        const block = dim.getBlock({ x: Math.floor(q.x), y: Math.floor(q.y), z: Math.floor(q.z) });
+        if (block && kit.variantOf(block.typeId) >= 0) {
+          const [lo, hi] = kit.decodeStates(config.colliders.loState, block.permutation.getState(config.colliders.loState), block.permutation.getState(config.colliders.hiState));
+          if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo >= 12) tell(p, `§eMarked seat ${k + 1} is inside a wall-height collider; stand on the chair surface and mark it again.`);
+        }
+      }
+      const entity = dim.spawnEntity(config.manualSeatTypeId, q);
+      entity.nameTag = `Marked seat ${k + 1}`;
+      entity.setRotation({ x: 0, y: (seat.yaw || 0) + frame.rotation });
+      if (frame.size !== 100) { entity.triggerEvent(sizeEvent(frame.size)); settleSized(entity); }
+      try { entity.addTag?.(tag); } catch {}
+      st.manualSeatIds = [...(st.manualSeatIds || []), entity.id];
+      return entity;
+    } catch (e: any) { tell(p, `§eMarked seat ${k + 1} could not be spawned (${e?.message || e}).`); return undefined; }
   };
   const state = (p: any) => {
     if (!states.has(p.id)) {
@@ -2436,23 +2463,8 @@ If your last placement is in the way, undo it first.`)
       removeManualSeatEntities(st);
       for (const [k, seat] of (st.manualSeats || []).entries()) {
         if (!config.manualSeatTypeId) break;
-        const q = worldPoint(st, seat);
-        try {
-          if (config.colliders) {
-            const block = dim.getBlock({ x: Math.floor(q.x), y: Math.floor(q.y), z: Math.floor(q.z) });
-            if (block && kit.variantOf(block.typeId) >= 0) {
-              const [lo, hi] = kit.decodeStates(config.colliders.loState, block.permutation.getState(config.colliders.loState), block.permutation.getState(config.colliders.hiState));
-              if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo >= 12) tell(p, `§eMarked seat ${k + 1} is inside a wall-height collider; stand on the chair surface and mark it again.`);
-            }
-          }
-          const entity = dim.spawnEntity(config.manualSeatTypeId, q);
-          entity.nameTag = `Marked seat ${k + 1}`;
-          entity.setRotation({ x: 0, y: (seat.yaw || 0) + st.rotation });
-          if (st.size !== 100) { entity.triggerEvent(sizeEvent(st.size)); settleSized(entity); }
-          entities.push(entity.id);
-          try { entity.addTag?.(tag); } catch {}
-          st.manualSeatIds.push(entity.id);
-        } catch (e: any) { failedActors.push(`marked seat ${k + 1}`); tell(p, `§eMarked seat ${k + 1} could not be spawned (${e?.message || e}).`); }
+        const entity = spawnManualSeat(p, dim, st, seat, k, tag, st);
+        if (entity) entities.push(entity.id); else failedActors.push(`marked seat ${k + 1}`);
         await wait(settle);
       }
       saveManualSeats(p, st);
@@ -2497,7 +2509,7 @@ If your last placement is in the way, undo it first.`)
         if (retired.missing.size && !retired.persisted) tell(p, `§e${retired.missing.size} old entit${retired.missing.size === 1 ? 'y is' : 'ies are'} unloaded and deferred cleanup could not be saved across a reload.`);
         for (const b of previous.backups) try { world.structureManager.delete(b.name); } catch {}
       }
-      setHistory(p, { dimension: dim.id, backups, entities, bounds, tag });
+      setHistory(p, { dimension: dim.id, backups, entities, bounds, tag, frame: placedFrame(st) });
       progress(total, 'done');
       await wait(hold);
       const stepsDone = stepsAdded ? ` ${stepsAdded} invisible step${stepsAdded === 1 ? '' : 's'} added where its risers grew past a jump.` : '';
@@ -2505,7 +2517,7 @@ If your last placement is in the way, undo it first.`)
     } catch (e: any) {
       if (backups.length || entities.length) {
         if (previous) for (const b of previous.backups) try { world.structureManager.delete(b.name); } catch {}
-        setHistory(p, { dimension: dim.id, backups, entities, bounds, tag });
+        setHistory(p, { dimension: dim.id, backups, entities, bounds, tag, frame: placedFrame(st) });
       }
       // A stopped placement seats nobody: its figures' seating marks go, so their runtime retakes as usual.
       for (const s of spawned) try { s?.setDynamicProperty('craftmatic:fig_seating', undefined); } catch {}
@@ -2697,14 +2709,29 @@ If your last placement is in the way, undo it first.`)
       if (config.manualSeatTypeId) {
         actions.push([`Add seat here (${(st.manualSeats || []).length}/${manualSeatCap})`, () => {
           try {
-            validate(p, st);
-            const at = modelPoint(st, p.location);
-            if (at.x < 0 || at.x > config.width || at.y < 0 || at.y > config.height || at.z < 0 || at.z > config.length) throw new Error('Stand on the chair seat inside the pinned build before marking it.');
+            const inside = (v: any) => v.x >= 0 && v.x <= config.width && v.y >= 0 && v.y <= config.height && v.z >= 0 && v.z <= config.length;
+            // The placed model the player stands in wins over the wand's live pin: after a placement the pin moves
+            // on (following the aim), and a mark read against it landed 12 blocks off (Saga round 2026-12-02a).
+            const h = historyOf(p);
+            const placed = h?.frame && h.dimension === p.dimension.id && inside(modelPoint(h.frame, p.location)) ? h : undefined;
+            if (!placed) validate(p, st);
+            const frame = placed ? placed.frame : st;
+            const at = modelPoint(frame, p.location);
+            if (!inside(at)) throw new Error('Stand on the chair seat inside the pinned build before marking it.');
             if ((st.manualSeats || []).length >= manualSeatCap) throw new Error(`You can mark up to ${manualSeatCap} seats. Use Manage marked seats to remove one first.`);
             if ((st.manualSeats || []).some((seat: any) => Math.abs(seat.x - at.x) < .25 && Math.abs(seat.y - at.y) < .25 && Math.abs(seat.z - at.z) < .25)) throw new Error('That chair surface is already marked.');
-            st.manualSeats = [...(st.manualSeats || []), { x: at.x, y: at.y, z: at.z, yaw: (p.getRotation?.().y || 0) - st.rotation }];
+            const seat = { x: at.x, y: at.y, z: at.z, yaw: (p.getRotation?.().y || 0) - frame.rotation };
+            st.manualSeats = [...(st.manualSeats || []), seat];
+            if (placed) {
+              // Spawned now on the placed model, with its Undo tag and in its Undo record (the device had no seat
+              // until the next placement).
+              const entity = spawnManualSeat(p, p.dimension, frame, seat, st.manualSeats.length - 1, placed.tag, st);
+              if (entity) setHistory(p, { ...placed, entities: [...placed.entities, entity.id] });
+              saveManualSeats(p, st);
+              return tell(p, entity ? 'Seat marked at your feet. Tap it with an empty hand to sit; it turns, resizes and is removed with this placement.' : 'Seat marked; it will appear when the build is placed again.');
+            }
             saveManualSeats(p, st);
-            return tell(p, 'Seat marked at your feet. Stand on the chair’s sitting surface; it will rotate, resize and be removed with this placement.');
+            return tell(p, 'Seat marked at your feet. It appears when you place the build, and turns, resizes and is removed with it.');
           } catch (e: any) { tell(p, e.message || String(e)); return menu(p); }
         }]);
         actions.push(['Manage marked seats', () => manageManualSeats(p, st)]);

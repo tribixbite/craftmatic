@@ -156,8 +156,7 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
 - 2026-11-28 MERGED:
   `TODO(cull-400-sim)` DONE (merged): the sim walk-away reports the VISIBLE share and culls on the HORIZONTAL root
   distance; all 51 25f spots match (3 only within the 69-73.5 spread); 21061 E-40 = its apse/crossing/spire column's roots
-  sit 69.6-70.1 blocks off, at the ceiling. Next there: `TODO(cull-spread)` (a Pixel probe: one shell chunk walked out
-  along x and along z in 1-block steps from 66 to 76 blocks, root height varied; compare with `visibleShare`, `--sides`).
+  sit 69.6-70.1 blocks off, at the ceiling. `TODO(cull-spread)`: probed in Pixel 06a/06b (below).
 - Round 28a (Pixel 1.26.66.1, `output/device-round-2026-11-28a/pixel-28a/notes.md`, shots checked): 10316 seats - a TAP boards
   none (bench, figure seat: Mount prompt only; a 0.7 s hold boards); chair 3 and stool 1 take neither (chair only via the
   Mount button; seated view inside geometry, collider headroom 0.32-0.38). Moving parts: nothing confirmed (no prompt
@@ -203,7 +202,24 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   77092 2.3 / 910047 1.3 at 100+150 %, plus 11371 Doors 2+3 door-approach-on-foot at 100 % turn 0 (known open);
   60380 passes all 7 (regrounding OK). Regressions (`-regr.md`): 56 selected, 0 failed, 27 not tested (non-favourites).
   Not yet on a device. Stale worktrees `.worktrees/sweep-97e78d54`, `sweep-a6b29f54` left (removal is recursive: ask).
-- NEXT: `TODO(cull-spread)` (Pixel probe); a device round with these packs (SEAT-04 manual seat tap is offline-only).
+- Saga round 02a DONE (`output/device-round-2026-12-02a/saga-373/notes.md`, O1N1XT412200373 1.26.66.1, 133505b1 packs, shots
+  checked): 10316 seats 1/2/3/6 one tap each; manual seat: marked on the PLACED model it had no entity until a re-place and
+  was read against the wand's live pin (12 blocks off) - FIXED offline 2026-12-06 (`placedFrame` in the Undo record, the
+  mark read against the placement stood in and spawned at once; test `marks a seat inside the PLACED model`), DEVICE
+  RETEST NEXT (10316 at 100 %, place, walk to chair A, Add seat here, `/testfor` the manual seat type = found at once, one
+  tap, Undo removes it). Once spawned it boarded on a tap and set the rider down safely. 60380 ON GROUND; 11371 GAP ~0.7-0.8
+  (known source fault 85941). 11371 Door 2/3: walk-only stops at Origin z+13 on all three lines (= sim
+  `door-approach-on-foot`, still open), one manual jump reaches the door; the door opened only from ~1.3 blocks. 42670 Garage
+  door 1 as Pixel 28b (open PASS both ways, closed blocks ~1 block into the panel). Side notes: a tap on a seat WITH the wand
+  in hand boards the seat (the menu opens on a hold); content log flushed only its first 4 KB.
+- Pixel 06a (`output/device-round-2026-12-06a/pixel/notes.md`, `stations.log`, shots checked): 21061's spire chunk at 400 %
+  culled 66.999/67.999 east, 71/72 north, 72/73 south of its ROOT = 72.0/72.5 from the centre of its 16 x 16 WORLD chunk
+  in all three; the chunk-centre rule also fits all nine per-chunk 25f readings, but the 25f 21065 S-40 shot (central mass
+  missing) contradicts it. Sim change drafted UNCOMMITTED in the working tree (`actorCullDistance`,
+  `ACTOR_DRAW_CHUNK_CEILING_BLOCKS` 72.25, walk-away `corner`, tests in sim-engine / sim-client): 21061 + 21063 match 25f
+  exactly, 21065 E-40/S-40 do not. Deciding probe Pixel 06b IN FLIGHT (`output/device-round-2026-12-06b/brief-pixel-06b.md`:
+  21065's spire root ~6 blocks off its chunk centre in z; chunk rule cuts ~66 N / ~78 S, root rule ~70-72 both).
+  If the chunk rule holds: commit, then `TODO(cull-chunk-plan)` (the export plans reach from the root at 70).
 
 ### 2026-11-16: replica-set polish (PROC-19) - audit fixed, packs sent; NEXT generality
 The user (2026-11-15) asked for a Fable audit of the favourites' add-on generation, every finding fixed and tested,

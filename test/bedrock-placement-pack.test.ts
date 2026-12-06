@@ -104,7 +104,7 @@ describe('Bedrock Brick Wand placement pack', () => {
     expect(assets.script).toContain('manualSeatTypeId":"craftmatic:chair_test_seat"');
     expect(assets.script).toContain('Add seat here');
     expect(assets.script).toContain('const modelPoint =');
-    expect(assets.script).toContain('const q = worldPoint(st, seat)');
+    expect(assets.script).toContain('const q = worldPoint(frame, seat)');
     expect(assets.script).toContain('st.manualSeats || []');
     expect(assets.script).toContain('world.getEntity(id)?.remove()');
   });

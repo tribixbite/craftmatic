@@ -331,6 +331,30 @@ describe('wand runtime: size, aim and turning', () => {
     expect([...h.playerProperties.entries()].filter(([k]) => k.endsWith(':manual_seats')).map(([, v]) => v).join('')).not.toContain('"x"');
   });
 
+  // SEAT-04, Saga round 2026-12-02a (`output/device-round-2026-12-02a/saga-373/notes.md`, `manual-menu4.jpg`,
+  // `tf-manual-crop.jpg`, `re3.jpg`, `manualb-at.jpg`): a seat marked inside an ALREADY placed model was read against the
+  // wand's live pin (by then following the aim, 12 blocks off) and no seat entity existed until the next placement.
+  it('marks a seat inside the PLACED model against that placement, spawns it at once, and Undo removes it (SEAT-04)', async () => {
+    const h = host({ stem: 'placed-chair', label: 'Placed chair', width: 4, height: 3, length: 2, tiles: [tile],
+      manualSeatTypeId: 'craftmatic:placed_chair_manual_seat', settleTicks: 1, finalHoldTicks: 1 });
+    await h.open({ action: 'Pin corner at my feet' }, { canceled: true });
+    await h.open({ action: 'Place' }, { selection: 0 });
+    await h.flush(1000);
+    // The wand's pin moves on (the device: "following your aim", Origin 12 blocks away) after the model is placed.
+    h.player.location = { x: 112, y: 64, z: 200 };
+    await h.open({ action: 'Pin corner at my feet' }, { canceled: true });
+    // The child walks back onto the placed model's chair and marks it.
+    h.player.location = { x: 101, y: 65, z: 201 };
+    await h.open({ action: 'Add seat here' });
+    await h.flush(1000);
+    const seat = h.spawned.find(s => s.typeId === 'craftmatic:placed_chair_manual_seat');
+    expect(seat, 'the marked seat exists at once').toBeDefined();
+    expect(seat!.at).toEqual({ x: 101, y: 65, z: 201 });
+    await h.open({ action: 'Undo last placement' });
+    await h.flush(1000);
+    expect(seat!.entity.remove).toHaveBeenCalled();
+  });
+
   it('lifts a figure spawned inside a full collider cell to the first clear cell, and says so when the aim finds no block', async () => {
     const g = new BlockGrid(2, 3, 2);
     for (let x = 0; x < 2; x++) for (let z = 0; z < 2; z++) { g.set(x, 0, z, 'craftmatic:collider[lo=0,hi=16]'); g.set(x, 1, z, 'craftmatic:collider[lo=0,hi=16]'); }
