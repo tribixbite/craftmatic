@@ -131,8 +131,9 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   edits `src/EDITS.txt` (`tools/fix_sources.py`): NOT applied to clego - apply there and republish. Rebuilt: 6243 76417
   76435 42652 pass model-grounded at 50-400 % (76417 + 5582 + 6243 regressions 5/0 failed). Pipeline: the export warns
   `Ground: the source holds the model up on thin parts` naming the parts (`engine/model-grounding.ts`, the sim's own rule;
-  4ceeaddc, 6398bf9a) - screened over gate-k it names 5582 6243 76417 11371 71040 910047 and no grounded set, misses
-  76435/77092 (`TODO(grounded-warning-aabb)`); a line-up figure is raised by its lowest SOURCE part (22e3a126: 76435's
+  4ceeaddc, 6398bf9a) - screened over gate-k it names 5582 6243 76417 11371 71040 910047 and no grounded set;
+  77092 (missed: its windscreens' boxes read 2.34 percent on the ground) is named since acd6d2b6, which reads the low
+  parts by their drawn surface (`output/grounded-warning-aabb/after/`: the four 41751, 80-120 LDU under the base); a line-up figure is raised by its lowest SOURCE part (22e3a126: 76435's
   short legs 24 LDU under their hips kept the shell a cell up). 5582's 0.5 block was the grid's half-cell rounding, FIXED 2026-11-28 (below); 6243's masts are stood up from the recon's points,
   a guess (`TODO(6243-rigging)`, render `output/grounded-a7/render-6243.png`).
 - MERGED 2026-11-26: the three gate-k doorways (6194 Door 1, 76269 Door 3, 910032 Door 4) were sim false positives
