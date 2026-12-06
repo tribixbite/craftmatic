@@ -381,6 +381,37 @@ describe('wand runtime: size, aim and turning', () => {
     expect(live.entity.remove).toHaveBeenCalled();
   });
 
+  // Saga rounds 2026-12-06a/c (`r7-a.jpg`): after Undo the wand kept the pin it had wandered to (following the aim),
+  // so the build could not simply be put back: the child had to pin it again first.
+  it('puts the pin back where the undone build stood, so Place puts it there again', async () => {
+    const h = host({ stem: 'pin-back', label: 'Pin back', width: 4, height: 3, length: 2, tiles: [tile], settleTicks: 1, finalHoldTicks: 1 });
+    await h.open({ action: 'Pin corner at my feet' }, { canceled: true });
+    await h.open({ action: 'Place' }, { selection: 0 });
+    await h.flush(1000);
+    h.player.location = { x: 130, y: 64, z: 230 };
+    await h.open({ action: 'Pin corner at my feet' }, { canceled: true });
+    await h.open({ action: 'Undo last placement' });
+    await h.flush(1000);
+    await h.open({ canceled: true });
+    const body = String(h.forms[h.forms.length - 1]!.body ?? '');
+    expect(body).toContain('Origin: 100, 64, 200');
+  });
+
+  // Saga round 2026-12-06d (`r-removed.jpg`): the wand menu re-opened right after "Remove seat 1"; Add seat here closes.
+  it('closes the wand after a marked seat is removed, as Add seat here does', async () => {
+    const h = host({ stem: 'close-chair', label: 'Close chair', width: 4, height: 3, length: 2, tiles: [tile],
+      manualSeatTypeId: 'craftmatic:close_chair_manual_seat', settleTicks: 1, finalHoldTicks: 1 });
+    await h.open({ action: 'Pin corner at my feet' }, { canceled: true });
+    h.player.location = { x: 101, y: 65, z: 201 };
+    await h.open({ action: 'Add seat here' });
+    const before = h.forms.length;
+    await h.open({ action: 'Manage marked seats' }, { selection: 0 });
+    await h.flush(1000);
+    // The wand menu, then Manage; nothing after it.
+    expect(h.forms.length - before).toBe(2);
+    expect(h.player.sendMessage).toHaveBeenCalledWith(expect.stringContaining('Marked seat removed'));
+  });
+
   it('lifts a figure spawned inside a full collider cell to the first clear cell, and says so when the aim finds no block', async () => {
     const g = new BlockGrid(2, 3, 2);
     for (let x = 0; x < 2; x++) for (let z = 0; z < 2; z++) { g.set(x, 0, z, 'craftmatic:collider[lo=0,hi=16]'); g.set(x, 1, z, 'craftmatic:collider[lo=0,hi=16]'); }

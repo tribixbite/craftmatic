@@ -2580,6 +2580,13 @@ If your last placement is in the way, undo it first.`)
         }
       }
       dropHistory(p);
+      // The pin goes back where the undone build stood (its pin, turn and size), so Place puts it back there; the
+      // wand's own pin had often wandered off with the aim (Saga rounds 2026-12-06a/c: re-pin before re-placing).
+      if (h.frame) {
+        const st = state(p);
+        st.aim = false; st.centre = undefined;
+        st.anchor = { ...h.frame.anchor }; st.rotation = h.frame.rotation; st.size = h.frame.size; st.dimension = h.dimension;
+      }
       tell(p, missing.size
         ? retired.persisted
           ? `§aUndo complete§r (${missing.size} unloaded entit${missing.size === 1 ? 'y has' : 'ies have'} pending cleanup when ${missing.size === 1 ? 'its chunk loads' : 'their chunks load'}).`
@@ -2599,8 +2606,8 @@ If your last placement is in the way, undo it first.`)
     else if (seats.length && r.selection === seats.length) seats.splice(0, seats.length);
     else return menu(p);
     removeManualSeatEntities(st); saveManualSeats(p, st);
-    tell(p, 'Marked seat anchor removed. Re-place the build to update its seat entities.');
-    return menu(p);
+    // Closes, as Add seat here does (Saga round 2026-12-06d: the menu re-opened over the world after Remove).
+    return tell(p, 'Marked seat removed, with its seat on the placed build.');
   }
   /** Start carrying the preview to wherever the player looks (the "Follow my aim" action). */
   function startAim(p: any, st: any): void {
