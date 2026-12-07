@@ -204,7 +204,8 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   three open source hangs (71040 77092 910047; 11371 now passes); regressions 56 / 0 failed / 27 not tested.
   10316 faces DONE 2026-12-07 (clego index republished, `output/fix-10316-faces/EDITS.txt`): 17 heads given their
   Rebrickable-matched BrickLink prints, 10 new face arts in `output/faces-art-1115`; rebuilt pack face sheets 3 -> 15,
-  sim 7/7 (`output/fix-10316-faces/packs/`). Not on a device yet; the next favourites share carries it.
+  sim 7/7. With Merry's new art (3626pb2679): `output/fix-10316-faces/packs2/` 16 face sheets, sim 7/7, SENT
+  2026-12-07. Not on a device yet.
   Face census 2026-12-07 (`bun scripts/_face_census.ts --faces=output/faces-art-1115 --missing=...`, log
   `output/fix-10316-faces/census.log`): 377 heads in the favourites, 26 named prints without art; 7 generated and kept
   (incl. Merry's 3626pb2679), 14 REJECTED by eye (skin kept opaque, two heads, wrong colours: `output/rejected-face-art-1207/
