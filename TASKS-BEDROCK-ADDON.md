@@ -205,6 +205,11 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   10316 faces DONE 2026-12-07 (clego index republished, `output/fix-10316-faces/EDITS.txt`): 17 heads given their
   Rebrickable-matched BrickLink prints, 10 new face arts in `output/faces-art-1115`; rebuilt pack face sheets 3 -> 15,
   sim 7/7 (`output/fix-10316-faces/packs/`). Not on a device yet; the next favourites share carries it.
+  Face census 2026-12-07 (`bun scripts/_face_census.ts --faces=output/faces-art-1115 --missing=...`, log
+  `output/fix-10316-faces/census.log`): 377 heads in the favourites, 26 named prints without art; 7 generated and kept
+  (incl. Merry's 3626pb2679), 14 REJECTED by eye (skin kept opaque, two heads, wrong colours: `output/rejected-face-art-1207/
+  README.txt`, `TODO(face-art-skin)`), 2658's photo 404. Still default: 52 DBIX heads whose decoration is in no print table,
+  17 Mecabricks heads whose print was lost in conversion, 16 plain in the source (the census's other buckets).
 - SENT 2026-12-01: all 44 favourites at 133505b1 (`output/fav-all-133505b1/`, 44/44 OK, ~5 h; 10261 alone 79 min),
   `output/share-2026-12-01-133505b1/craftmatic-favourites-133505b1-part{1,2}of2.zip` (+ PACKS.md, SHA256SUMS). Sim
   (`output/fav-all-133505b1-sim.md`): 292 scenarios, 16 fail = known source-fault hangs 11371 0.8 / 71040 1.0 /
