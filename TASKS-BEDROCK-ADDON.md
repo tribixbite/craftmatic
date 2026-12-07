@@ -202,11 +202,9 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   (5fe48ebb). SENT 2026-12-06 as the replacement: `output/share-2026-12-06-5fe48ebb/` (2 zips, PACKS.md,
   `faces-vs-12-01.txt`: face textures 141 -> 224, more in 21 packs, fewer in none). Sim 292 scenarios, 12 failed = the
   three open source hangs (71040 77092 910047; 11371 now passes); regressions 56 / 0 failed / 27 not tested.
-  `TODO(10316-faces)`: Rebrickable lists every 10316 minifig's head print (`clego/rebrickable_tables`, inventory 164965:
-  Frodo 3626cpr3941, Sam 3654, Bilbo 3939, Gloin 3947, Gimli 3959, Arwen 2040, Pippin 3954, Merry 3283, Gandalf 2623,
-  Boromir 3940, Legolas 2587, Elrond 3942, Aragorn 3938, elves 2265/2859, statues 3956); the source's heads and torsos
-  are plain `3626`/`973`, so match figures by hair mould + torso colour, map to BrickLink `3626pb<N>`, add HEAD_PRINT
-  lines, `gen-face-art.py --ids`.
+  10316 faces DONE 2026-12-07 (clego index republished, `output/fix-10316-faces/EDITS.txt`): 17 heads given their
+  Rebrickable-matched BrickLink prints, 10 new face arts in `output/faces-art-1115`; rebuilt pack face sheets 3 -> 15,
+  sim 7/7 (`output/fix-10316-faces/packs/`). Not on a device yet; the next favourites share carries it.
 - SENT 2026-12-01: all 44 favourites at 133505b1 (`output/fav-all-133505b1/`, 44/44 OK, ~5 h; 10261 alone 79 min),
   `output/share-2026-12-01-133505b1/craftmatic-favourites-133505b1-part{1,2}of2.zip` (+ PACKS.md, SHA256SUMS). Sim
   (`output/fav-all-133505b1-sim.md`): 292 scenarios, 16 fail = known source-fault hangs 11371 0.8 / 71040 1.0 /
