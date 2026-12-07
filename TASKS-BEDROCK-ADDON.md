@@ -199,8 +199,9 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
 - FACES MISSING in the 2026-12-01 share: built without `--faces`, so every head no LDraw library prints shipped blank
   (76417: 4 face textures vs 24 in favgate-41e9850b). The sweep now defaults to the newest `output/faces-art-*`
-  (5fe48ebb). REBUILD IN FLIGHT 2026-12-06: `output/fav-all-5fe48ebb/` (`--faces=output/faces-art-1115`, log
-  `output/fav-all-5fe48ebb.log`, ~5 h) -> sim + regressions -> zip -> send, replacing the 12-01 share.
+  (5fe48ebb). SENT 2026-12-06 as the replacement: `output/share-2026-12-06-5fe48ebb/` (2 zips, PACKS.md,
+  `faces-vs-12-01.txt`: face textures 141 -> 224, more in 21 packs, fewer in none). Sim 292 scenarios, 12 failed = the
+  three open source hangs (71040 77092 910047; 11371 now passes); regressions 56 / 0 failed / 27 not tested.
   `TODO(10316-faces)`: Rebrickable lists every 10316 minifig's head print (`clego/rebrickable_tables`, inventory 164965:
   Frodo 3626cpr3941, Sam 3654, Bilbo 3939, Gloin 3947, Gimli 3959, Arwen 2040, Pippin 3954, Merry 3283, Gandalf 2623,
   Boromir 3940, Legolas 2587, Elrond 3942, Aragorn 3938, elves 2265/2859, statues 3956); the source's heads and torsos
