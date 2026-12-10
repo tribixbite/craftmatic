@@ -244,6 +244,13 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   71040 (MecabricksLDR): two 87601 stockade doors, one upright at y -251, one turned Rz 180 at y -45 stacked under it and
   57.8 LDU under the base (lines 577-578); 77092_sm01 (DbixConvV3): four of five 41751 curved windscreens (olive, lying
   on their sides, Studio row Ry -90 + (-2, -0.96, -0.4)) reach 92-132 LDU under the base (lines 1111, 1240, 1275, 1675);
+  2026-12-09: clego's OTHER 77092 sources disagree with V3 - `IO/77092-1.io` (assembled), `LDR/77092_sm01.ldr` and
+  `DbixConvV2/77092_sm01.ldr` all give 41751 the rotation [0 +-1 0; -0.9996 0 0.0274; ...] and stand nothing under the
+  base (V2's lowest parts are loose layout, the .io's are wall bricks), while V3 turns each windscreen about another
+  axis: a 41751 ROW fault in the V3 converter (as 35298's was), not a placement to hand-edit. A rigid V2/.io -> V3 frame
+  fit failed (5 / 1 inliers: V2's conversion differs nearly everywhere, the .io is the whole 2-in-1), so the fix is in
+  clego: measure 41751 over every DBIX LXFML placing it (as cd73e489 did for 7102/35298), fix the row, regenerate 77092
+  and A/B grade (`output/fix-77092-41751/` has the probes).
   910047 (IOModel2V2): a 90981 spider's web 72 LDU under the base. Recipe once placed: edit the line, EDITS.txt,
   `sync_models_r2.py --only <rel> --no-index`, readback sha, patch the hash in both index copies, upload the index,
   rebuild, sim.
