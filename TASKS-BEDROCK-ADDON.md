@@ -267,7 +267,11 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   910047 FIXED 2026-12-09 (clego): the IOModel2V2 ORIGIN_FIX had moved the 90981 web among unrelated parts, 72 LDU into
   the ground; IOModel2V2 stays (geograde float 2 vs V3 14 / LDR 115) and the web takes DbixConvV3's pose (same frame, 1,703
   parts within 1 LDU): Studio lib sunk 1 -> 0, floating 2 -> 1; upstream lib floating 1 -> 2 (accepted, recorded).
-  Rebuilt pack `output/fix-910047-90981/packs/`: sim 7/7, no ground warning. Open source hang: 71040 (87601 doors).
+  Rebuilt pack `output/fix-910047-90981/packs/`: sim 7/7, no ground warning.
+  71040 FIXED 2026-12-09 (clego): the two 87601 stockade doors are a mirrored gate pair (x -49 / +49); the second stood
+  upside down (Rz 180) under the first, 57.8 LDU through the base. Now Ry 180 at the first's height: geograde sunk 1 -> 0
+  under both libraries, all else unchanged; sim 7/7 (`output/fix-71040-87601/packs/`). ALL THREE source hangs closed:
+  no favourite is held off the ground by a misplaced part (until the next sim says otherwise).
   910047 (IOModel2V2): a 90981 spider's web 72 LDU under the base. Recipe once placed: edit the line, EDITS.txt,
   `sync_models_r2.py --only <rel> --no-index`, readback sha, patch the hash in both index copies, upload the index,
   rebuild, sim.
