@@ -258,6 +258,12 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   and deriving the row from the .io gives a different row per windscreen - V3 disagrees with the .io around the
   windscreens, not only on them. So 77092 is a SOURCE CHOICE (V2 or the .io against V3, a geograde A/B over the whole
   model), not a one-row fix; flipping 41751 alone would clear the floor in 14 files but is unproven for placement.
+  FIXED 2026-12-09 (clego 341b9722): geograde settled it - V3 is by far the best 77092 source (floating 13 vs V2 281 /
+  .io 89), and over the 20 files the INVERSE 41751 row is no worse on any metric (sunk 15 -> 2, floating 452 -> 450,
+  overlap 38 -> 34). The row went inverse in dbix_align; 77092's 10 windscreen lines were moved by it (a fresh regen lost
+  later polish), graded shipped -> patched: sunk 4/5 -> 0, all else unchanged; republished. Rebuilt pack
+  `output/fix-77092-41751/packs/`: sim 7/7 (model-grounded passes). The other 13 files placing 41751 keep the old row
+  until regenerated. Open source hangs now: 71040 (87601 doors) and 910047 (90981 web).
   910047 (IOModel2V2): a 90981 spider's web 72 LDU under the base. Recipe once placed: edit the line, EDITS.txt,
   `sync_models_r2.py --only <rel> --no-index`, readback sha, patch the hash in both index copies, upload the index,
   rebuild, sim.
