@@ -320,7 +320,9 @@ describe.skipIf(!e2eReady)(`release-script: finalize, verify and status on a tag
     const v = await run(['verify', 'fixture', '1.0.0']);
     expect(v.status, out(v)).toBe(0);
     expect(v.stdout).toMatch(/identical/i);
-  });
+    // Two rebuilds (finalize, then verify), ~11 s each alone; under the full suite's parallel load the pair passed the
+    // default 60 s (2026-12-09 suite run), so this one test gets its own ceiling.
+  }, 180_000);
 
   it('status then lists the version as finalized and released', async () => {
     const r = await run(['status', 'fixture']);
