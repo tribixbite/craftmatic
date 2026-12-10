@@ -251,6 +251,13 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   fit failed (5 / 1 inliers: V2's conversion differs nearly everywhere, the .io is the whole 2-in-1), so the fix is in
   clego: measure 41751 over every DBIX LXFML placing it (as cd73e489 did for 7102/35298), fix the row, regenerate 77092
   and A/B grade (`output/fix-77092-41751/` has the probes).
+  MEASURED 2026-12-09 (`output/fix-77092-41751/`, ab_convert.py / ab_measure.ts / ab_io.py / derive_row.py): over the 20
+  DBIX LXFMLs placing 41751 (53 windscreens), the current row (Studio ldraw.xml, forward) puts 15 under their model's floor,
+  the same row flipped 1, no row 3 (contacts 1645 / 910 / 1216, a noisy measure for an 8 x 6 box). Against the AUTHENTIC
+  77092 .io, by each windscreen's 12 nearest parts in its own frame: V2's conversion matches 51/60, every V3 variant 0/60,
+  and deriving the row from the .io gives a different row per windscreen - V3 disagrees with the .io around the
+  windscreens, not only on them. So 77092 is a SOURCE CHOICE (V2 or the .io against V3, a geograde A/B over the whole
+  model), not a one-row fix; flipping 41751 alone would clear the floor in 14 files but is unproven for placement.
   910047 (IOModel2V2): a 90981 spider's web 72 LDU under the base. Recipe once placed: edit the line, EDITS.txt,
   `sync_models_r2.py --only <rel> --no-index`, readback sha, patch the hash in both index copies, upload the index,
   rebuild, sim.
