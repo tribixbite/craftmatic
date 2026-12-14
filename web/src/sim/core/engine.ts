@@ -65,6 +65,17 @@ export class SimEngine {
   readonly tickingAreas = new Map<string, TickingArea>();
   readonly packs: Pack[] = [];
   private readonly dimensions = new Map<string, VoxelWorld>();
+  /**
+   * The next entity number of THIS world (sim next gen, increment 1): ids follow the device's shapes
+   * (`n * 17 + 4294967296` for an entity, `-(4294967295 - n)` for a player) from a per-engine counter, so two
+   * worlds built alike in one process give their entities the same ids and the same `worldDigest`. The module
+   * counter in entity.ts is only the fallback for an entity constructed outside an engine.
+   */
+  private entityNumber = 1;
+  private nextEntityId(isPlayer: boolean): string {
+    const n = this.entityNumber++;
+    return isPlayer ? `-${4294967295 - n}` : String(n * 17 + 4294967296);
+  }
   private readonly systems: EngineSystem[] = [];
   private readonly listeners = new Map<keyof EngineEvents, Array<Listener<keyof EngineEvents>>>();
   /** Called with every dimension, made or to be made (`onDimension`). */
@@ -157,6 +168,9 @@ export class SimEngine {
     return d;
   }
 
+  /** Every dimension made so far (`worldDigest`; a read never makes one). */
+  dimensionList(): VoxelWorld[] { return [...this.dimensions.values()]; }
+
   /** Run `hook` on every dimension already made and on each one made later (a system that hangs a query on the worlds). */
   onDimension(hook: (w: VoxelWorld) => void): void {
     this.dimensionHooks.push(hook);
@@ -196,7 +210,7 @@ export class SimEngine {
     if (!def) throw new Error(`Invalid entity type: ${typeId} is not a valid entity type`);
     // An explicit id (a trace or digest that must repeat names its entities, as `addPlayer` does); else the engine's own.
     if (id !== undefined && this.entities.has(id)) throw new Error(`spawnEntity: an entity ${id} already exists`);
-    const e = new SimEntity(typeId, this.dimension(dimension).id, at, this.tick, def, false, id);
+    const e = new SimEntity(typeId, this.dimension(dimension).id, at, this.tick, def, false, id ?? this.nextEntityId(false));
     // The game fires the type's `minecraft:entity_spawned` event on every spawn (its groups are in from the start).
     const spawned = e.triggerEvent('minecraft:entity_spawned');
     for (const k of spawned.unmodelled) this.timeline.unmodelled(`entity-event:${k}`);
@@ -207,7 +221,7 @@ export class SimEngine {
 
   /** Add a player standing at a point (with its own id when given: a trace that must repeat names its players). */
   addPlayer(name: string, dimension: string, at: Vec3, id?: string): SimEntity {
-    const p = new SimEntity('minecraft:player', this.dimension(dimension).id, at, this.tick - 1, undefined, true, id);
+    const p = new SimEntity('minecraft:player', this.dimension(dimension).id, at, this.tick - 1, undefined, true, id ?? this.nextEntityId(true));
     p.nameTag = name;
     this.entities.set(p.id, p);
     this.players.push(p);

@@ -20,8 +20,8 @@ its slot, `[SHIFTED]` in the bar; a second touch inside 1 s does nothing; hear t
 off a kerb (silent). Unmeasured: fall damage to the seated rider on a 3-block drop.
 Pack built and sent: `output/mclaren-7c70ad4d/42172-mclaren-p1.mcaddon` (sim 6/6 pass, vehicle course 7/9 as before,
 regressions 0 failed / 53 not tested).
-Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14). Next: its increment 1 (`worldDigest` + engine-owned
-entity ids, `test/sim-digest.test.ts` fail-first), then the layer gate, then save/restore. Its section 8 asks the user
+Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14). Increment 1 DONE (`worldDigest`, engine-owned
+entity ids, `test/sim-digest.test.ts`). Next: increment 2 (layer manifest + gate), then 3 (state codec, save/restore). Its section 8 asks the user
 three questions (block building? Bun multiplayer server? third-party packs on a shared server?).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed

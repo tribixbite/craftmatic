@@ -858,6 +858,12 @@ Each is one session, test first. None changes judged behaviour.
 
 ### Increment 1 - `worldDigest` and engine-owned entity ids
 
+**DONE 2026-12-14.** `web/src/sim/core/digest.ts` (`worldDigest`; in `core/` until the kernel layer exists,
+Increment 2), `WriteLog.orderedBlocks`, `DynamicStore.canonical`, `SimEngine.dimensionList` and the engine's
+own entity counter. `test/sim-digest.test.ts` failed first exactly as predicted (two worlds, different ids),
+passes with the counter; the golden digests are `test/fixtures/sim-golden-digests.json`. The 46 test files
+that use the simulator all pass. Not yet in the digest: script-host state (# TODO(sim-digest-host)).
+
 Why first: every later exit test is "the digests are equal". It also removes
 the one process-global that makes two worlds in one process differ.
 

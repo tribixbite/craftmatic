@@ -49,6 +49,21 @@ export class WriteLog {
   /** How many distinct blocks were written. */
   get size(): number { return this.count; }
 
+  /**
+   * Every written block as `[x, y, z]` in a FIXED order whatever order the writes came in: sections by their
+   * packed key, blocks in x, y, z order within one (`worldDigest`: `keys()` follows the order sections were first
+   * written, which differs between two runs that wrote the same blocks in another order).
+   */
+  *orderedBlocks(): IterableIterator<[number, number, number]> {
+    for (const k of [...this.bits.keys()].sort((a, b) => a - b)) {
+      const s = this.bits.get(k)!;
+      for (let i = 0; i < 4096; i++) {
+        if (!(s.map[i >> 3]! & (1 << (i & 7)))) continue;
+        yield [s.sx * 16 + (i >> 8), s.sy * 16 + ((i >> 4) & 15), s.sz * 16 + (i & 15)];
+      }
+    }
+  }
+
   /** Every written block as `"x,y,z"`. */
   *keys(): IterableIterator<string> {
     for (const s of this.bits.values()) {

@@ -61,6 +61,18 @@ export class DynamicStore extends Map<string, unknown> {
     super.set(k, v);
   }
 
+  /**
+   * The whole store as one string in a fixed order (`worldDigest`): the engine view's entries sorted by key, then
+   * each pack's own values sorted by pack and key. Values are JSON with sorted object keys (a Vector3 property is
+   * an object).
+   */
+  canonical(): string {
+    const json = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, (x as Record<string, unknown>)[k]])) : x)) ?? 'undefined';
+    const sorted = (m: Iterable<[string, unknown]>): string => [...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${json(v)}`).join(',');
+    const packs = [...this.byPack.entries()].filter(([, m]) => m.size).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([p, m]) => `${p}{${sorted(m)}}`);
+    return `${sorted(super.entries())}|${packs.join('')}`;
+  }
+
   /** The keys pack `pack` sees. */
   keysFor(pack: string | undefined): string[] {
     if (pack === undefined) return [...super.keys()];
