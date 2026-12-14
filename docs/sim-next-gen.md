@@ -909,6 +909,13 @@ the one process-global that makes two worlds in one process differ.
 
 ### Increment 2 - the layer manifest and its gate
 
+**DONE 2026-12-14.** `web/src/sim/layers.ts` + `test/sim-layers.test.ts` (failed first on the empty manifest:
+no folder had a layer). 15 violations listed, each with a TODO: 7 reads of `quirks/registry` from L1
+(`TODO(sim-layer-rules)`, the P3 RulesProfile), the engine loading packs, input/steps.ts being a judge's step
+handler, and four imports from `web/src/engine`. Deviation: the digest stays in `core/digest.ts` as L1 (it
+reads `SimEngine`/`SimEntity`), not in a `kernel/` folder; there is no `kernel/` yet. Folders split by file:
+`core/` and `input/` (screen, device-script, scheme are L2). `render/` is L2.
+
 Why second: it is small, and from here on every new file has a declared
 layer.
 

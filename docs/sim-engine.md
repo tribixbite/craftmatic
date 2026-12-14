@@ -80,6 +80,11 @@ establishing native scaled culling.
 
 ## Architecture
 
+Layers (next generation, `docs/sim-next-gen.md`): every file's layer is declared in `web/src/sim/layers.ts`
+(L0 kernel, L1 engine, L2 Bedrock, L3 judge) and `test/sim-layers.test.ts` fails on an import upward that
+is not in its shrinking `KNOWN_VIOLATIONS`. `core/digest.ts` `worldDigest` hashes a world's whole state
+(`test/sim-digest.test.ts`, golden digests in `test/fixtures/sim-golden-digests.json`).
+
 ```
 web/src/sim/
   core/        vec (frame, rays, boxes) · engine (world, entities, players, systems, events)
