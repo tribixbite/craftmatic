@@ -22,8 +22,20 @@ Parallel agents append ONE section each at the end of this file.
   `output/new-11390-1214e/11390.mcaddon`: sim 7/7, the four Nimbus regressions OK on it
   (`output/regr-11390-official/`).
 - 11388 / 21065 rebuilt at 3a11c20d (`output/fav2-3a11c20d/`): sim 13/13.
-- Round 14a (Saga O1N1XT412200373, world 925, exclusive): 42172 sounds + slot-8 shift, 11390 swoop/summon/seat,
-  11388 grounded, 21065 at 400 % from 30/50 blocks. Evidence `output/device-round-2026-12-14a/saga/notes.md`.
+- Round 14a DONE (Saga O1N1XT412200373, Minecraft 1.26.70.3, world 925 restored; `output/device-round-2026-12-14a/saga/notes.md`):
+  - 42172 slot-8 shift PASS in Survival: +20 exactly along the heading, `[SHIFTED]`, hotbar back on slot 1, a second
+    touch 0.3 s later ignored, 3 s later shifted again, 10/10 hearts (`shift1a.jpg`), the cliff refusal line on a
+    40-high wall (`refuse1.jpg`). Not seen: the drop itself, the unloaded refusal. Sounds NOT TESTED (no audio capture):
+    VEH-22 still needs the user's ear.
+  - 11390 PASS: dragon grounded, Goku laps in 26.5 s and swoops to the base once a lap; a tap summons the Nimbus and
+    seats the rider on it (Creative, timed teleport); Jump climbs; sneak floats down. NOT achieved in Survival by adb:
+    the swoop's low pass is brief and Goku moves past faster than adb taps land. TODO(swoop-dwell): hold the companion
+    a few seconds at the swoop's bottom so a child's tap lands.
+  - 11388 PASS: grounded on all four sides, 17 figures walk. Its arched gate did not open on tap at 3 and 8 blocks:
+    unverified whether it is a hinged leaf (TODO: read the pack's interactives list for 11388).
+  - 21065 at 400 %: whole building at 30 and 40 blocks from its near edge, only the lower part at 50-65, nothing at
+    80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
+    culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.
 
 ### 2026-12-14: McLaren report - dimensional shift (VEH-21) and car sounds (VEH-22), offline only
 The user rode the McLaren (42172): no cockpit view ("ok"), "weird sound effects", and asked for a button that jumps a
