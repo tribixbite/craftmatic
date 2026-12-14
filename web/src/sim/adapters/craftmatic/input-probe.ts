@@ -114,6 +114,7 @@ export async function swipeMount(ctx: StepContext, pack: CraftmaticPack, opts: {
   if (!mount) throw new Error('swipeMount: the pack has no flyer mount');
   const companion = findEntity(ctx.sim, ctx.player, { where: e => mount.summonTypes.includes(e.typeId) && e.typeId !== mount.cloudType });
   if (!companion) throw new Error('swipeMount: no companion to tap');
+  for (let t = 0; t < 2400 && !findApproach(ctx.sim.engine, ctx.player, companion); t += 10) await ctx.run(10);
   await CORE_HANDLERS['tap']!({ kind: 'tap', target: { where: (e: SimEntity) => e === companion, label: companion.typeId } }, ctx);
   for (let t = 0; t < 20 && !ctx.player.ridingOn; t++) await ctx.run(1);
   const v = ctx.player.ridingOn;

@@ -786,7 +786,7 @@ export async function runSchemPipeline(
               mountFigures.set(m.figure, items.length);
               // The orbit rings what stays: the model without the mount and its figure (and without the vehicles found above).
               const modelBox = modelBoxLdu(source.bricks.filter(b => !movable.has(b)), scene.meshes) ?? m.boxLdu;
-              const pathLdu = m.canon.companion === 'orbit' ? orbitPathLdu(modelBox, m.topLdu) : [];
+              const pathLdu = m.canon.companion === 'orbit' ? orbitPathLdu(modelBox, m.topLdu, undefined, m.boxLdu.max[1] - m.boxLdu.min[1]) : [];
               items.push({ canon: m.canon, bricks: m.bricks, figure: { bricks: m.figure.bricks, facingLdu: m.figure.facingLdu }, top: grid3(m.topLdu), path: pathLdu.map(grid3), colourShare: m.colourShare });
               census.owners.push({ label: m.canon.label ?? m.canon.style, use: 'ride', bricks: new Set(m.bricks), reason: `the ${m.canon.style} mount a figure rides (set canon ${canon.setNumber})` });
             }

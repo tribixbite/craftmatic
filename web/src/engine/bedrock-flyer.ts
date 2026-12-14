@@ -58,6 +58,15 @@ export const FLYER = {
   ORBIT_BOB_LDU: 32,
   /** Rises and falls per lap. */
   ORBIT_BOB_PERIODS: 2,
+  /**
+   * The companion SWOOPS once a lap so a child on the ground can tap it to summon a cloud (the official 11390's
+   * orbit, 80 % of a 15-block dragon, was out of every standing spot's reach: simulator `tap-target-reachable`,
+   * 2026-12-14). Over this share of the lap (half: a gentle spiral down and up, never a dive), centred on its start (nearest the mount's place on the model), the path
+   * eases down - a cos-squared bell - until the mount's underside clears the model's underside by
+   * `ORBIT_SWOOP_CLEAR_LDU` (0.45 blocks at 100 %), and back up.
+   */
+  ORBIT_SWOOP_SHARE: 0.5,
+  ORBIT_SWOOP_CLEAR_LDU: 24,
   /** Points on the loop: 5.6 degrees a segment, so the yaw the runtime interpolates between segments never jumps. */
   ORBIT_POINTS: 64,
   /** A summoned cloud nobody rides fades after this many ticks (60 s). */
@@ -190,6 +199,22 @@ export function findMounts(bricks: readonly ParsedBrick[], meshes: ReadonlyMap<s
   return out;
 }
 
+/** Half the width of the column over a flyer's seat point whose drawn top seats its rider (half a player, blocks). */
+export const FLYER_SEAT_COLUMN_HALF = 0.3;
+
+/**
+ * Where a flyer's rider sits, blocks over the entity origin: the highest drawn top within `FLYER_SEAT_COLUMN_HALF` of
+ * the seat column (x = z = 0, the entity frame of `geometryEntityBoxes`), else the mount's whole `height`. The whole
+ * height seated the official 11390's Goku 1.49 blocks over his Kintoun: a curl at its edge stands 3.46 high, the
+ * cloud under him 1.97 (simulator `seat-on-vehicle`, 2026-12-14).
+ */
+export function flyerSeatTop(boxes: ReadonlyArray<{ min: readonly number[]; max: readonly number[] }>, height: number): number {
+  const h = FLYER_SEAT_COLUMN_HALF;
+  let top = -Infinity;
+  for (const b of boxes) if (b.min[0]! <= h && b.max[0]! >= -h && b.min[2]! <= h && b.max[2]! >= -h) top = Math.max(top, b.max[1]!);
+  return Number.isFinite(top) ? top : height;
+}
+
 /** How close (LDraw units) the canon point must come to a part's box for its cluster to be the mount. */
 const HINT_REACH_LDU = 40;
 
@@ -239,12 +264,13 @@ function hintedMount(want: CanonMount, bricks: readonly ParsedBrick[], meshes: R
  * the model box's footprint centre with radius half the footprint diagonal
  * plus `ORBIT_MARGIN_LDU` (clear of every corner), at
  * `ORBIT_HEIGHT_FRACTION` of the model's height over its underside, with
- * `ORBIT_BOB_PERIODS` sinusoidal rises and falls of `ORBIT_BOB_LDU` per lap.
+ * `ORBIT_BOB_PERIODS` sinusoidal rises and falls of `ORBIT_BOB_LDU` per lap. Given the mount's height
+ * (`mountHeightLdu`), it also swoops low once a lap (`ORBIT_SWOOP_SHARE`), so the companion comes within a child's reach.
  * The first point is the one nearest `mountLdu` (the mount's source position),
  * so the companion starts its lap where its cloud stood. The runtime closes
  * the loop from the last point back to the first.
  */
-export function orbitPathLdu(modelBox: Box, mountLdu: Vec3, P: typeof FLYER = FLYER): Vec3[] {
+export function orbitPathLdu(modelBox: Box, mountLdu: Vec3, P: typeof FLYER = FLYER, mountHeightLdu?: number): Vec3[] {
   const cx = (modelBox.min[0] + modelBox.max[0]) / 2, cz = (modelBox.min[2] + modelBox.max[2]) / 2;
   const r = Math.hypot((modelBox.max[0] - modelBox.min[0]) / 2, (modelBox.max[2] - modelBox.min[2]) / 2) + P.ORBIT_MARGIN_LDU;
   // LDraw y is down: the underside is max y, the top min y; the centre line sits `ORBIT_HEIGHT_FRACTION` of the height up from the underside.
@@ -253,7 +279,14 @@ export function orbitPathLdu(modelBox: Box, mountLdu: Vec3, P: typeof FLYER = FL
   const out: Vec3[] = [];
   for (let k = 0; k < P.ORBIT_POINTS; k++) {
     const t = k / P.ORBIT_POINTS, theta = theta0 + 2 * Math.PI * t;
-    out.push([cx + r * Math.cos(theta), y0 - P.ORBIT_BOB_LDU * Math.sin(2 * Math.PI * P.ORBIT_BOB_PERIODS * t), cz + r * Math.sin(theta)]);
+    let y = y0 - P.ORBIT_BOB_LDU * Math.sin(2 * Math.PI * P.ORBIT_BOB_PERIODS * t);
+    // The swoop (`ORBIT_SWOOP_SHARE`): phase within half a share of the start, eased to the low line by cos-squared.
+    if (mountHeightLdu !== undefined) {
+      const low = modelBox.max[1] - mountHeightLdu - P.ORBIT_SWOOP_CLEAR_LDU;
+      const phase = Math.min(t, 1 - t), half = P.ORBIT_SWOOP_SHARE / 2;
+      if (low > y && phase < half) { const w = Math.cos((Math.PI / 2) * (phase / half)) ** 2; y = y + (low - y) * w; }
+    }
+    out.push([cx + r * Math.cos(theta), y, cz + r * Math.sin(theta)]);
   }
   return out;
 }

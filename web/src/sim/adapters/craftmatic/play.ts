@@ -51,6 +51,21 @@ import { relayRounding, type QuarterTurn } from '../../../engine/bedrock-collide
 const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 const pt = (p: Vec3): Vec3 => ({ x: r3(p.x), y: r3(p.y), z: r3(p.z) });
 
+/** Ticks a child waits for a moving target (a flyer's companion on its orbit) to come within reach: two minutes. */
+const REACH_WAIT_TICKS = 2400;
+
+/**
+ * Wait, as a child would, until some standing spot reaches `target` (a flyer's companion swoops low once a lap,
+ * `FLYER.ORBIT_SWOOP_SHARE`); notes how long it took, or that it never came within reach (the tap then reports it).
+ */
+async function untilReachable(ctx: StepContext, target: SimEntity): Promise<void> {
+  for (let t = 0; t < REACH_WAIT_TICKS; t += 10) {
+    if (findApproach(ctx.sim.engine, ctx.player, target)) { if (t) ctx.note(`${target.typeId}: came within reach after ${t} ticks`); return; }
+    await ctx.run(10);
+  }
+  ctx.note(`${target.typeId}: never within reach in ${REACH_WAIT_TICKS} ticks`);
+}
+
 /** The placement the wand made in this scenario (a step before must have placed). */
 export function placedOf(ctx: StepContext): Placed {
   const p = ctx.state[PLACED_KEY] as Placed | undefined;
@@ -434,6 +449,7 @@ export function playHandlers(pack: CraftmaticPack, appearance: AddonAppearance):
       if (!mount) throw new Error('flyMount: the pack has no flyer mount');
       const companion = findEntity(ctx.sim, ctx.player, { where: e => mount.summonTypes.includes(e.typeId) && e.typeId !== mount.cloudType });
       if (!companion) throw new Error('flyMount: no companion to tap');
+      await untilReachable(ctx, companion);
       await CORE_HANDLERS['tap']!({ kind: 'tap', target: { where: (e: SimEntity) => e === companion, label: companion.typeId } }, ctx);
       for (let t = 0; t < 20 && !ctx.player.ridingOn; t++) await ctx.run(1);
       if (!ctx.player.ridingOn) { ctx.violate({ invariant: 'mount-summoned', message: `a tap on ${companion.typeId} put the player on no mount` }); return; }

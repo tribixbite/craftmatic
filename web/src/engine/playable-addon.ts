@@ -13,7 +13,7 @@ import type { PlayableKind, VehicleFacing, VehicleMode } from './playable-compon
 import { classifyVehicleKind, isWholeVehicleLabel } from './playable-components.js';
 import type { PlacementDetail } from '../brickgen/levels/levels.js';
 import { boardPointsOf, buildPlacementPackAssets, colliderSourceCells, encodeColliderRuns, geometryEntityBoxes, geometryHitBox, hitTestAtSize, placementAlias, SIZE_EVENT_PREFIX, SIZE_STEPS, sizeHitBox, visibleBoundsFor, treadInputs, withColliderTreadsAsync, withSizeGroups, type CarveSource, type HitTestBox, type PlacementActor, type PlacementColliders, type ShellMigration } from './bedrock-placement-pack.js';
-import { FLYER, flyerScript, type FlyerRuntimeConfig } from './bedrock-flyer.js';
+import { FLYER, flyerScript, flyerSeatTop, type FlyerRuntimeConfig } from './bedrock-flyer.js';
 import type { CanonMount } from './set-canon.js';
 import { buildPreviewGhost, type PreviewComponentPlacement } from './bedrock-preview-entity.js';
 import { CONCRETE_COLORS, encodePngRgba, generateStudBlockPng, generateEntityLegoAtlasPng } from './lego-resource-pack.js';
@@ -3930,7 +3930,8 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         // The rider sits ON the mount: the seat at its top surface (a riding
         // player's eye is `SEATED_EYE_HEIGHT_BLOCKS` over it), player-sized at
         // 100 % and scaled with the mount's size steps like any vehicle seat.
-        const seatTop: [number, number, number] = [0, Math.round(geo.sizeBlocks.height * 100) / 100, 0];
+        // On the drawn surface over the seat column, not the mount's tallest point (`flyerSeatTop`: 11390's curl).
+        const seatTop: [number, number, number] = [0, Math.round(flyerSeatTop(geometryEntityBoxes(geo.value), geo.sizeBlocks.height) * 100) / 100, 0];
         const flyerBehavior = behaviorEntity(flyerId, 'plane', new BlockGrid(1, 1, 1), undefined, undefined, 'auto', undefined, 1, seatTop, geo.collisionBox, geo.sizeBlocks, 'flyer', [], undefined, geometryHitBox(geo.value));
         emitCompiledEntity(flyerId, geo, flyerBehavior, emitDriveAnimation(flyerId, 'flyer', geo, false), true);
         addEntityName(flyerType, `${label} ${mountLabel}`, true);

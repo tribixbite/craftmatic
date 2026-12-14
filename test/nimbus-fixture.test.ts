@@ -138,12 +138,16 @@ function nimbusPackTests(get: () => Pack): void {
     const halfDiag = Math.hypot(config.width / 2, config.length / 2);
     expect(r).toBeGreaterThan(halfDiag);
     expect(r).toBeLessThan(halfDiag + FLYER.ORBIT_MARGIN_LDU / LDU_PER_BLOCK + 1.5);
-    // In the upper third, rising and falling ORBIT_BOB_LDU, never above the top.
+    // Outside the swoop, in the upper third, rising and falling ORBIT_BOB_LDU, never above the top ...
     const ys = path.map(p => p[1]!);
     const bob = FLYER.ORBIT_BOB_LDU / LDU_PER_BLOCK;
-    expect(Math.min(...ys)).toBeGreaterThan(config.height * 2 / 3 - bob - 0.5);
+    const inSwoop = (k: number): boolean => Math.min(k, path.length - k) / path.length < FLYER.ORBIT_SWOOP_SHARE / 2;
+    const high = ys.filter((_, k) => !inSwoop(k));
+    expect(Math.min(...high)).toBeGreaterThan(config.height * 2 / 3 - bob - 0.5);
     expect(Math.max(...ys)).toBeLessThan(config.height + 0.5);
-    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(2 * bob, 1);
+    // ... and at the lap's start it swoops down within a child's tap (the cloud's underside just off the ground).
+    expect(ys[0]).toBeLessThan(3);
+    expect(ys[0]).toBeGreaterThan(0);
     // One way round, closed.
     const cross = (k: number): number => { const a = path[k]!, b = path[(k + 1) % path.length]!, c = path[(k + 2) % path.length]!; return (b[0]! - a[0]!) * (c[2]! - b[2]!) - (b[2]! - a[2]!) * (c[0]! - b[0]!); };
     const sign = Math.sign(cross(0));

@@ -1552,6 +1552,8 @@ literal inside a function body (`§` marks the number).
 | `FLYER.ORBIT_MARGIN_LDU` | `web/src/engine/bedrock-flyer.ts` | 160 | LDU | The lap runs 3 blocks (at 100 %) outside half the model's footprint diagonal: clear of every corner, close enough to read as "round the dragon". |
 | `FLYER.ORBIT_HEIGHT_FRACTION` | `web/src/engine/bedrock-flyer.ts` | 0.8 | share of the model's height | The lap's centre line, in the model's upper third; with the bob below it stays under the top. |
 | `FLYER.ORBIT_BOB_LDU` | `web/src/engine/bedrock-flyer.ts` | 32 | LDU | 0.6 blocks up and down at 100 %: a rise a child sees, not a swoop. |
+| `FLYER.ORBIT_SWOOP_SHARE` | `web/src/engine/bedrock-flyer.ts` | 0.5 | share of a lap | The companion spirals down to the ground and back over half its lap (a quarter each way), never steeper than 56 degrees on a 15-block dragon: within a child's tap once a lap (official 11390, 2026-12-14). |
+| `FLYER.ORBIT_SWOOP_CLEAR_LDU` | `web/src/engine/bedrock-flyer.ts` | 24 | LDU | The mount's underside 0.45 blocks over the model's underside at the swoop's bottom. |
 | `FLYER.ORBIT_BOB_PERIODS` | `web/src/engine/bedrock-flyer.ts` | 2 | per lap | Two rises and falls a lap. |
 | `FLYER.ORBIT_POINTS` | `web/src/engine/bedrock-flyer.ts` | 64 | points | 5.6 degrees a segment; the runtime's chord yaw makes the facing continuous over them. |
 | `FLYER.EMPTY_DESPAWN_TICKS` | `web/src/engine/bedrock-flyer.ts` | 1200 | ticks | A summoned cloud nobody rides fades after 60 s: long enough to get back on after a look round, short enough that a child's twenty taps do not litter the world. |
@@ -2125,8 +2127,10 @@ one of these files fails the check until its row is written.
 | `FLYER` | const | Every flyer-mount number: the detector's thresholds, the orbit's shape, the summoned clouds' fade, cap and cooldown, the flying speed, the dive pitch, the ride hint, the dismount float (§4.6, §4.7, §9). |
 | `SceneMount`, `MountSearch` | interface | A found mount (its figure, bricks, box and top) and a search's result (found and missing with reasons). |
 | `modelBoxLdu` | function | Host only: the world AABB of what stays, the orbit's ring. |
-| `findMounts` | function | Host only: the connected cluster under a figure's feet in the canon style's colours, translucent parts never joining. |
-| `orbitPathLdu` | function | Host only: the companion's closed lap (§4.7). |
+| `findMounts` | function | Host only: the connected cluster under a figure's feet in the canon style's colours, translucent parts never joining; with a canon `at` point and no figure on a mount, the cluster of the nearest part's own colour there, ridden by a figure standing on nothing. |
+| `orbitPathLdu` | function | Host only: the companion's closed lap (§4.7); given the mount's height, it swoops low once a lap (`ORBIT_SWOOP_SHARE`) within a child's tap. |
+| `flyerSeatTop` | function | Host only: the flyer seat's height, the drawn top over the seat column (`FLYER_SEAT_COLUMN_HALF`), not the mount's tallest point. |
+| `FLYER_SEAT_COLUMN_HALF` | const | Half a player (0.3 blocks): the seat column `flyerSeatTop` reads. |
 | `FlyerRuntimeMount`, `FlyerRuntimeConfig` | interface | One summonable mount (its cloud type and the types a tap on which summons it) and the runtime's config. |
 | `flyerScript` | function | SERIALISED. `BP/scripts/flyer.js`: the runtime (`flyerRuntime`) that summons a cloud on a tap, fades empty ones and floats down a rider who leaves one in the air. Its tests run this text on the headless simulator. |
 <!-- /physics-spec:exports -->

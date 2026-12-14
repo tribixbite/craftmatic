@@ -6,7 +6,7 @@
  * the summon-and-fade of the player's clouds, and the client bob.
  */
 import { describe, expect, it } from 'vitest';
-import { FLYER, findMounts, flyerScript, modelBoxLdu, orbitPathLdu, type FlyerRuntimeConfig } from '../web/src/engine/bedrock-flyer.js';
+import { FLYER, findMounts, flyerScript, flyerSeatTop, modelBoxLdu, orbitPathLdu, type FlyerRuntimeConfig } from '../web/src/engine/bedrock-flyer.js';
 import { RIDE, ridesScript } from '../web/src/engine/bedrock-rides.js';
 import { companionSeatBehavior, mountCarBehavior } from '../web/src/engine/playable-addon.js';
 import type { SimEntity } from '../web/src/sim/entity/entity.js';
@@ -177,6 +177,28 @@ describe('orbitPathLdu', () => {
     let crossings = 0;
     for (let k = 0; k < signs.length; k++) if (signs[k] !== signs[(k + 1) % signs.length]) crossings++;
     expect(crossings).toBe(FLYER.ORBIT_BOB_PERIODS * 2);
+  });
+
+  describe('swoops low once a lap so a child on the ground can tap the companion (official 11390: an orbit 12 blocks up was out of reach)', () => {
+    const tall = { min: [-200, -800, -150] as Vec3, max: [200, 0, 150] as Vec3 };
+    const MOUNT_H = 105; // the Kintoun, ~1.97 blocks
+    const swoop = orbitPathLdu(tall, [-300, -340, 135], FLYER, MOUNT_H);
+    const ys = swoop.map(p => p[1]);
+    it('at its lowest the mount\'s underside clears the ground by ORBIT_SWOOP_CLEAR_LDU, at the lap\'s start', () => {
+      const low = tall.max[1] - MOUNT_H - FLYER.ORBIT_SWOOP_CLEAR_LDU;
+      expect(Math.max(...ys)).toBeCloseTo(low, 6); // LDraw y down: the largest y is the lowest point
+      expect(ys[0]).toBeCloseTo(low, 6);
+    });
+    it('spends the rest of the lap at the orbit height (the swoop is ORBIT_SWOOP_SHARE of the lap)', () => {
+      const plain = orbitPathLdu(tall, [-300, -340, 135]);
+      const same = swoop.filter((p, k) => Math.abs(p[1] - plain[k]![1]) < 1e-9).length;
+      expect(same).toBeGreaterThanOrEqual(Math.floor(FLYER.ORBIT_POINTS * (1 - FLYER.ORBIT_SWOOP_SHARE)) - 1);
+      // A spiral, never a dive: each segment falls or climbs at most 1.5 x its own horizontal run (56 degrees).
+      for (let k = 0; k < swoop.length; k++) {
+        const a = swoop[k]!, b = swoop[(k + 1) % swoop.length]!;
+        expect(Math.abs(b[1] - a[1])).toBeLessThanOrEqual(1.5 * Math.hypot(b[0] - a[0], b[2] - a[2]));
+      }
+    });
   });
 });
 
@@ -422,5 +444,16 @@ describe('the flyer motion', () => {
     // A rotor keeps its nose dip and no bob.
     const rotor = vehicleClientAnimation('t_heli', 'rotor', []);
     expect((rotor.file as any).animations[rotor.id].bones.body.position).toBeUndefined();
+  });
+});
+
+describe('the flyer seat sits on the drawn surface over its column, not at the mount\'s tallest point (sim seats-every-size, official 11390)', () => {
+  const box = (min: [number, number, number], max: [number, number, number]) => ({ min, max });
+  it('a cloud with a tall curl at one edge seats its rider on the middle, 1.97 up, not the curl\'s 3.46', () => {
+    const cloud = [box([-1.5, 0, -1], [1.5, 1.97, 1]), box([1.2, 0, -0.5], [1.5, 3.46, 0.5])];
+    expect(flyerSeatTop(cloud, 3.46)).toBeCloseTo(1.97, 6);
+  });
+  it('nothing drawn over the centre: the whole height (the old seat)', () => {
+    expect(flyerSeatTop([box([1, 0, 1], [2, 2, 2])], 2)).toBe(2);
   });
 });
