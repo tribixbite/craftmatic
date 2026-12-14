@@ -18,8 +18,11 @@ Both guarded in `test/bedrock-vehicle.test.ts`; NOT in a built pack or on a phon
 (Saga, Survival, a fresh placement): drive 42172 into a pit, touch slot 8 - it lands 20 ahead, the hotbar returns to
 its slot, `[SHIFTED]` in the bar; a second touch inside 1 s does nothing; hear the boost (firework whoosh) and roll
 off a kerb (silent). Unmeasured: fall damage to the seated rider on a 3-block drop.
-Simulator next gen: a Fable architecture doc `docs/sim-next-gen.md` (standalone modular game world -> MMO) is being
-written; its first increments go here when it lands.
+Pack built and sent: `output/mclaren-7c70ad4d/42172-mclaren-p1.mcaddon` (sim 6/6 pass, vehicle course 7/9 as before,
+regressions 0 failed / 53 not tested).
+Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14). Next: its increment 1 (`worldDigest` + engine-owned
+entity ids, `test/sim-digest.test.ts` fail-first), then the layer gate, then save/restore. Its section 8 asks the user
+three questions (block building? Bun multiplayer server? third-party packs on a shared server?).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
 The user (2026-11-24): add 21065, 11388, 11377 and 6167 (corrected to 10316 Rivendell on 2026-11-25) to the favourites, audit, upgrade their exports, simulate,

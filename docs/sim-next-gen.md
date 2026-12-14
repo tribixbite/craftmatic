@@ -1,0 +1,973 @@
+# The next simulator generation: one engine, three hosts
+
+Status: DESIGN (2026-12-14). Nothing in this document is implemented unless a
+section says "today". It is written to be executed in increments by later
+sessions; each milestone is shippable and proved by `bun run test`.
+
+Goal, in the user's words: "improve simulator as well ... architect the next
+simulator gen that furthers the goal of it being standalone modular game world
+web app (eventually mmorpg)."
+
+Read with: [sim-engine.md](sim-engine.md) (the simulator as it is),
+[physics-architecture.md](physics-architecture.md) (units, constants, the
+serialised-runtime rules), the project guide's Gotchas (device-measured facts).
+
+## 0. Summary
+
+The simulator already has most of an engine's seams: a chunked voxel world, a
+pure body integrator, an ordered system loop, input as data, a script host, and
+a browser Worker session with a frame protocol. What stops it from being a game
+world is not a missing renderer first; it is that **world state is not data**
+(it cannot be hashed, saved, restored or replicated), and that **Bedrock's
+rules are compiled into the lower layers** instead of being a profile applied
+to them.
+
+The proposal:
+
+1. Make the state data: a digest, a codec, save/restore, a change journal.
+2. Split the process into an authoritative `GameServer` and a `GameClient`
+   that talk only through messages, first over a loopback, then a Worker, then
+   a WebSocket. The walker becomes one client of it.
+3. Pull Bedrock out of the lower layers behind a `RulesProfile` and a
+   component resolver, so the `@minecraft/server` mock, the pack loader, the
+   quirk registry and the phone client model are ONE adapter. The simulator's
+   judging job runs on the `bedrock` profile and is pinned by golden digests,
+   so it cannot drift while the engine is generalised.
+4. Add a play client (voxel mesher + own-player prediction) to the existing
+   Vite + Three.js app, then network multiplayer on a Bun server, then the
+   MMO concerns (interest, sharding, persistence backends, script isolation).
+
+The order is chosen so that every step also improves the simulator as a test
+tool (replayable traces, save points, a second-player harness, cheaper long
+runs), not only the game.
+
+## 1. The architecture as it is
+
+All paths are under `web/src/sim/` unless given in full. 19,100 lines in 79
+files (`wc -l`, 2026-12-14); 9,289 of them are `adapters/craftmatic/`.
+
+### 1.1 Modules
+
+| Module | What it holds | Key symbols |
+|---|---|---|
+| `core/engine.ts` | the world object: tick counter, ordered systems, engine events, dimensions, entities, players, ticking areas, pack content | `SimEngine`, `EngineSystem`, `ORDER`, `EngineEvents`, `step` / `stepSync`, `spawnEntity`, `addPlayer`, `updateLoaded`, `loadedEntities` |
+| `core/simulation.ts` | the assembled world: engine + physics + controls + script host + GameTest module | `Simulation`, `loadAddon`, `addPlayer`, `run`, `reloadScripts` |
+| `core/timeline.ts` | everything the game says, with the script that said it; unmodelled API uses | `Timeline`, `unmodelledRanking` |
+| `world/voxel-world.ts` | one dimension: sparse 16^3 sections of palette ids over a terrain generator, the loaded columns, the collision query | `VoxelWorld`, `BlockPalette`, `TerrainGenerator`, `solidsNear`, `flatTerrain` |
+| `world/block-types.ts`, `molang.ts`, `mcstructure.ts`, `nbt.ts`, `liquids.ts`, `write-log.ts` | block shapes from Bedrock block JSON and a vanilla table; structures; water volumes; a bit per written block | `BlockTypes.shape`, `parseMcstructure`, `submersion`, `WriteLog` |
+| `entity/` | entity types from Bedrock entity JSON with the device's refusals; the entity object; per-pack dynamic properties | `EntityDefinitions`, `SimEntity`, `DynamicStore` |
+| `physics/body.ts` | the one per-tick integrator, pure | `tickPlayer`, `tickBody`, `moveBox`, `SolidQuery`, `PlayerState`, `WalkInput` |
+| `physics/systems.ts`, `player-systems.ts`, `body-systems.ts` | the systems that apply it: players, native hover mounts, riders, mobs, effects, soft pushes | `installPhysics`, `installPlayerSystems`, `installBodySystems` |
+| `input/` | held controls per player, drags, taps and holds, screen picks, round-tool replay | `ControlState`, `tap`, `interact`, `screenPick`, `runDeviceScript` |
+| `script-host/` | the `@minecraft/server` mock, the module loader, the scheduler, commands, forms, the GameTest module, the generated API catalogue | `ScriptHost`, `ModuleLoader`, `Scheduler`, `guard`, `api-catalog.ts` |
+| `client/` | what a phone's client draws: lagged entity poses, the eased / animated camera | `ClientView`, `PoseHistory`, `clientProfile` |
+| `quirks/` | 83 device-measured facts with evidence; the per-tick cost model | `quirk`, `quirkValue`, `cost.ts` |
+| `scenario/` | scenarios as data, the runner, invariants, approach planning, reports | `runScenario`, `coreInvariants`, `walkRoute` |
+| `render/rasterizer.ts` | z-buffered quads to RGB (entity geometry only) | `rasterize` |
+| `pack/` | `.mcaddon` reader, literal-preserving JSON, in-memory fixture packs | `readAddon`, `fixtureAddon` |
+| `adapters/craftmatic/` | everything that knows what craftmatic ships: child play, regressions, vehicle course, hop, wand, appearance, snapshots | `childPlayScenarios`, `REGRESSIONS`, `craftmaticHandlers` |
+
+Outside the folder, three things already run on it:
+
+- `scripts/sim.ts` (the CLI) and `scripts/sim-gametest.ts`.
+- `test/_sim-host.ts` (`simHost`): every runtime test's host.
+- **The browser walker**: `web/src/ui/addon-sim-worker.ts` (`AddonSimSession`)
+  runs a `Simulation` in a module Worker at 20 Hz (`SIM_TICK_MS`,
+  `MAX_CATCHUP_TICKS` 3), `web/src/ui/addon-sim-client.ts` defines the
+  message protocol (`PageToWorker`, `WorkerToPage`, `WalkerInput` with a
+  monotonic `seq`, `SimFrame` acknowledging it, `interpolatePose`), and
+  `web/src/ui/addon-preview.ts` draws it with Three.js.
+  `test/addon-walk.test.ts` ("the walker's tick equals scripts/sim.ts's
+  tick") pins parity. This is a single-player client/server pair in all but
+  name, and it is the starting point of section 3.
+
+### 1.2 The tick, as coded
+
+`SimEngine.step()` increments `tick`, then awaits each system in `order`
+(`ORDER`: loading 0, input 10, players 20, mounts 25, entities 30, riders 40,
+effects 50, scripts 60, observers 90). The script system
+(`ScriptHost.tick`, `script-host/host.ts`) delivers queued after-events, runs
+due scheduler callbacks and job steps, then `await drain()` - one macrotask
+(`setImmediate`, else `setTimeout 0`) per tick so every promise the tick
+started settles before the next. `stepSync()` skips that await for worlds
+whose scripts are synchronous. The tick length is fixed: `TICKS_PER_SECOND`
+20 in `physics/body.ts`, the scripts' `Date` advances 50 ms a tick from a
+fixed epoch (`EPOCH_MS`), `Math.random` is a seeded mulberry32
+(`seededMath`).
+
+### 1.3 What is already right for an engine
+
+- `physics/body.ts` is pure and shared by the walker, the doorway harness and
+  the simulator (physics-architecture.md section 6). Client-side prediction
+  needs exactly this property.
+- Input is data keyed by player id (`ControlState`), and the walker's input
+  carries a sequence number the frame acknowledges.
+- Systems are pluggable (`addSystem`); the client model is an observer system
+  that changes no server state (`client/camera.ts`, `ORDER.observers`).
+- More than one player per world works (`players: SimEntity[]`; the
+  marketplace scenario plays two).
+- Scripts see a controlled `Math`, `Date` and `console`
+  (`script-host/module-loader.ts`).
+- Persistence semantics exist in one form: `Simulation.reloadScripts()` is "a
+  world reopened" - a fresh script context over the same blocks, entities and
+  dynamic properties. Bedrock's rule (script state does not survive; dynamic
+  properties do) is the rule a saved game needs.
+
+## 2. Its real limits for a standalone game world
+
+Each limit is stated with where it lives. None of them is a defect of the
+simulator as a pack judge; they are what the next generation has to change.
+
+### 2.1 Coupling to Bedrock below the adapter line
+
+- **Entity semantics read Bedrock JSON at every call.** `SimEntity`
+  (`entity/entity.ts`) keeps `components: Components` (raw JSON by
+  `minecraft:*` name) and derives everything from it on demand: `scale()`,
+  `collisionSize()`, `physics()`, `families()`, `rideable()`. It also carries
+  device-quirk fields as first-class state (`pickStaleAt`, `ejectedTick`,
+  `interactMountTick`, `clientInfo`, `simulated`).
+- **The engine loads packs itself.** `SimEngine.loadAddon` walks `blocks/`,
+  `entities/` and `structures/*.mcstructure`; `EngineEvents` are named after
+  `world.afterEvents` (`entityHitEntity`, `playerInteractWithEntity`,
+  `scriptEventReceive`).
+- **The world's rules are quirk reads.** `quirkValue(` is called 19 times in
+  `world/`, `entity/`, `physics/` and `input/` (simulation distance, dismount
+  order, hover bursts, rider yaw lag, auto-jump ...). An unloaded column is a
+  solid wall (`VoxelWorld.solidsNear`), block collision boxes are x-mirrored
+  as the device reads them, and so on. A native game wants none of these as
+  hard-coded behaviour; the pack judge wants all of them.
+- **Player state lives in the mock.** Hotbar, selected slot, script camera,
+  input permissions and control scheme are `PlayerExtra`, owned by
+  `ScriptHost.players` (`script-host/facades.ts`, `host.ts`). The client
+  model and the walker reach through `sim.host.playerState(p)`.
+- **The core imports craftmatic in three places** (grep, 2026-12-14):
+  `pack/pack.ts` -> `engine/zip-utils.js`, `quirks/autojump-course.ts` ->
+  `engine/collider-form.js`, `quirks/registry.ts` ->
+  `engine/bedrock-lod-hull.js`. Nothing enforces the dependency rule in
+  sim-engine.md; it holds by review.
+- **All gameplay is Bedrock script.** Vehicles, rides, coaster, pinball,
+  figures, doors and the wand are serialised runtimes that see only `world`
+  and `system` (physics-architecture.md section 5). The standalone game has
+  no gameplay without the mock. Section 3.6 treats this as a decision, not a
+  defect.
+
+### 2.2 Determinism
+
+- **Entity ids come from a process global.** `let nextEntityNumber = 1`
+  (`entity/entity.ts:32`): the ids of a world depend on what ran earlier in
+  the same process. `spawnEntity(…, id?)` exists so "a trace or digest that
+  must repeat" can name its entities by hand.
+- **State sits in module-level side tables** keyed by engine or entity:
+  `input/drag.ts` (`clients`, `records`, `orbits`), `physics/body-systems.ts`
+  (`collidableCache`), `client/camera.ts` (`BY_ENGINE`),
+  `script-host/pack-context.ts` (`active`, `profiler`), `ScriptHost.facades`
+  / `players`, the GameTest module's `states` / `contexts`. None of it can be
+  enumerated, hashed or saved.
+- **There is no state digest.** "The same pack and scenario give the same
+  trace" (sim-engine.md) is checked through the timeline and individual
+  assertions, not through a hash of the world.
+- **Cross-runtime float identity is unmeasured.** `bun scripts/sim.ts` runs
+  on JavaScriptCore; `vitest` and Chrome run V8. ECMAScript does not require
+  `Math.sin`, `cos`, `atan2`, `hypot` or `pow` to be bit-identical across
+  engines. The parity test compares two hosts on ONE runtime.
+- **Async tick.** Script promises settle at a macrotask boundary whose
+  ordering against other timers is the host's.
+
+### 2.3 Tick model
+
+- One macrotask per tick in `step()`. In a browser a nested `setTimeout(0)`
+  is clamped to 4 ms (HTML timers), which would cap a Worker's fast-forward
+  near 250 ticks/s; not measured here.
+- The loop is all-or-nothing: no phases a server needs (drain input queues,
+  simulate, flush replication, persist), no budget, no per-system timing.
+  `ScriptHostOptions.costCounters` counts facade calls for the cost model
+  only.
+- 20 Hz is fixed, and should stay fixed (section 3.3), but nothing separates
+  simulation rate from send rate or render rate except the walker's own
+  interpolation.
+- Unbounded per-world logs: `Timeline.entries` and `VoxelWorld.writes` only
+  grow. Fine for a 6,000-tick scenario, not for a server that runs for days.
+
+### 2.4 World storage
+
+- `VoxelWorld.sections`: `Map<number, Uint32Array(4096)>` created on first
+  write (or first read for `materialiseOnRead` generators), ids interned in
+  one `BlockPalette` per engine. No revision per section, no dirty set, one
+  `onWrite` callback slot, no serialisation.
+- The loaded area is a `Set<string>` of `"cx,cz"` rebuilt every tick for every
+  player (`SimEngine.updateLoaded`, `columnsAround`), and it is one set per
+  dimension: there is no per-player interest.
+- Entities are one `Map<string, SimEntity>` per engine.
+  `loadedEntities()` filters the whole map on each call, and several systems
+  call it each tick; `getEntities` is a linear scan (`entityMatches`). There
+  is no spatial index.
+- Terrain is a function of position only (`TerrainGenerator`); the only
+  generator is `flatTerrain`. Liquids do not flow, there is no light, no
+  block entities, no vanilla block behaviour beyond the shape table.
+
+### 2.5 Rendering
+
+- Headless: `render/rasterizer.ts` draws entity geometry quads; it does not
+  draw the voxel world.
+- Browser: `web/src/ui/addon-preview.ts` draws the pack's entity geometry
+  (`AppearanceGroup`, bone matrices) and the collider boxes as
+  `THREE.InstancedMesh`; `BlockChange` carries collision boxes, not a
+  renderable block. There is no chunk mesher, no block textures, no lighting
+  model for terrain.
+
+### 2.6 Input
+
+- `ControlState` is the right shape. What is missing is time: input is "the
+  current held state", applied at the next tick, with no per-tick input queue,
+  so a server cannot apply input N at tick T, and a client cannot replay
+  unacknowledged inputs.
+- Taps and holds are applied by the caller at once (`input/touch.ts` raises
+  engine events directly); in the Worker they are `pendingTap` / `pendingHold`
+  flags.
+
+### 2.7 Networking
+
+- None. The Worker protocol is the only message boundary and it is
+  single-client: `AddonSimSession.frame()` sends every loaded entity's pose
+  every tick (properties only when changed), the page keeps the last two
+  frames. There is no join, no second observer, no interest filter, no
+  reconciliation (the player pose in the frame is authoritative and the page
+  draws it late).
+- Scripts run in the host realm through `new Function`
+  (`ModuleLoader.load`): no isolation, no CPU budget, and it needs
+  `unsafe-eval` under a CSP. Acceptable for our own packs, not for content
+  from other people on a shared server.
+
+## 3. The next-generation architecture
+
+### 3.1 Layers
+
+Five layers, each allowed to import only from layers below it. The layer of a
+directory is declared in ONE manifest and enforced by a test (increment 2), so
+the rule stops depending on review.
+
+```
+L4  apps          scripts/sim.ts · scripts/world-server.ts · web/src/ui (walker, play client)
+L3  judge         scenario (runner, invariants, approach, reports) · sim/adapters/craftmatic
+                  (child play, regressions, vehicle course, appearance)
+L2  bedrock       pack loader · definitions -> components · block JSON -> shapes · script-host (the mock)
+                  quirks registry · phone client model · touch device model · GameTest module
+                  `Simulation` (the assembler: engine + physics + mock)
+L2  runtime       GameServer · GameClient · net (protocol, interest, prediction) · persist (world store)
+L1  engine        world (chunks, palette, shapes, generators, journal) · entities (store, body spec, index)
+                  physics (integrator, systems) · input (controls, input queue)
+L0  kernel        vec · ids · rng · clock · system scheduler · events · state registry · codec · digest · rules
+```
+
+`bedrock` and `runtime` are siblings: `runtime` is written against L1 (a
+`SimEngine` and its phases), so a world with the Bedrock adapter installed can
+be served by `GameServer`, and a world without it (native content) can too.
+The scenario runner is L3, not L1: it constructs a `Simulation`, calls the
+mock's `teleport` and reads form constants (`scenario/runner.ts`,
+`scenario/invariants.ts` imports), which is correct for a judge of packs.
+`core/` is split by file in the manifest: `vec.ts`, `timeline.ts` are L0,
+`engine.ts` is L1, `simulation.ts` is L2.
+
+**Decision D1: evolve in place, no big-bang move.** The existing directories
+stay where they are. The manifest maps today's folders to layers
+(`core` -> L0/L1/L2 by file, `world` `entity` `physics` `input` -> L1,
+`pack` `script-host` `quirks` `client` -> L2 bedrock, `scenario` `adapters`
+-> L3; the phone-screen parts of `input/` - `screen.ts`, `device-script.ts`,
+`scheme.ts` - are L2 by file) and
+lists today's violations explicitly; each later increment removes entries.
+New code goes in new folders (`kernel/`, `net/`, `persist/`, `runtime/`).
+*Rejected:* a new package written beside the simulator and switched to at the
+end. The simulator is in daily use as a release gate (`bun scripts/sim.ts`
+before every phone round); two engines would diverge, and the value of this
+codebase is its 83 measured quirks and its regression set, which only stay
+true if they run on the code that changes.
+*Rejected:* renaming `web/src/sim` to an engine name now. It breaks every
+import and doc reference for no behaviour; revisit when the package is
+extracted (P6).
+
+### 3.2 Kernel (L0)
+
+New folder `web/src/sim/kernel/`. No Bedrock strings, no DOM, no Node/Bun
+API, no `quirks/` import.
+
+```ts
+// kernel/rules.ts - what the lower layers are told instead of reading quirks
+export interface RulesProfile {
+  readonly id: string;                         // 'bedrock-1.26' | 'native'
+  readonly ticksPerSecond: 20;
+  readonly simulationDistanceChunks: number;   // today quirkValue('simulation-distance', 'chunks')
+  readonly unloadedBlocks: 'solid' | 'air';    // today: solid (VoxelWorld.solidsNear)
+  readonly blockCollisionMirrorX: boolean;     // quirk block-collision-x-mirrored
+  readonly positionPrecision: 'f64' | 'f32';   // quirk position-float32
+  // grows one key per quirk read moved out of L1 (19 reads today)
+}
+
+// kernel/state.ts - replaces WeakMap<SimEngine, T> side tables
+export interface StateSlot<T> { readonly key: string; init(): T; encode?(v: T): unknown; decode?(raw: unknown): T }
+export interface StateRegistry {
+  get<T>(slot: StateSlot<T>): T;               // created on first use, owned by the engine instance
+  entries(): Iterable<[key: string, value: unknown, slot: StateSlot<unknown>]>;
+}
+
+// kernel/ids.ts
+export interface IdAllocator { next(kind: 'entity' | 'player'): string; snapshot(): number; restore(n: number): void }
+
+// kernel/digest.ts
+export interface DigestOptions { includeTimeline?: boolean; region?: { dimension: string; columns: ReadonlySet<number> } }
+export function worldDigest(engine: SimEngine, options?: DigestOptions): string;   // 16 hex chars, FNV-1a 64
+```
+
+`StateSlot` with no `encode` is declared transient (a cache); with one it is
+saved and digested. Moving a side table into the registry forces the question
+"is this state or a cache?" to be answered in code.
+
+### 3.3 Tick and scheduler
+
+**Decision D2: 20 Hz fixed simulation stays, in every profile.** Every
+runtime constant in the project is per tick (physics-architecture.md section
+9), Bedrock compatibility requires it, and 20 Hz with client interpolation is
+what the walker already shows. *Rejected:* a variable or 60 Hz step - it would
+fork every serialised runtime's tuning from the device's.
+
+The step gains named phases; today's `ORDER` numbers map onto them unchanged,
+so existing systems keep their place:
+
+```ts
+export type TickPhase = 'pre' | 'input' | 'simulate' | 'scripts' | 'post';
+// pre: loading/interest (ORDER 0) · input: drain per-player input queues (10)
+// simulate: players, mounts, entities, riders, effects (20-50) · scripts: (60)
+// post: observers (90), then journal seal -> replication -> persistence
+
+export interface TickReport { tick: number; ms: Partial<Record<string, number>> }  // per system, opt-in
+export interface SimEngine {
+  step(): Promise<void>;          // unchanged contract
+  stepSync(): void;               // unchanged contract
+  onSealed(listener: (j: TickJournal) => void): void;   // after 'post'; section 3.5
+}
+```
+
+The promise drain stays a macrotask by default (it is what today's traces
+were recorded under). **To measure before changing:** ticks/s of `step()` in
+Bun, Node and a Chrome Worker on a fixture world (`scripts/_sim_bench.ts`,
+P0). If the browser clamp is real and matters, the candidate is a
+`MessageChannel` drain in browsers; it must leave every golden digest
+unchanged.
+
+### 3.4 World and chunks
+
+Keep: 16^3 sections of interned palette ids, generators, `SolidQuery`,
+`BlockTypes`' shape cache. Add revision and journal; change the loaded-area
+representation; make shapes data-agnostic.
+
+```ts
+// world/chunk.ts
+export interface Section { readonly ids: Uint32Array; rev: number }      // rev++ on every write
+export type ColumnKey = number;                                           // packed (cx, cz), as sectionKey packs today
+
+export interface BlockChange { x: number; y: number; z: number; id: number }
+export interface VoxelWorld {
+  // existing API unchanged: rawId, permutationAt, setPermutation, shapeOf, shapeAt, solidsNear, submersion ...
+  sectionRev(sx: number, sy: number, sz: number): number;               // 0 = never written (pure generator output)
+  writtenSections(): Iterable<{ sx: number; sy: number; sz: number; section: Section }>;
+  drainChanges(): BlockChange[];                                          // this tick's writes, cleared at seal
+}
+
+// world/shapes.ts (L1) - what physics needs from a block, nothing about JSON
+export interface ShapeSource { shape(typeId: string, states: Readonly<BlockStates>): BlockShape }
+// BlockTypes (bedrock) implements ShapeSource; a native block registry can too.
+
+// world/interest.ts (L1)
+export interface InterestSet { readonly columns: ReadonlySet<ColumnKey> }
+export function columnsAround(x: number, z: number, radiusChunks: number): ColumnKey[];   // numeric, no strings
+```
+
+`VoxelWorld.onWrite` and `writes: WriteLog` stay for their current users (undo
+checks, test hosts); `drainChanges` is additive.
+
+**Decision D3: "loaded" and "interest" become two things.** Simulation
+loading (which columns tick; a rule of the profile) is separate from
+replication interest (which columns a client is sent). Today one
+`Set<string>` per dimension serves the first and nothing serves the second.
+
+**Decision D4: no vanilla world simulation as a goal.** Flowing water, light
+propagation, redstone and mob AI are not re-implemented to match Minecraft.
+The native game defines its own (smaller) block behaviour set as engine
+systems when a feature needs one. *Reason:* the anti-goals in ROADMAP.md
+(do not micro-polish) and the size of that surface; the project's value is
+LEGO content in a walkable world, not a Minecraft clone. The simulator keeps
+reporting unknown vanilla blocks (`BlockTypes.unknownVanilla`).
+
+### 3.5 Entities and components
+
+**Decision D5: keep `SimEntity` as the entity object; add a resolved body
+spec; no archetype ECS now.** ~9,300 lines of adapter and the whole facade
+layer hold `SimEntity` references. The change is to stop L1 from parsing
+`minecraft:*` JSON:
+
+```ts
+// entity/body-spec.ts (L1)
+export interface BodySpec {
+  width: number; height: number;          // realised box, blocks (scale applied)
+  scale: number;
+  gravity: boolean; collision: boolean;
+  families: readonly string[];
+  seats: readonly SeatDef[];              // realised, entity frame
+  pushable: boolean; collidable: boolean;
+  fluid: BodyFluid;                        // physics/body.ts
+}
+export interface ComponentResolver { resolve(entity: SimEntity): BodySpec }   // bedrock implements it from components
+
+export class SimEntity {
+  body: BodySpec;                          // recomputed by the resolver when components/groups change
+  readonly ext: Map<string, unknown>;      // adapter-owned state by key (bedrock: pickStaleAt, ejectedTick ...)
+  // collisionSize(), physics(), scale(), families() become thin reads of `body` (kept for callers)
+}
+```
+
+`triggerEvent` / `addGroup` / `removeGroup` call the resolver once; the
+systems in `physics/` read `e.body`. The Bedrock quirk fields move into `ext`
+under the adapter's key, so the entity's saved form is {kernel fields, body
+spec inputs, ext blobs}.
+
+A spatial index is added behind the existing API:
+
+```ts
+// entity/index.ts (L1)
+export interface EntityIndex {
+  move(e: SimEntity): void;                                   // called where location is assigned
+  inColumns(dimension: string, columns: Iterable<ColumnKey>): Iterable<SimEntity>;
+  inBox(dimension: string, box: Box): Iterable<SimEntity>;
+}
+```
+
+`loadedEntities()`, `getEntities` with a `location`+`maxDistance`/`volume`
+filter, the tap pick and interest all read it. **To measure first:** entity
+counts per favourite pack and the share of tick time in `loadedEntities` /
+`entityMatches` (P0 bench); if the scans are under a few percent at 8 players
+the index waits until P5.
+
+*Rejected:* a structure-of-arrays ECS. The measured cost on phones is native
+calls made by scripts (CLAUDE.md, "A native call is not free"), and here it
+is facade guards and script callbacks, not iteration over a few hundred
+entities. Revisit if a profile of a 50-player world says otherwise.
+
+**Location writes.** `e.location = {...}` is assigned in many places. The
+index and the dirty flags need one choke point. Convert `location`,
+`rotation` and `velocity` to accessors on `SimEntity` that mark the entity
+dirty for the tick (no caller changes); `TickJournal` reads the dirty set.
+
+### 3.6 Scripting host and where gameplay lives
+
+**Decision D6: the Bedrock Script API stays the first gameplay API of the
+standalone game.** The mock becomes the `bedrock` adapter over the engine;
+packs remain the content format; the same `.mcaddon` plays in Minecraft and
+in the web world. *Reason:* every runtime is device-proved through this API
+and shared by `toString()` serialisation (physics-architecture.md sections
+5-6); a native rewrite forks them and loses the device as an oracle.
+*Rejected:* porting the runtimes to a native engine API now.
+*Consequence accepted:* gameplay inherits Bedrock's shape (teleport-driven
+vehicles, 20 Hz scripts). Section 3.8 says how prediction copes.
+
+What is native from the start is everything Bedrock has no concept of:
+accounts, sessions, chat, parties, persistence, shards, and later RPG systems
+(stats, inventory beyond a hotbar, quests). Those are engine systems with
+their own state slots, exposed to scripts - if at all - as an additional
+module (`@craftmatic/world`), never by bending the mock.
+
+The host is put behind an interface so isolation can be swapped in later
+without touching the mock:
+
+```ts
+// script-host/runtime.ts (L2 bedrock)
+export interface ScriptRuntime {
+  /** Evaluate a pack's entry module and its imports in one context. */
+  load(pack: Pack, globals: ModuleGlobals): void;
+  dispose(): void;
+  /** Wall ms spent in this pack's code in the current tick, when the runtime can tell. */
+  budgetUsedMs?(): number;
+}
+// InRealmRuntime = today's ModuleLoader (new Function). Default; the judge always uses it.
+```
+
+**Decision D7: isolation is deferred to P6 and designed for now.** Options
+recorded: one Worker per pack with an RPC'd API (every call becomes async:
+breaks the synchronous Script API, rejected); QuickJS compiled to WASM with
+the facades as host functions (synchronous, the engine Bedrock itself embeds;
+cost: marshalling every call - to be measured on `vehicles.js`); pre-reviewed
+first-party packs only (what P5 ships with). The "unmodelled is never pass"
+guard (`script-host/unmodelled.ts`) is unchanged in every option.
+
+`PlayerExtra` moves from `ScriptHost.players` to an engine state slot
+(`players.extra`), because the client model, the walker, replication and
+saving all need it without reaching into the mock.
+
+### 3.7 State as data: journal, codec, save
+
+```ts
+// kernel/journal.ts
+export interface TickJournal {
+  tick: number;
+  blocks: ReadonlyMap<string /* dimension */, readonly BlockChange[]>;
+  spawned: readonly string[]; removed: readonly string[];
+  moved: ReadonlySet<string>;            // entity ids whose pose changed
+  changed: ReadonlySet<string>;          // ids whose props / tags / body / riders changed
+  lines: readonly TimelineEntry[];       // timeline entries of this tick
+}
+
+// kernel/codec.ts
+export interface EntityState {
+  id: string; typeId: string; dimension: string; isPlayer: boolean; name: string;
+  pos: [number, number, number]; rot: [number, number]; vel: [number, number, number];
+  onGround: boolean; flying: boolean;
+  tags: string[]; props: Record<string, number | boolean | string>;
+  groups: string[];                      // active component groups, in order (bedrock re-resolves the body)
+  riding: { mount: string; seat: number } | null;
+  effects: ActiveEffect[];
+  dynamic: Record<string /* pack key */, Record<string, unknown>>;
+  ext: Record<string, unknown>;          // adapter blobs, each encoded by its own slot
+}
+export interface SectionState { sx: number; sy: number; sz: number; rev: number; palette: string[]; ids: Uint8Array /* deflated u16|u32 indices into `palette` */ }
+export interface WorldSave {
+  format: 'cmw1'; rules: string; seed: number; tick: number; idCounter: number;
+  generator: { id: string; params: unknown };
+  addons: Array<{ uuid: string; version: string; sha256: string }>;   // content is referenced, not embedded
+  dimensions: Array<{ id: string; sections: SectionState[] }>;
+  entities: EntityState[];
+  slots: Record<string, unknown>;        // every StateSlot with an encoder (world dynamic props, player extras ...)
+}
+export function saveWorld(sim: Simulation): WorldSave;
+export function restoreWorld(save: WorldSave, addons: readonly Addon[], options?: SimulationOptions): Simulation;
+```
+
+Data-format decisions:
+
+- **D8: a section's palette is local and keyed by `permutationKey` strings.**
+  Global palette ids depend on interning order; a save must not. `deflate` is
+  fflate's (already a dependency, 0.8.2).
+- **D9: only written sections are saved.** Generator output is reproducible
+  from `generator` + `seed`; `sectionRev` 0 means "ask the generator".
+- **D10: script state is not saved.** `restoreWorld` loads the scripts fresh
+  over restored state, which is what `Simulation.reloadScripts()` models and
+  what the device does. Scheduler timers, closures and subscriptions are
+  gone after a restore; a pack that needs continuity uses dynamic properties,
+  as it must on the device. *Rejected:* snapshotting the JS heap (not possible
+  in-realm; would tie saves to one script runtime).
+- **D11: JSON-shaped first, binary later.** `WorldSave` and the wire messages
+  are plain objects with typed arrays, which structured clone carries to a
+  Worker for free and a WebSocket carries as JSON + base64 or as a small
+  binary envelope. A compact binary encoding is added only against measured
+  bytes per client per second (P5).
+
+Stores:
+
+```ts
+// persist/store.ts (L2 runtime)
+export interface WorldStore {
+  readMeta(world: string): Promise<Omit<WorldSave, 'dimensions' | 'entities'> | undefined>;
+  writeMeta(world: string, meta: Omit<WorldSave, 'dimensions' | 'entities'>): Promise<void>;
+  readSections(world: string, dimension: string, column: ColumnKey): Promise<SectionState[]>;
+  writeSections(world: string, dimension: string, column: ColumnKey, sections: SectionState[]): Promise<void>;
+  readEntities(world: string, dimension: string, column: ColumnKey): Promise<EntityState[]>;
+  writeEntities(world: string, dimension: string, column: ColumnKey, entities: EntityState[]): Promise<void>;
+}
+// MemoryStore (tests) · FsStore (Bun, one file per region of 32 x 32 columns) · OpfsStore (browser)
+```
+
+Column-granular reads are what lets a server load and unload terrain around
+players; `saveWorld` / `restoreWorld` are the whole-world convenience built on
+the same codec and are what the judge uses (save points in scenarios).
+
+### 3.8 Server, client, replication
+
+```ts
+// net/protocol.ts (L2 runtime) - one protocol for loopback, Worker and WebSocket
+export interface PlayerInput {
+  seq: number;                             // monotonic per client (WalkerInput.seq today)
+  forward: number; strafe: number; jump: boolean; sneak: boolean; sprint: boolean; autoJump: boolean;
+  yaw: number; pitch: number;              // absolute look the client had when it sampled
+  slot?: number;
+  actions?: Array<{ kind: 'tap' | 'hold'; ray?: { origin: Vec3; dir: Vec3 }; target?: string } | { kind: 'useItem' } | { kind: 'formAnswer'; id: number; answer: FormAnswer }>;
+}
+export type ClientMessage =
+  | { t: 'hello'; protocol: 1; name: string; token?: string; viewChunks: number }
+  | { t: 'input'; inputs: PlayerInput[] }            // unacked inputs, oldest first (redundancy against loss)
+  | { t: 'ack'; tick: number };
+
+export interface EntityDelta { id: string; pos?: [number, number, number]; rot?: [number, number]; vel?: [number, number, number]; props?: Record<string, number | boolean | string>; riding?: { mount: string; seat: number } | null; scale?: number }
+export type ServerMessage =
+  | { t: 'welcome'; protocol: 1; playerId: string; tick: number; rules: string; addons: WorldSave['addons'] }
+  | { t: 'chunk'; dimension: string; column: ColumnKey; sections: SectionState[] }
+  | { t: 'forget'; dimension: string; column: ColumnKey }
+  | { t: 'snap'; tick: number; ackSeq: number; self: EntityState; spawn: EntityState[]; update: EntityDelta[]; remove: string[]; blocks: BlockChange[]; lines: SimLine[]; forms: ShownForm[]; camera: ScriptCamera | null };
+
+export interface Transport { send(m: unknown): void; onMessage(fn: (m: unknown) => void): void; close(): void }
+
+// runtime/server.ts
+export interface GameServer {
+  readonly sim: Simulation;
+  connect(transport: Transport): void;     // a client; 'hello' creates or resumes its player
+  tick(): Promise<void>;                   // input phase -> sim.engine.step() -> build and send one snap per client
+  start(): void; stop(): void;             // wall-clock pump (the Worker's startClock/pump, generalised)
+}
+// runtime/client.ts
+export interface GameClient {
+  readonly replica: ReplicaWorld;          // sections + entity states received; a SolidQuery for prediction
+  sendInput(input: Omit<PlayerInput, 'seq'>): void;
+  predictedSelf(): PlayerState;            // server state at ackSeq, unacked inputs replayed with tickPlayer
+  drawnEntities(renderTimeTick: number): Iterable<EntityState>;   // interpolated between two snaps
+}
+```
+
+Decisions:
+
+- **D12: server-authoritative state replication, not lockstep.** The server
+  simulates; clients receive state. *Reason:* scripts and cross-runtime float
+  differences (2.2) make bit-identical simulation on every client something
+  that cannot be promised, and an MMO cannot trust clients anyway. Determinism
+  is still required on ONE runtime (tests, replays, save/restore), which is
+  what the digest enforces.
+- **D13: predict only the own walking player, at first.** The client replays
+  unacknowledged inputs through `tickPlayer` over its replica's collision
+  (the same function, the same shapes). Entities, vehicles and rides are
+  interpolated between snapshots, a fixed delay behind (start with 2 ticks).
+  A player seated on a script-moved vehicle is carried by the interpolated
+  mount. *To measure:* felt input latency driving a scripted car at 50 /
+  100 / 200 ms round trip. If it is not acceptable, the pure steppers
+  (`carStep`, `flightStep`, `boatStep`, `rideSubstep` - already pure and
+  shared, physics-architecture.md section 6) are run on the client as
+  prediction for the driver; that is why the "pure core first" rule matters
+  here.
+- **D14: the walker becomes a `GameClient`.** `AddonSimSession` is rebuilt on
+  `GameServer` + a Worker `Transport`; `SimFrame` is derived from `snap` on
+  the page side so `addon-preview.ts` changes little. The phone client model
+  (`ClientView`, drawn poses, lagged camera) is a server-side observer today;
+  it moves to the client side of the judge (it is a model of a CLIENT), fed by
+  the same snapshots. The parity test in `test/addon-walk.test.ts` stays and
+  gains a digest comparison.
+- **D15: interest is per client, by chunk column, with hysteresis.** Enter
+  radius `viewChunks`, leave radius `viewChunks + 1`. Entering a column sends
+  `chunk` (written sections only; the client runs the generator for the
+  rest) and `spawn` for its entities; leaving sends `forget`. An entity's
+  column comes from `EntityIndex`. A mount and its riders are always in the
+  same interest set as the viewer's own mount chain.
+- **D16: the first network server is a Bun process**
+  (`scripts/world-server.ts`, `Bun.serve` WebSocket), and the same
+  `GameServer` class runs in a browser Worker for single-player. *Rejected
+  for now:* Cloudflare Durable Objects as the simulation host. The Workers
+  runtime disallows evaluating code from strings, which is how pack scripts
+  load (`new Function` in `ModuleLoader`); verify against current Cloudflare
+  documentation before any plan that relies on it. A Durable Object remains
+  a candidate for the gateway, accounts and the `WorldStore` backend.
+
+What the server validates: inputs are intents, never positions, so "speed
+hacks" reduce to input rate; the server takes at most one `PlayerInput` per
+tick per client (extra ones queue to a small bound, then drop), clamps stick
+values to [-1, 1], re-does every tap/hold pick itself from the ray
+(`input/touch.ts` already computes reach and occlusion), and answers a form
+only if that form is pending for that player.
+
+### 3.9 The judge stays first-class
+
+The simulator's current job is protected by construction, not by intention:
+
+1. **Golden digests.** Before any behaviour-neutral refactor, a set of
+   fixture scenarios (in-memory packs from `pack/fixture.ts`, so CI needs no
+   built `.mcaddon`) records `worldDigest` at fixed ticks in
+   `test/sim-golden.test.ts`. A refactor that changes one is a behaviour
+   change and must say so in its commit. Where built packs exist locally,
+   `bun scripts/sim.ts <packs> --digest=<out.json>` records one digest per
+   scenario for a before/after diff (same recipe as the favourites sweep:
+   baseline from a clean tree).
+2. **The `bedrock` profile is the default everywhere the judge runs.**
+   `new Simulation()` with no options means today's behaviour, bit for bit.
+   The `native` profile is opt-in and has its own tests.
+3. **The quirk registry remains the single home of device facts** and stays
+   in L2. L1 receives numbers through `RulesProfile` / resolvers built FROM
+   the registry by the adapter (`bedrockRules()`), so "a device round changes
+   one row" (sim-engine.md) is still true.
+4. **"Unmodelled is never pass"** is untouched; the catalogue generator and
+   `guard` do not move.
+5. **The judge gains from each phase:** save points (start a regression at
+   the tick before the bug instead of replaying 3,000 ticks), a second real
+   client in scenarios (two-player marketplace cases through the protocol),
+   replay files (inputs + digests) as device-round artefacts, and the
+   walker showing exactly what a network client would see.
+
+## 4. Phased plan
+
+Each phase lists what is reused and what is written, and its exit test. A
+phase is done when its tests pass under `bun run test`, `bun run typecheck:web`
+is clean, `bun scripts/_physics_spec_check.ts` passes (run typecheck first;
+it hangs on a syntax error), and the golden digests are unchanged unless the
+phase says otherwise.
+
+### P0 - Baseline and guards
+
+- Written: `kernel/digest.ts`, engine-owned `IdAllocator`,
+  `test/sim-digest.test.ts`, `test/sim-golden.test.ts`,
+  `sim/layers.ts` + `test/sim-layers.test.ts`, `scripts/_sim_bench.ts`
+  (ticks/s and ms per system for a fixture world at 1, 8, 32 players under
+  Bun and Node; a Chrome Worker number by hand through the walker).
+- Reused: everything.
+- Exit: two runs in one process give equal digests; the layer test passes
+  with every existing upward import listed by name (the three
+  core->craftmatic imports, each L1 -> `quirks/` import, `core/engine.ts` -> `pack/`)
+  and fails on any new one; the bench numbers are written into this
+  document's section 6 table.
+
+### P1 - State as data
+
+- Written: `kernel/state.ts` (registry), `kernel/journal.ts`,
+  `kernel/codec.ts`, `Section.rev`, `drainChanges`, accessor-based dirty
+  tracking on `SimEntity`, `saveWorld` / `restoreWorld`, `persist/store.ts`
+  with `MemoryStore` and `FsStore`.
+- Moved (behaviour-neutral): the WeakMap side tables of `input/drag.ts`,
+  `physics/body-systems.ts`, `client/camera.ts` into state slots;
+  `PlayerExtra` from `ScriptHost.players` to a slot; `Timeline` gains an
+  optional ring limit (off for scenarios, on for servers).
+- Exit: save -> restore -> digest equal; restore + N ticks equals
+  `reloadScripts()` + N ticks on the original (same digest); a journal
+  replayed onto a copy of the pre-tick state reproduces the post-tick digest.
+
+### P2 - Server and client, in process
+
+- Written: `net/protocol.ts`, `net/loopback.ts`, `runtime/server.ts`,
+  `runtime/client.ts` (`ReplicaWorld`, interpolation buffer, own-player
+  prediction), per-player input queue in `input/` (`ControlState` stays as
+  the per-tick view the systems read; the queue feeds it in the `input`
+  phase).
+- Rewritten: `web/src/ui/addon-sim-worker.ts` as a thin Worker host of
+  `GameServer`; `addon-sim-client.ts` as `GameClient` + the `SimFrame`
+  adapter.
+- Reused: `tickPlayer`, `screenPick`, `tap` / `interact`, the scenario
+  runner (a scenario's steps drive a client's inputs when run in "through the
+  wire" mode; the default mode stays direct).
+- Exit: over a loopback with 0, 2 and 5 ticks of artificial delay and 10 %
+  message loss, (a) the replica's digest over the client's interest equals
+  the server's digest over the same region once inputs stop, (b) the
+  predicted own player equals the server's at every acked tick on a walk with
+  jumps and a step (zero corrections at zero loss), (c) the walker parity
+  test passes on the new session.
+
+### P3 - The Bedrock seam
+
+- Written: `kernel/rules.ts`, `bedrockRules()` in `quirks/`, `BodySpec` +
+  `ComponentResolver`, `ShapeSource`, neutral engine events with the adapter
+  mapping them to after-events, `BedrockContent.install(engine, addon)`
+  taking over `SimEngine.loadAddon`'s body (the method stays as a delegate).
+- Moved: the 19 quirk reads in L1 into profile keys or adapter-installed
+  systems (hover mounts, dismount order and rider yaw lag are Bedrock
+  behaviour: their systems move to L2 and are installed by the adapter;
+  `tickPlayer` / `tickBody` and the generic players/entities systems stay).
+  The three core->craftmatic imports are inverted or copied (`zip-utils` is
+  generic: move it under `kernel/`; the two constants files: the registry
+  owns the measured number and the exporter imports it, or the adapter
+  injects it - decide per constant with the physics spec check in view).
+- Exit: `test/sim-layers.test.ts` allow-list is empty for L0/L1; golden
+  digests unchanged; a `native`-profile world with no pack and no script host
+  runs a walking player (a new test), proving L1 stands without L2.
+
+### P4 - The play client
+
+- Written: `web/src/ui/play/` - a section mesher (greedy quads per section,
+  re-meshed when the replica's `rev` changes, one material atlas), block
+  appearance table for the vanilla shapes `BlockTypes` knows plus pack
+  blocks, sky/fog/light kept simple, input mapping (keyboard + mouse, touch
+  stick and buttons with the dark, mobile-first UI the project standard asks
+  for), HUD for `lines` and forms; `OpfsStore`; a terrain generator beyond
+  flat (seeded heightmap) registered by id.
+- Reused: entity drawing from `addon-preview.ts` (appearance groups, bone
+  matrices, materials) factored into a shared module; `GameServer` in a
+  Worker; the wand and every runtime, unmodified, through packs.
+- Exit (offline): mesher unit tests (quad count and bounds for known
+  sections, re-mesh only on `rev` change); a headless "play session" test
+  that joins, places a fixture pack with its wand, walks, saves to
+  `MemoryStore`, restores and finds the model. Browser checks (frame time
+  on the Pixel-class budget, touch controls) are manual gates recorded in
+  the testing guide, as the walker's are.
+
+### P5 - Network multiplayer
+
+- Written: `net/ws.ts` (browser and Bun transports), `scripts/world-server.ts`,
+  `net/interest.ts`, `EntityIndex`, per-client snapshot building with delta
+  against the last acked snap, reconnect/resume by token, input rate bounds,
+  chat as a native system, a server console (tick ms, clients, bytes/s).
+- Exit: an integration test starts the server on an ephemeral port in the
+  test process and connects 2-4 `GameClient`s over real WebSockets: both see
+  each other move, a block one places reaches the other, a client outside
+  another's interest receives nothing about it, a dropped connection resumes
+  with the same player. A soak script (not in CI) runs 32 scripted clients
+  for 10 minutes and prints tick ms percentiles and bytes/s per client.
+
+### P6 - MMO concerns (design only until P5 numbers exist)
+
+Region shards (one `GameServer` per region, entity and player hand-off across
+the seam, a gateway that routes a client to its shard), script isolation and
+per-pack CPU budgets (D7), a durable `WorldStore` backend, accounts, parties,
+economy and RPG systems as native slots and systems, moderation, and package
+extraction (`web/src/sim` becomes a workspace package with its own name).
+Each needs measurements P5 produces: entities and players a single 20 Hz
+shard sustains, script ms per pack per tick, bytes per client.
+
+### Reuse versus rewrite, at a glance
+
+| Area | Reused as is | Changed in place | New |
+|---|---|---|---|
+| Physics | `body.ts` | systems read `BodySpec`; Bedrock-only systems move to L2 | - |
+| World | sections, palette, generators, `solidsNear` | `rev`, journal, numeric columns, `ShapeSource` | interest, codec, stores, non-flat generator |
+| Entities | `SimEntity` API, definitions | `body`, `ext`, accessors | `EntityIndex`, `EntityState` |
+| Scripts | mock, catalogue, guard, scheduler, GameTest module | `PlayerExtra` to a slot, events mapped | `ScriptRuntime` interface (isolation later) |
+| Judge | scenarios, invariants, regressions, quirks, reports | optional through-the-wire mode, save points | golden digests |
+| Browser | `addon-preview.ts` entity drawing, input handling | Worker session on `GameServer` | mesher, play UI, OPFS store |
+| Net | `WalkerInput.seq`, `SimFrame`, `interpolatePose` ideas | - | protocol, server, client, transports |
+
+## 5. Risks and what to measure
+
+| Risk | Why it is real | Measure / mitigation |
+|---|---|---|
+| A refactor silently changes judged behaviour | the regression set depends on exact tick outcomes | golden digests (P0) before any P1-P3 move; one behaviour-neutral change per commit |
+| Cross-runtime divergence (JSC vs V8) | `Math.sin`/`cos`/`hypot` are not specified bit-exact; the predicted path uses them: `stickToWorld` in `input/controls.ts` (`sin`, `cos`) and `tickPlayer` in `physics/body.ts` (`hypot`, 4 calls) | P0: the same fixture run under `bun` and under `node`, digests compared per 100 ticks; if they differ, find the first differing entity. Mitigations in order: replace `hypot` with `sqrt(x*x + z*z)` (`sqrt` IS specified exactly) under unchanged golden digests if it is bit-equal, kernel-owned `sin`/`cos` for the stick, and in any case a reconciliation tolerance (a correction under 1e-6 block is not applied) |
+| Prediction mismatch on stairs, bands and steps | the client's replica must hold the same collision shapes as the server | P2 exit test (b); `chunk` carries permutations, and the client resolves shapes with the same `ShapeSource` |
+| Script-moved vehicles feel laggy over a network | D13 interpolates them | P5: drive at 50/100/200 ms; fallback is client-side pure steppers |
+| Per-tick allocation and scans at many players | `updateLoaded` builds strings per player per tick; `loadedEntities` filters the whole map | P0 bench at 1/8/32 players; numeric columns in P1, index in P5 or earlier if the bench says so |
+| The macrotask drain caps throughput | one `setImmediate`/`setTimeout` per tick | P0 bench; change only with digests unchanged |
+| Memory growth on a long-lived server | `Timeline.entries`, `WriteLog`, facade maps keyed by entity | ring limits (P1); the existing `scripts/_sim_memory_probe.ts` extended to a 1 h run |
+| `new Function` under CSP and on untrusted content | pack scripts are evaluated from strings | first-party packs only until D7 is built; the play client's CSP documents `unsafe-eval` for the Worker only |
+| Scope: Minecraft-clone creep | vanilla behaviour is a very large surface | D4; a block behaviour is added only for a feature that ships |
+| Two protocols (walker and network) drifting | `SimFrame` exists today | D14: one protocol, `SimFrame` derived |
+| Save format churn | first format is JSON-shaped | `format: 'cmw1'` and a version test that loads a checked-in tiny save |
+| Side tables missed in the move to slots | state outside the registry is invisible to save and digest | P1 exit test "restore + N ticks == reload + N ticks" fails on any missed table that affects behaviour |
+
+Numbers this design does not have and should not guess: ticks/s per runtime,
+ms per system, entities per favourite pack at rest, snapshot bytes per client,
+QuickJS marshalling cost. Section 6 is where they are recorded.
+
+## 6. Measurements (to be filled by P0)
+
+| Measurement | Bun | Node | Chrome Worker | Date / commit |
+|---|---|---|---|---|
+| `step()` ticks/s, empty fixture world, 1 player | | | | |
+| `stepSync()` ticks/s, same | | | | |
+| ms/tick by system, fixture vehicle pack, 1 / 8 / 32 players | | | | |
+| digest equal across runtimes after 2,000 ticks (walk + vehicle fixture) | | | | |
+| entities loaded, largest favourite pack placed (local packs only) | | | | |
+
+## 7. The first increments
+
+Each is one session, test first. None changes judged behaviour.
+
+### Increment 1 - `worldDigest` and engine-owned entity ids
+
+Why first: every later exit test is "the digests are equal". It also removes
+the one process-global that makes two worlds in one process differ.
+
+- Test first, `test/sim-digest.test.ts` (build worlds with `fixtureAddon` /
+  `simHost` so no built pack is needed):
+  1. *two worlds, one process, same digest* - build the same fixture world
+     twice in the same test, spawn the same entities without explicit ids,
+     run 200 ticks with the same held controls, expect equal
+     `worldDigest`. **Fails today** once the digest exists, because
+     `nextEntityNumber` is module state and the second world's ids differ
+     (write the digest function first in the same session, see the failure,
+     then fix the ids).
+  2. *sensitivity* - one `setPermutation`, one entity moved by 1e-9, one tag
+     added, one actor property changed: each changes the digest.
+  3. *insensitivity* - reading blocks (which materialises
+     `materialiseOnRead` sections) and calling `loadedEntities()` do not.
+  4. *sync and async agree* - `run(200)` and `runSync(200)` on a script-free
+     world give the same digest.
+- Implement: `kernel/digest.ts` - FNV-1a 64 over, in order: tick; entities
+  sorted by id (id, typeId, dimension, pos/rot/vel as float64 bits,
+  onGround, valid, sorted tags, sorted props, active groups, riding, sorted
+  effects, dynamic properties per pack sorted by key); per dimension the
+  blocks that were WRITTEN, in a fixed order, each as its position and
+  `permutationKey` string, never its palette id (ids depend on interning
+  order). "Written" must mean recorded by `setPermutation`, not "the section
+  exists": a `materialiseOnRead` generator creates sections on a read, and
+  test 3 forbids a read from changing the digest. `WriteLog`
+  (`world/write-log.ts`) answers `hasBlock` but does not enumerate, so the
+  session adds an iterator to it (or a per-section written bitmap beside
+  `Section.ids`) rather than scanning every existing section. Then
+  `SimEngine` owns the counter: `spawnEntity` / `addPlayer` compute the id
+  with today's formulas (`n * 17 + 4294967296`, `-(4294967295 - n)`) from an
+  instance counter and pass it to the `SimEntity` constructor; the module
+  global stays only as the fallback for entities constructed outside an
+  engine.
+- Risk to check in the session: any test that relies on ids being unique
+  across engines in one process (`grep` for literal ids in `test/`); the
+  first world of a process gets the same ids as today, so recorded traces
+  and device-replay fixtures are unaffected.
+- Also add `test/sim-golden.test.ts` with 3-4 fixture scenarios (a walk over
+  a step, a mob falling, a rideable with a seated player, a scripted
+  interval that teleports an entity) pinning digests at ticks 1, 50, 200.
+
+### Increment 2 - the layer manifest and its gate
+
+Why second: it is small, and from here on every new file has a declared
+layer.
+
+- Test first, `test/sim-layers.test.ts`: reads `web/src/sim/layers.ts`
+  (`LAYERS: Record<folder, 0 | 1 | 2 | 3>`, `FILE_LAYERS` for the folders
+  split by file - `core/`, `input/` -, `KNOWN_VIOLATIONS: Array<{ from:
+  string; to: string; todo: string }>`), parses every `import ... from` under
+  `web/src/sim` (a regex over lines is enough; the code base writes one
+  import per statement), and fails on (a) a folder with no layer, (b) an
+  import from a higher layer or from outside `web/src/sim` that is not in
+  `KNOWN_VIOLATIONS`, (c) a `KNOWN_VIOLATIONS` entry that no longer occurs
+  (so the list can only shrink), (d) any import of `web/src/ui`, `three` or a
+  DOM type from L0-L2. **Fails first** against an empty manifest; the
+  session then fills the manifest with the truth: the three
+  core->craftmatic imports, and every L1 -> `quirks/` import as a listed
+  violation with its P3 TODO.
+- Implement: the manifest, the test, and a `kernel/` folder holding the
+  digest from increment 1 (move it there) plus a README line in
+  sim-engine.md's architecture block.
+- Deliberately not in this increment: fixing any violation.
+
+### Increment 3 - the state codec and whole-world save / restore
+
+Why third: it is the first use of "state as data", it gives the judge save
+points, and replication (P2) reuses the same `EntityState` / `SectionState`.
+
+- Test first, `test/sim-save.test.ts`:
+  1. *round trip* - fixture world with a placed structure, a mob, a seated
+     player, tags, actor properties, per-pack dynamic properties; run 100
+     ticks; `restoreWorld(saveWorld(sim), addons)`; expect equal digests and
+     an equal next entity id.
+  2. *restore equals reopen* - on a world whose script keeps state only in
+     dynamic properties: original `reloadScripts()` then 100 ticks versus
+     restored copy then 100 ticks with the same inputs; expect equal
+     digests. (D10's contract, stated as a test.)
+  3. *palette independence* - restore into a `Simulation` that interned
+     other permutations first; expect equal digest.
+  4. *format* - `JSON.stringify` of the save with typed arrays base64'd
+     parses back to an equal save; `format === 'cmw1'`.
+  5. *honest failure* - a save naming an add-on that is not supplied throws
+     with the add-on's uuid, never restores a partial world.
+- Implement: `kernel/codec.ts` (`encodeEntity` / `decodeEntity`,
+  `encodeSection` / `decodeSection` with fflate), `saveWorld` /
+  `restoreWorld` in `core/` (they need `Simulation`), encoders for the state
+  that today lives in `ScriptHost` (`worldDynamic`, `players`,
+  `savedStructures`) exposed through narrow methods rather than by moving
+  the fields yet. The side tables that test 2 shows to matter get a
+  `TODO(state-slot)` and, if small, are moved in the same session.
+- Expected finding: test 2 is the one likely to expose state nobody listed
+  (scheduler-relative timing after reload, the GameTest module's maps,
+  `pickStaleAt`). Each one found is either saved, or documented as script
+  state that D10 says is not saved.
+
+After these three: P1's journal, then the loopback `GameServer` /
+`GameClient` (P2), which is the first increment a user can see - the walker
+running as a client.
+
+## 8. Open questions for the user
+
+1. Is the standalone world's content ONLY packs the converter produces (plus
+   a generated landscape), or should players also build block by block? It
+   decides how much of a block-placing game P4 needs (D4 assumes the former,
+   with the wand as the building tool).
+2. Is a Bun process on a host we run acceptable for the first multiplayer
+   server (D16), with Cloudflare kept for static hosting, gateway and
+   storage?
+3. Should third-party packs ever run on a shared server? It decides whether
+   D7 (script isolation) is P6 or never.
