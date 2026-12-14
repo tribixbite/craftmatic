@@ -776,7 +776,9 @@ export async function runSchemPipeline(
           const mountFigures = new Map<import('./bedrock-scene-actors.js').SceneFigure, number>();
           if (canon?.mounts?.length) {
             const { findMounts, modelBoxLdu, orbitPathLdu } = await import('./bedrock-flyer.js');
-            const search = findMounts(source.bricks.filter(b => !movable.has(b)), scene.meshes, scene.figures, canon.mounts);
+            // `CRAFTMATIC_MOUNT_TRACE=1` (CLI): print the search's reasoning per figure and per canon point.
+            const mountTrace = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.['CRAFTMATIC_MOUNT_TRACE'] ? (line: string): void => { console.warn(`[mount] ${line}`); } : undefined;
+            const search = findMounts(source.bricks.filter(b => !movable.has(b)), scene.meshes, scene.figures, canon.mounts, mountTrace);
             const items: import('./playable-addon.js').PlayableMount[] = [];
             for (const m of search.mounts) {
               for (const b of m.bricks) movable.add(b);
