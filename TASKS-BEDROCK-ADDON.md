@@ -9,6 +9,22 @@ Parallel agents append ONE section each at the end of this file.
 
 ## Start here
 
+### 2026-12-14: 34 new official sets; 11390 from its official file; round 14a (Saga) in flight
+- Harvest: clego `discovery/refresh_local.py --run` took 34 new DBIX sets (11390, 21373 Downton Abbey, 75457
+  Executor, 72306 PlayStation, 76788 Nevermore, ...; list in clego `discovery/dbix_refresh_report.json`), plus
+  71052. The index publish gate refused on 414 never-uploaded older rows (Eurobricks LDRs and similar the index
+  already listed, 404 on prod): uploaded them all (`sync_models_r2.py`, 414/414), status now 21222/21222 certified.
+  Live: craftmatic.click draws 11390 (`output/new-11390-1214b/live-11390.png`).
+- 11390 official: Goku stands apart (x -500) and his Kintoun (17 bright-light-yellow parts) sits on a grey bracket
+  on the dragon's coil (`output/new-11390-1214b/clusters.png`), so no Nimbus was found. Fixed: canon `at` point
+  (705d26af, 62e8c071), seat on the drawn top (`flyerSeatTop`), and the companion's orbit swoops to the ground
+  once a lap so a child can tap Goku (e240eb30; sim's child waits up to 2 min). Pack
+  `output/new-11390-1214e/11390.mcaddon`: sim 7/7, the four Nimbus regressions OK on it
+  (`output/regr-11390-official/`).
+- 11388 / 21065 rebuilt at 3a11c20d (`output/fav2-3a11c20d/`): sim 13/13.
+- Round 14a (Saga O1N1XT412200373, world 925, exclusive): 42172 sounds + slot-8 shift, 11390 swoop/summon/seat,
+  11388 grounded, 21065 at 400 % from 30/50 blocks. Evidence `output/device-round-2026-12-14a/saga/notes.md`.
+
 ### 2026-12-14: McLaren report - dimensional shift (VEH-21) and car sounds (VEH-22), offline only
 The user rode the McLaren (42172): no cockpit view ("ok"), "weird sound effects", and asked for a button that jumps a
 ground vehicle 20 blocks ahead and drops it from a few blocks up (stuck in a chasm or forest). Sounds: every mode
