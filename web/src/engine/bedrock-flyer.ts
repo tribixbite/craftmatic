@@ -177,10 +177,55 @@ export function findMounts(bricks: readonly ParsedBrick[], meshes: ReadonlyMap<s
       found = { canon: want, figure: f, bricks: parts, boxLdu, topLdu: [(boxLdu.min[0] + boxLdu.max[0]) / 2, boxLdu.min[1], (boxLdu.min[2] + boxLdu.max[2]) / 2], colourShare: share };
       claimed.add(f);
     }
+    // No figure stands on one, but the canon names where the mount is (`CanonMount.at`): the cluster of the style's
+    // colours nearest that point - joined through its own colours only, so a bracket of another colour fixing it to
+    // the model does not make it the model - ridden by a figure standing on nothing (else any figure left).
+    if (!found && want.at) {
+      const hinted = hintedMount(want, bricks, meshes, figureBricks, figures, claimed, boxes);
+      if (hinted) { found = hinted; claimed.add(hinted.figure); trace?.(`${want.style}: by the canon point ${want.at.join(',')}: ${hinted.bricks.length} parts, ridden by the figure at ${hinted.figure.centreLdu.map(Math.round).join(',')}`); }
+    }
     if (found) out.mounts.push(found);
     else out.missing.push({ canon: want, reason: nearest ?? (figures.length ? 'no figure stands on a small cluster' : 'the scene has no upright figure') });
   }
   return out;
+}
+
+/** How close (LDraw units) the canon point must come to a part's box for its cluster to be the mount. */
+const HINT_REACH_LDU = 40;
+
+/**
+ * The mount a canon point names (`CanonMount.at`), or undefined: the OPAQUE parts in the style's colours (no figure's;
+ * see-through ones never join a mount, as in `findMounts`), clustered by touch among THEMSELVES; the cluster with a part within `HINT_REACH_LDU` of the point
+ * (the nearest), `MOUNT_MIN_PARTS`..`MOUNT_MAX_PARTS` parts; its rider the first unclaimed figure standing on no
+ * solid part, else the first unclaimed figure.
+ */
+function hintedMount(want: CanonMount, bricks: readonly ParsedBrick[], meshes: ReadonlyMap<string, LdrawPartMesh | null>, figureBricks: ReadonlySet<ParsedBrick>, figures: readonly SceneFigure[], claimed: ReadonlySet<SceneFigure>, solidBoxes: readonly Box[]): SceneMount | undefined {
+  const at = want.at!;
+  const parts: ParsedBrick[] = [], boxes: Box[] = [];
+  for (const b of bricks) {
+    const m = meshes.get(b.part);
+    if (!m || !m.triangles.length || figureBricks.has(b) || ldrawColourTranslucent(b.color) || !isMountColour(want.style, b.color)) continue;
+    parts.push(b); boxes.push(placementBox(b, m));
+  }
+  if (!parts.length) return undefined;
+  const gap = (box: Box): number => Math.hypot(...[0, 1, 2].map(a => Math.max(box.min[a]! - at[a]!, 0, at[a]! - box.max[a]!)));
+  let nearest = -1;
+  boxes.forEach((box, i) => { if (gap(box) <= HINT_REACH_LDU && (nearest < 0 || gap(box) < gap(boxes[nearest]!))) nearest = i; });
+  if (nearest < 0) return undefined;
+  const cluster = connectedClusters(boxes, FLYER.TOUCH_LDU).find(c => c.includes(nearest));
+  if (!cluster || cluster.length < FLYER.MOUNT_MIN_PARTS || cluster.length > FLYER.MOUNT_MAX_PARTS) return undefined;
+  const free = figures.filter(f => !claimed.has(f));
+  const standsOnNothing = (f: SceneFigure): boolean => !solidBoxes.some(box => {
+    const m = FLYER.MOUNT_FOOT_MARGIN_LDU;
+    return f.centreLdu[0] >= box.min[0] - m && f.centreLdu[0] <= box.max[0] + m && f.centreLdu[2] >= box.min[2] - m && f.centreLdu[2] <= box.max[2] + m
+      && Math.abs(box.min[1] - f.floorLdu) <= FLYER.MOUNT_FOOT_REACH_LDU;
+  });
+  const figure = free.find(standsOnNothing) ?? free[0];
+  if (!figure) return undefined;
+  const mountParts = cluster.map(i => parts[i]!);
+  const boxLdu: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+  for (const i of cluster) for (let a = 0; a < 3; a++) { boxLdu.min[a] = Math.min(boxLdu.min[a]!, boxes[i]!.min[a]!); boxLdu.max[a] = Math.max(boxLdu.max[a]!, boxes[i]!.max[a]!); }
+  return { canon: want, figure, bricks: mountParts, boxLdu, topLdu: [(boxLdu.min[0] + boxLdu.max[0]) / 2, boxLdu.min[1], (boxLdu.min[2] + boxLdu.max[2]) / 2], colourShare: 1 };
 }
 
 /**

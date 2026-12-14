@@ -108,6 +108,33 @@ describe('findMounts', () => {
     expect(findMounts(scene().bricks, MESHES, scene().figures, []).mounts).toEqual([]);
   });
 
+  describe('a canon `at` hint finds a mount nobody stands on (the official 11390: Goku set aside, his Kintoun on a bracket)', () => {
+    const AT = [{ ...CANON[0]!, at: [CLOUD_X, -204, 0] as [number, number, number] }];
+    it('the figure set aside on the ground rides the cloud the hint names', () => {
+      const s = scene({ figureOn: 'air' });
+      const r = findMounts(s.bricks, MESHES, s.figures, AT);
+      expect(r.missing).toEqual([]);
+      expect(new Set(r.mounts[0]!.bricks)).toEqual(new Set(s.cloud));
+      expect(r.mounts[0]!.figure).toBe(s.figures[0]);
+      expect(r.mounts[0]!.topLdu).toEqual([CLOUD_X, CLOUD_TOP, 0]);
+    });
+    it('a cloud fixed to the model by an opaque part of another colour is still the cloud (only cloud colours join it)', () => {
+      const s = scene({ barColour: GREY, figureOn: 'air' });
+      const r = findMounts(s.bricks, MESHES, s.figures, AT);
+      expect(r.missing).toEqual([]);
+      expect(new Set(r.mounts[0]!.bricks)).toEqual(new Set(s.cloud));
+    });
+    it('without the hint, or with a hint where no cloud is, nothing changes', () => {
+      const s = scene({ figureOn: 'air' });
+      expect(findMounts(s.bricks, MESHES, s.figures, CANON).missing[0]!.reason).toMatch(/stands on no solid part/);
+      const far = [{ ...CANON[0]!, at: [-900, -200, 0] as [number, number, number] }];
+      expect(findMounts(s.bricks, MESHES, s.figures, far).mounts).toEqual([]);
+    });
+    it('the official 11390 canon names its Kintoun', () => {
+      expect(SET_CANON['11390']!.mounts![0]!.at).toBeDefined();
+    });
+  });
+
   it('the model box leaves out what is excluded', () => {
     const s = scene();
     const all = modelBoxLdu(s.bricks, MESHES)!;

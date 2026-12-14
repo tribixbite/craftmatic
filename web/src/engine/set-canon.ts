@@ -44,6 +44,14 @@ export interface CanonMount {
   label?: string;
   /** The HUD word while riding (ASCII, no bare `%`); default: the label upper-cased. */
   hud?: string;
+  /**
+   * Where the mount is in the set's source, LDraw units, for a source where NO figure stands on it (the official
+   * 11390 file sets Goku aside on the ground and fixes his Kintoun to the dragon's coil with a grey bracket): the
+   * cluster of the style's colours nearest this point is the mount (only its colours join it, so a bracket or bar
+   * of another colour does not make it the model), and a figure standing on nothing - else any figure left - rides
+   * it. Used only when no figure is found standing on a mount.
+   */
+  at?: readonly [number, number, number];
 }
 
 export interface SetCanon {
@@ -78,7 +86,9 @@ export interface SetCanon {
 export const SET_CANON: Readonly<Record<string, SetCanon>> = {
   '11390': {
     setNumber: '11390', name: 'Dragon Ball: Shenron & Goku',
-    mounts: [{ style: 'cloud', motion: 'flyer', companion: 'orbit', label: 'Nimbus', hud: 'NIMBUS' }],
+    // `at`: the official DbixConvV3/11390.ldr's Kintoun, 17 bright-light-yellow parts on a grey 99781 bracket off the
+    // dragon's left coil (x -340..-262, y -364..-313, z 84..180); Goku stands apart at x -500 (output/new-11390-1214b/clusters.png).
+    mounts: [{ style: 'cloud', motion: 'flyer', companion: 'orbit', label: 'Nimbus', hud: 'NIMBUS', at: [-305, -340, 135] }],
   },
   '21061': { setNumber: '21061', name: 'Notre-Dame de Paris', landmark: true },
   '21063': { setNumber: '21063', name: 'Neuschwanstein Castle', landmark: true },
