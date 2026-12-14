@@ -9,6 +9,18 @@ Parallel agents append ONE section each at the end of this file.
 
 ## Start here
 
+### 2026-12-14: McLaren report - dimensional shift (VEH-21) and car sounds (VEH-22), offline only
+The user rode the McLaren (42172): no cockpit view ("ok"), "weird sound effects", and asked for a button that jumps a
+ground vehicle 20 blocks ahead and drops it from a few blocks up (stuck in a chasm or forest). Sounds: every mode
+shared the boat table - a car's boost SPLASHED, each landing off a one-block step rang the experience orb, a wall
+clanged an anvil; now `VEHICLE_SOUNDS` per mode. Shift: hotbar slot 8 on a car / hover craft (`DIMENSIONAL_SHIFT`).
+Both guarded in `test/bedrock-vehicle.test.ts`; NOT in a built pack or on a phone yet. Device check, next round
+(Saga, Survival, a fresh placement): drive 42172 into a pit, touch slot 8 - it lands 20 ahead, the hotbar returns to
+its slot, `[SHIFTED]` in the bar; a second touch inside 1 s does nothing; hear the boost (firework whoosh) and roll
+off a kerb (silent). Unmeasured: fall damage to the seated rider on a 3-block drop.
+Simulator next gen: a Fable architecture doc `docs/sim-next-gen.md` (standalone modular game world -> MMO) is being
+written; its first increments go here when it lands.
+
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
 The user (2026-11-24): add 21065, 11388, 11377 and 6167 (corrected to 10316 Rivendell on 2026-11-25) to the favourites, audit, upgrade their exports, simulate,
 test in game, record every issue, teach the simulator to catch each, fix, retest in game. Evidence: `output/fav4-1124/`.

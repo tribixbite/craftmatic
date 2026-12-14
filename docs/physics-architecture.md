@@ -853,6 +853,15 @@ Pixel, 2026-09-25; `docs/bedrock-addon-guide.md` "Vehicle operation"):
   vehicle parks for `PARK_TICKS` or day comes; its cell is saved in a dynamic
   property so a light left by a closed world goes on the next load. Only an
   air cell takes it. No night vision any more.
+- **Dimensional shift** (`DIMENSIONAL_SHIFT`, VEH-21): hotbar slot 8 on a
+  car or hover craft moves it `DISTANCE` (20) blocks along its heading to
+  `DROP_HEIGHT` (3) over the highest surface there, raised up to `ROOM_RAISE`
+  until its footprint fits, and lets its own gravity drop it; refused (an
+  action-bar line) where the column is unloaded, void, a cliff taller than
+  `SCAN_UP` or has no room. One touch per `COOLDOWN_TICKS`; the hotbar goes back.
+- **Event sounds** (`VEHICLE_SOUNDS`): per mode; a landing sounds only when
+  the fall speed reached `sqrt(2 g minFallBlocks)` (a car rolling off a kerb is
+  silent).
 - **Drive animation** (`vehicleClientAnimation`, client Molang): wheel bones
   (`wheel_<n>`, from the compiler's `vehicleRig`) turn by the signed distance
   rolled over their radius; front wheels steer with the yaw rate; a car's body
@@ -1495,6 +1504,9 @@ literal inside a function body (`§` marks the number).
 | `HEADLIGHTS.AHEAD` | `web/src/engine/bedrock-vehicle.ts` | 2 | blocks | Past the nose, along the heading. |
 | `HEADLIGHTS.PARK_TICKS` | `web/src/engine/bedrock-vehicle.ts` | 100 | ticks | A light switches off after 5 s parked. |
 | `HEADLIGHTS.DUSK` | `web/src/engine/bedrock-vehicle.ts` | 12500 | time of day | Minecraft sunset; night until `DAWN` 23500. |
+| `DIMENSIONAL_SHIFT.DISTANCE` | `web/src/engine/bedrock-vehicle.ts` | 20 | blocks | The user's figure (2026-12-14): past a chasm's far wall or a stand of trees. |
+| `DIMENSIONAL_SHIFT.DROP_HEIGHT` | `web/src/engine/bedrock-vehicle.ts` | 3 | blocks | "A few blocks above ground" (the user): a visible drop that lands with the thump (3 > 2.5 blocks); whether a seated rider takes fall damage from it is unmeasured on a phone. |
+| `DIMENSIONAL_SHIFT.COOLDOWN_TICKS` | `web/src/engine/bedrock-vehicle.ts` | 20 | ticks | One shift per touch; a double touch does not throw the car 40 blocks. |
 | `VEHICLE_EGRESS.MARGIN` | `web/src/engine/bedrock-vehicle.ts` | 0.5 | blocks | Clearance between a scripted vehicle's footprint and a dismounted player's body (0.3 half wide): the set-down is clear of the drawn hull, not grazing it (SEAT-05). |
 | `VEHICLE_EGRESS.SPACING` | `web/src/engine/bedrock-vehicle.ts` | 1 | blocks | Between candidate set-down spots round the footprint: under two body widths, so no gap a body fits is stepped over. |
 | `VEHICLE_EGRESS.MAX_CANDIDATES` | `web/src/engine/bedrock-vehicle.ts` | 64 | spots | Tried nearest the seat first (the driver's own side): a 400 % ship's ring is ~270 and each spot costs a walk-exit probe on the one tick of the dismount. |
@@ -1800,6 +1812,10 @@ one of these files fails the check until its row is written.
 | `resolveMove` | function | SERIALISED. A blocked move tried again as a climb, a sidestep round a one-sided obstacle, a slide along an axis, a rise; else blocked, keeping a clear turn and vertical move (§4.6 "Never stuck"). |
 | `HEADLIGHTS` | const | The headlight's constants (§9); `config.headlights`. |
 | `HeadlightParams` | type | `HEADLIGHTS` as numbers. |
+| `DIMENSIONAL_SHIFT` | const | The ground vehicles' hotbar-slot-8 shift (§9); `config.shift`. |
+| `DimensionalShiftParams` | type | `DIMENSIONAL_SHIFT` with its numbers and sound id. |
+| `VEHICLE_SOUNDS` | const | Each mode's event sounds (§9); `config.sounds`. |
+| `VehicleSound` | interface | One event's sound id, volume and least fall. |
 | `isNightTime`, `headlightCell` | function | SERIALISED. Night by the time of day; the cell ahead of the nose the light stands in. |
 | `FLIGHT_PROPS` | const | Actor property names the runtime writes and the animation reads. |
 | `flightProperties` | function | Their float declarations for the entity. |

@@ -989,6 +989,52 @@ export function resolveMove(
 export const HEADLIGHTS = { LEVEL: 14, AHEAD: 2, HEIGHT: 1, EVERY_TICKS: 2, PARK_TICKS: 100, DUSK: 12500, DAWN: 23500 } as const;
 export type HeadlightParams = { readonly [K in keyof typeof HEADLIGHTS]: number };
 
+// ─── Dimensional shift (VEH-21) ────────────────────────────────────────────────
+
+/**
+ * The way out of a chasm, a forest or a wedge (the user, 2026-12-14): the
+ * driver of a CAR or HOVER CRAFT touches hotbar slot `SLOT` + 1 (slot 8) and
+ * the vehicle, rider aboard, jumps `DISTANCE` blocks ahead along its heading
+ * and is dropped from `DROP_HEIGHT` blocks over the highest surface there
+ * (the top of a tree or a hill: never inside one), then falls to it under the
+ * vehicle's own gravity. The touch is a BUTTON: the hotbar is put back on the
+ * slot it was on, and a second touch inside `COOLDOWN_TICKS` does nothing.
+ *
+ * The surface is read scanning DOWN from `SCAN_UP` over the vehicle's base for
+ * `SCAN_UP + SCAN_DOWN` blocks; where that start is inside a solid (a cliff
+ * taller than `SCAN_UP`), or the body would not fit over the drop point (up to
+ * `ROOM_RAISE` blocks higher), or the column is not loaded or is void, the
+ * shift is refused with a line in the action bar - never a vehicle dropped
+ * into unloaded terrain (an unloaded block is not air: CLAUDE.md).
+ * `SOUND` (the enderman's teleport) plays where it left and where it arrives.
+ * A ship flies over anything and a boat needs water ahead: neither shifts.
+ */
+export const DIMENSIONAL_SHIFT = {
+  SLOT: 7, DISTANCE: 20, DROP_HEIGHT: 3, SCAN_UP: 32, SCAN_DOWN: 64, ROOM_RAISE: 6,
+  COOLDOWN_TICKS: 20, NOTE_TICKS: 40, SOUND: 'mob.endermen.portal', VOLUME: 0.8,
+} as const;
+export type DimensionalShiftParams = { readonly [K in keyof typeof DIMENSIONAL_SHIFT]: (typeof DIMENSIONAL_SHIFT)[K] extends string ? string : number };
+
+// ─── Event sounds ──────────────────────────────────────────────────────────────
+
+/** One vehicle event's sound: a vanilla sound id, its volume, and (a landing) the least fall that sounds at all. */
+export interface VehicleSound { sound: string; volume: number; minFallBlocks?: number }
+
+/**
+ * What each scripted vehicle plays on each of its events, by mode. Until
+ * 2026-12-14 every mode shared one table written for boats: a car's boost
+ * SPLASHED (`random.splash`), every landing - each one-block step a car rolls
+ * off - rang the experience orb (`random.orb`), and a wall clanged an anvil:
+ * the user's "weird sound effects" on the McLaren. A car's landing now sounds
+ * only from a real drop (`minFallBlocks`); small steps are silent.
+ */
+export const VEHICLE_SOUNDS: Readonly<Record<'car' | 'hover' | 'plane' | 'boat', Readonly<Partial<Record<string, VehicleSound>>>>> = {
+  car: { boost: { sound: 'firework.launch', volume: 0.7 }, landed: { sound: 'land.stone', volume: 0.8, minFallBlocks: 2.5 }, blocked: { sound: 'dig.stone', volume: 0.5 } },
+  hover: { boost: { sound: 'firework.launch', volume: 0.7 }, landed: { sound: 'land.stone', volume: 0.6, minFallBlocks: 2.5 }, blocked: { sound: 'dig.stone', volume: 0.5 } },
+  plane: { takeoff: { sound: 'firework.launch', volume: 0.5 }, landing: { sound: 'land.stone', volume: 0.6 }, blocked: { sound: 'dig.stone', volume: 0.5 } },
+  boat: { boost: { sound: 'random.splash', volume: 0.7 }, launched: { sound: 'random.splash', volume: 0.7 }, beached: { sound: 'dig.sand', volume: 0.7 }, blocked: { sound: 'dig.stone', volume: 0.5 } },
+};
+
 /** Whether it is dark enough for headlights at this time of day (0-24000). */
 export function isNightTime(timeOfDay: number, P: HeadlightParams): boolean {
   const t = ((timeOfDay % 24000) + 24000) % 24000;
@@ -1422,6 +1468,10 @@ export interface ScriptedVehicleConfig {
   footprint: FootprintParams;
   move: MoveParams;
   headlights: HeadlightParams;
+  /** Hotbar slot 8's dimensional shift (`DIMENSIONAL_SHIFT`); absent in an older or hand-built config: no shift. */
+  shift?: DimensionalShiftParams | undefined;
+  /** Each mode's event sounds (`VEHICLE_SOUNDS`); absent: silent. */
+  sounds?: typeof VEHICLE_SOUNDS | undefined;
   props: typeof FLIGHT_PROPS;
   dynamic: typeof VEHICLE_DYNAMIC;
   /** The building shell's collider block: its `lo`/`hi` states are the solid span in sixteenths (bedrock-building-shell.ts). */
@@ -1585,6 +1635,41 @@ export function scriptedVehicleRuntime(config: ScriptedVehicleConfig, flight: ty
     const line = surface ?? st.y + draft;
     const landAt = (d: number): boolean => { const px = st.x + fx * d, pz = st.z + fz * d; return solidAt(dim, px, line - 0.1, pz) || solidAt(dim, px, line + 0.4, pz); };
     return { surface, ground: surface === null ? solidTop(dim, st.x, st.y + 0.5, st.z, 48) : null, shoreAhead: landAt(reach + 0.3), shoreAstern: landAt(-(reach + 0.3)) };
+  };
+  const SH = config.shift;
+  /** Per driver, the hotbar slot held before slot 8 was touched (the shift puts it back). */
+  const slotBefore = new Map<string, number>();
+  /** Per vehicle, the tick it last shifted (`COOLDOWN_TICKS`), and a line its HUD shows for `NOTE_TICKS`. */
+  const shiftedAt = new Map<string, number>();
+  const shiftNote = new Map<string, { text: string; until: number }>();
+  /**
+   * Where a ground vehicle's dimensional shift lands it (`DIMENSIONAL_SHIFT`): `DISTANCE` ahead along its heading,
+   * `DROP_HEIGHT` over the highest surface there (raised up to `ROOM_RAISE` more until its body fits), or the action
+   * bar line saying why not (unloaded, void, a cliff over the scan, no room).
+   */
+  const shiftTarget = (dim: any, st: any, kind: any, k: number): { x: number; y: number; z: number } | string => {
+    const rad = st.yaw * Math.PI / 180, fx = -Math.sin(rad), fz = Math.cos(rad), rx = -Math.cos(rad), rz = -Math.sin(rad);
+    const x = st.x + fx * SH!.DISTANCE, z = st.z + fz * SH!.DISTANCE;
+    const hover = kind.mode === 'hover';
+    const start = st.y + SH!.SCAN_UP;
+    const at = blockOf(dim, x, start, z);
+    if (!at) return '§c[SHIFT: NOT LOADED THERE YET]§r';
+    if (spanOf(at)) return '§c[SHIFT: A CLIFF THERE - TURN AND TRY AGAIN]§r';
+    const top = topBelow(dim, x, start, z, SH!.SCAN_UP + SH!.SCAN_DOWN, hover);
+    if (top === null) return '§c[SHIFT: NO GROUND THERE YET]§r';
+    const base = top + (hover ? config.hover.RIDE_HEIGHT : 0) + SH!.DROP_HEIGHT;
+    const L = kind.noseReach * k, W = kind.halfWidth * k, h = Math.max(0.5, kind.height * k);
+    // The body's room over the drop point: its footprint's corners, edges and centre, base to roof.
+    const fits = (y: number): boolean => {
+      for (const a of [-L, 0, L]) for (const s of [-W, 0, W]) for (let dy = 0.05; dy < h; dy += 0.5) {
+        const px = x + fx * a + rx * s, pz = z + fz * a + rz * s;
+        const b = blockOf(dim, px, y + dy, pz);
+        if (!b || solidAt(dim, px, y + dy, pz)) return false;
+      }
+      return true;
+    };
+    for (let lift = 0; lift <= SH!.ROOM_RAISE; lift++) if (fits(base + lift)) return { x, y: base + lift, z };
+    return '§c[SHIFT: NO ROOM THERE - TURN AND TRY AGAIN]§r';
   };
   /** Remove the light a vehicle holds (only if it is still a light block: never someone's block placed since). */
   const clearLight = (e: any, st: any): void => {
@@ -2186,6 +2271,33 @@ export function scriptedVehicleRuntime(config: ScriptedVehicleConfig, flight: ty
           if (st.vy !== undefined) st.vy = 0;
           try { e.setDynamicProperty(DYN.hold, undefined); } catch { /* gone */ }
         }
+        // Hotbar slot 8 on a ground vehicle: the dimensional shift (VEH-21, `DIMENSIONAL_SHIFT`). The touch is a button:
+        // the hotbar goes back to the slot it was on; the jump takes this whole tick (no physics on top of it).
+        if (SH && driver && (kind.mode === 'car' || kind.mode === 'hover')) {
+          let slot = -1;
+          try { slot = Number(driver.selectedSlotIndex); } catch { /* no hotbar */ }
+          if (slot === SH.SLOT) {
+            const back = slotBefore.get(driver.id) ?? 0;
+            try { driver.selectedSlotIndex = back; } catch { /* left */ }
+            const last = shiftedAt.get(e.id);
+            if (last === undefined || tick - last >= SH.COOLDOWN_TICKS) {
+              const to = shiftTarget(dim, st, kind, k);
+              if (typeof to === 'string') shiftNote.set(e.id, { text: to, until: tick + SH.NOTE_TICKS });
+              else {
+                shiftedAt.set(e.id, tick);
+                try { dim.playSound(SH.SOUND, { x: st.x, y: st.y, z: st.z }, { volume: SH.VOLUME }); } catch { /* no sound */ }
+                st.x = to.x; st.y = to.y; st.z = to.z;
+                st.speed = 0; st.vy = 0; st.onGround = false;
+                st.climbHold = 0; st.climbBase = undefined; st.climbSpent = false;
+                try { e.teleport({ x: st.x, y: st.y, z: st.z }, { rotation: { x: 0, y: st.yaw }, keepVelocity: false }); } catch { /* unloaded */ }
+                try { dim.playSound(SH.SOUND, { x: st.x, y: st.y, z: st.z }, { volume: SH.VOLUME }); } catch { /* no sound */ }
+                shiftNote.set(e.id, { text: '§d[SHIFTED]§r', until: tick + SH.NOTE_TICKS });
+                states.set(e.id, st);
+                continue;
+              }
+            }
+          } else if (slot >= 0) slotBefore.set(driver.id, slot);
+        }
         const noseReach = kind.noseReach * k;
         // Headlights: a driver at night, moving or lately moved.
         st.parked = Math.abs(st.speed) > 0.2 || Math.abs(input.y) > 0.15 ? 0 : (st.parked || 0) + 1;
@@ -2376,11 +2488,17 @@ export function scriptedVehicleRuntime(config: ScriptedVehicleConfig, flight: ty
         try { e.setProperty(config.props.bank, Math.max(-90, Math.min(90, ns.bank + swell.roll))); } catch { /* not declared */ }
         try { e.setProperty(config.props.wheel, ns.wheel % 100000); } catch { /* not declared */ }
         if (r.event) {
-          // Soft sounds: a five-year-old bumps into things all the time (no explosion for a ship that meets a wall).
-          const sound = r.event === 'blocked' ? 'random.anvil_land' : r.event === 'beached' ? 'dig.sand' : r.event === 'boost' || r.event === 'launched' ? 'random.splash' : 'random.orb';
+          // Soft sounds, each mode its own (`VEHICLE_SOUNDS`): a five-year-old bumps into things all the time.
+          let snd: any = config.sounds?.[kind.mode as 'car' | 'hover' | 'plane' | 'boat']?.[r.event];
+          // A landing sounds only from a real drop: the fall speed it had (`st.vy`) against the speed a fall of
+          // `minFallBlocks` reaches under this mode's gravity (a one-block kerb a car rolls off is silent).
+          if (snd && snd.minFallBlocks !== undefined) {
+            const g = kind.mode === 'hover' ? H.GRAVITY : C.GRAVITY;
+            if (-(st.vy || 0) < Math.sqrt(2 * g * snd.minFallBlocks)) snd = undefined;
+          }
           // A held stick against a wall would repeat the thud every tick: once per contact.
-          if (r.event !== st.lastEvent || tick - (st.lastEventTick || 0) > 20) {
-            try { e.dimension.playSound(sound, { x: ns.x, y: ns.y, z: ns.z }, { volume: r.event === 'blocked' ? 0.4 : 0.7 }); } catch { /* no sound */ }
+          if (snd && (r.event !== st.lastEvent || tick - (st.lastEventTick || 0) > 20)) {
+            try { e.dimension.playSound(snd.sound, { x: ns.x, y: ns.y, z: ns.z }, { volume: snd.volume }); } catch { /* no sound */ }
             ns.lastEventTick = tick;
           } else ns.lastEventTick = st.lastEventTick;
           ns.lastEvent = r.event;
@@ -2410,7 +2528,8 @@ export function scriptedVehicleRuntime(config: ScriptedVehicleConfig, flight: ty
           } else if (kind.mode === 'car' || kind.mode === 'hover') {
             // The controls hint only for the first `HUD_HINT_TICKS` aboard: the bar sits across the middle
             // of a phone's screen, over the car the chase camera frames (Gabby's doll cars, Saga 2026-09-29).
-            const hint = r.event === 'blocked' ? '§c[BLOCKED: TURN OR BACK UP]§r' : tick - (ns.lifting ?? -HUD_LIFT_TICKS) < HUD_LIFT_TICKS ? '§e[CLIMBING]§r' : ns.boost > 0 ? '§a[BOOST]§r' : ns.cooldown > 0 ? `§8[BOOST ${ns.cooldown.toFixed(1)}s]§r` : ns.aboard < HUD_HINT_TICKS ? '§7[STICK: DRIVE + STEER · JUMP: BOOST · DRAG: LOOK]§r' : '';
+            const note = shiftNote.get(e.id);
+            const hint = note && tick < note.until ? note.text : r.event === 'blocked' ? `§c[BLOCKED: TURN OR BACK UP${SH ? ' · SLOT 8: SHIFT AHEAD' : ''}]§r` : tick - (ns.lifting ?? -HUD_LIFT_TICKS) < HUD_LIFT_TICKS ? '§e[CLIMBING]§r' : ns.boost > 0 ? '§a[BOOST]§r' : ns.cooldown > 0 ? `§8[BOOST ${ns.cooldown.toFixed(1)}s]§r` : ns.aboard < HUD_HINT_TICKS ? `§7[STICK: DRIVE + STEER · JUMP: BOOST · DRAG: LOOK${SH ? ' · SLOT 8: SHIFT AHEAD' : ''}]§r` : '';
             hud = `§l${kind.mode === 'hover' ? 'HOVER' : 'CAR'}§r §e${(Math.abs(ns.speed) * MPH).toFixed(0)} mph${ns.speed < -0.1 ? ' §c[REV]' : ''}§r${hint ? ` · ${hint}` : ''}`;
           } else {
             const hint = !ns.afloat ? '§c[AGROUND: STICK BACK]§r' : r.event === 'beached' || ns.speed === 0 && input.y > 0.15 ? '§c[SHORE AHEAD]§r' : ns.boost > 0 ? '§a[BOOST]§r' : ns.cooldown > 0 ? `§8[BOOST ${ns.cooldown.toFixed(1)}s]§r` : ns.aboard < HUD_HINT_TICKS ? '§7[STICK: THROTTLE + RUDDER · JUMP: BOOST · DRAG: LOOK]§r' : '';

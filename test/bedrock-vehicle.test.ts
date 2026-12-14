@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { vehicleWheelAssemblies, type VehicleWheelBone } from '../web/src/engine/ldraw-entity-compiler.js';
-import { BOARD, BOARD_OWNER_PROPERTY, BOARD_POINTS_PROPERTY, boardPointPlaces, type BoardPoint, BOAT, boatStep, CAR, carStep, type CarState, type CarTerrain, FLIGHT, FLIGHT_PROPS, flightStep, FOOTPRINT, HEADLIGHTS, HOVER, HOVER_WORDS, MOVE, resolveMove, VEHICLE_DYNAMIC, VEHICLE_EGRESS, vehicleEgress, type VehicleEgressInput, type VehicleEgressProbe, headlightCell, isNightTime, scriptedVehicleScript, sweepFootprint, vehicleClientAnimation, vehicleMotionOf, type BoatState, type BoatWater, type FlightInput, type FlightState, type ScriptedVehicleConfig, type ScriptedVehicleType, flightProperties } from '../web/src/engine/bedrock-vehicle.js';
+import { DIMENSIONAL_SHIFT, VEHICLE_SOUNDS, BOARD, BOARD_OWNER_PROPERTY, BOARD_POINTS_PROPERTY, boardPointPlaces, type BoardPoint, BOAT, boatStep, CAR, carStep, type CarState, type CarTerrain, FLIGHT, FLIGHT_PROPS, flightStep, FOOTPRINT, HEADLIGHTS, HOVER, HOVER_WORDS, MOVE, resolveMove, VEHICLE_DYNAMIC, VEHICLE_EGRESS, vehicleEgress, type VehicleEgressInput, type VehicleEgressProbe, headlightCell, isNightTime, scriptedVehicleScript, sweepFootprint, vehicleClientAnimation, vehicleMotionOf, type BoatState, type BoatWater, type FlightInput, type FlightState, type ScriptedVehicleConfig, type ScriptedVehicleType, flightProperties } from '../web/src/engine/bedrock-vehicle.js';
 import { simHost, solidBelow } from './_sim-host.js';
 import { ESCAPE_OPTIONS } from '../web/src/engine/collider-form.js';
 import { boardPointsOf, hitTestAtSize } from '../web/src/engine/bedrock-placement-pack.js';
@@ -288,7 +288,7 @@ describe('car model', () => {
 
 /** The runtime's config for a set of types, with the pack's real constants. */
 function hostConfig(types: Record<string, ScriptedVehicleType>, extra: Partial<ScriptedVehicleConfig> = {}): ScriptedVehicleConfig {
-  return { types, flight: FLIGHT, boat: BOAT, car: CAR, hover: HOVER, footprint: FOOTPRINT, move: MOVE, headlights: HEADLIGHTS, props: FLIGHT_PROPS, dynamic: VEHICLE_DYNAMIC, inputEvent: 'craftmatic:flight_input', telemetryEvent: 'craftmatic:vehicle_telemetry', ...extra };
+  return { types, flight: FLIGHT, boat: BOAT, car: CAR, hover: HOVER, footprint: FOOTPRINT, move: MOVE, headlights: HEADLIGHTS, shift: DIMENSIONAL_SHIFT, sounds: VEHICLE_SOUNDS, props: FLIGHT_PROPS, dynamic: VEHICLE_DYNAMIC, inputEvent: 'craftmatic:flight_input', telemetryEvent: 'craftmatic:vehicle_telemetry', ...extra };
 }
 
 interface HostOptions {
@@ -367,6 +367,16 @@ function vehicleHost(o: HostOptions) {
     get bars(): string[] { return h.lines('actionbar', 'Driver'); },
     set: (x: number, y: number, j = false) => { h.controls(player, { strafe: x, forward: y, jump: j }); },
     dismount: () => { h.unseat(player); },
+    /** Select a hotbar slot (0-based) as the driver's touch on the hotbar does. */
+    slot: (n: number) => { h.api(player).selectedSlotIndex = n; },
+    /** The driver's selected hotbar slot as the API reports it. */
+    get selected(): number { return h.api(player).selectedSlotIndex; },
+    /** How many times each sound was played (`dimension.playSound`), by name. */
+    get sounds(): Record<string, number> {
+      const out: Record<string, number> = {};
+      for (const [k, v] of h.host.stats) if (k.startsWith('sound ')) out[k.slice(6)] = v;
+      return out;
+    },
     /** The device's sneak: Bedrock's own set-down about the seat (quirk `dismount-near-seat`), then the runtime. */
     sneak: () => { h.controls(player, { sneak: true }); },
     run: (n: number) => { h.run(n); },
@@ -1085,6 +1095,89 @@ describe('the vehicle runtime against blocks (scripts/vehicles.js on the simulat
     host.run(200);
     const last = host.poses.slice(-2);
     expect((last[1]!.x - last[0]!.x) * 20 * 2.236936).toBeGreaterThan(88);
+  });
+});
+
+describe('dimensional shift: hotbar slot 8 jumps a ground vehicle 20 blocks ahead and drops it (VEH-21, the user 2026-12-14)', () => {
+  const car: ScriptedVehicleType = { mode: 'car', noseReach: 2, halfWidth: 1.2, height: 1.5 };
+  // Yaw -90 faces +x: "ahead" is +x.
+  it('a car stuck in a chasm lands 20 blocks ahead, dropped from a few blocks over the ground, and the hotbar goes back', () => {
+    // A three-deep chasm the car sits in (floor 61), walls it cannot climb at x = 6.
+    const host = vehicleHost({ type: car, at: { x: 0.5, y: 61, z: 0.5 }, fills: [{ from: [-6, 61, -6], to: [5, 63, 6], id: 'minecraft:air' }] });
+    host.run(5);
+    host.slot(DIMENSIONAL_SHIFT.SLOT);
+    host.run(1);
+    const jumped = host.poses.find(p => p.x > 10)!;
+    expect(jumped.x).toBeCloseTo(0.5 + DIMENSIONAL_SHIFT.DISTANCE, 1);
+    expect(jumped.y).toBeCloseTo(64 + DIMENSIONAL_SHIFT.DROP_HEIGHT, 1);
+    // The touch on slot 8 was a button, not a slot change.
+    expect(host.selected).toBe(0);
+    host.run(40);
+    expect(host.entity.location.y).toBeCloseTo(64, 5);
+    expect(host.entity.location.x).toBeCloseTo(0.5 + DIMENSIONAL_SHIFT.DISTANCE, 1);
+    expect(host.sounds[DIMENSIONAL_SHIFT.SOUND]).toBeGreaterThanOrEqual(1);
+  });
+  it('lands on top of what stands 20 blocks ahead (a tree, a hill), never inside it', () => {
+    const host = vehicleHost({ type: car, at: { x: 0.5, y: 64, z: 0.5 }, fills: [{ from: [16, 64, -4], to: [24, 69, 4], id: 'minecraft:oak_leaves' }] });
+    host.slot(DIMENSIONAL_SHIFT.SLOT);
+    host.run(1);
+    const jumped = host.poses.find(p => p.x > 10)!;
+    expect(jumped.y).toBeCloseTo(70 + DIMENSIONAL_SHIFT.DROP_HEIGHT, 1);
+    host.run(40);
+    expect(host.entity.location.y).toBeCloseTo(70, 5);
+  });
+  it('a hover craft shifts too; a ship and a boat do not (ground vehicles only)', () => {
+    const hover = vehicleHost({ type: { ...car, mode: 'hover' }, at: { x: 0.5, y: 64 + HOVER.RIDE_HEIGHT, z: 0.5 } });
+    hover.run(2);
+    hover.slot(DIMENSIONAL_SHIFT.SLOT);
+    hover.run(1);
+    expect(hover.entity.location.x).toBeGreaterThan(15);
+    const ship = vehicleHost({ type: { mode: 'plane', noseReach: 2, halfWidth: 1.5, height: 1.5 }, at: { x: 0.5, y: 64, z: 0.5 } });
+    ship.slot(DIMENSIONAL_SHIFT.SLOT);
+    ship.run(5);
+    expect(ship.entity.location.x).toBeLessThan(2);
+    expect(ship.selected).toBe(DIMENSIONAL_SHIFT.SLOT);
+  });
+  it('waits for the ground there to load instead of dropping the car into the void', () => {
+    const host = vehicleHost({ type: car, at: { x: 0.5, y: 64, z: 0.5 }, unloadedBeyondX: 10 });
+    host.slot(DIMENSIONAL_SHIFT.SLOT);
+    host.run(8);
+    expect(host.entity.location.x).toBeLessThan(2);
+    expect(host.bars.some(b => /SHIFT/.test(b))).toBe(true);
+  });
+  it('one shift per touch, then a short cooldown', () => {
+    const host = vehicleHost({ type: car, at: { x: 0.5, y: 64, z: 0.5 } });
+    host.slot(DIMENSIONAL_SHIFT.SLOT);
+    host.run(1);
+    host.slot(DIMENSIONAL_SHIFT.SLOT);
+    host.run(1);
+    expect(host.entity.location.x).toBeCloseTo(0.5 + DIMENSIONAL_SHIFT.DISTANCE, 1);
+    host.run(DIMENSIONAL_SHIFT.COOLDOWN_TICKS);
+    host.slot(DIMENSIONAL_SHIFT.SLOT);
+    host.run(1);
+    expect(host.entity.location.x).toBeCloseTo(0.5 + 2 * DIMENSIONAL_SHIFT.DISTANCE, 1);
+  });
+});
+
+describe('a car sounds like a car (the user 2026-12-14: "weird sound effects" on the McLaren)', () => {
+  const car: ScriptedVehicleType = { mode: 'car', noseReach: 2, halfWidth: 1.2, height: 1.5 };
+  it('rolling off one-block steps is silent: no experience-orb ding on every landing', () => {
+    // Four one-block steps down along +x.
+    const host = vehicleHost({ type: car, at: { x: 0.5, y: 64, z: 0.5 }, fills: [{ from: [6, 63, -6], to: [200, 63, 6], id: 'minecraft:air' }, { from: [12, 62, -6], to: [200, 62, 6], id: 'minecraft:air' }, { from: [18, 61, -6], to: [200, 61, 6], id: 'minecraft:air' }] });
+    host.set(0, 1);
+    host.run(120);
+    expect(host.entity.location.y).toBeLessThan(62);
+    expect(Object.keys(host.sounds)).toEqual([]);
+  });
+  it('a boost whooshes instead of splashing; a big drop thumps', () => {
+    const host = vehicleHost({ type: car, at: { x: 0.5, y: 64, z: 0.5 }, fills: [{ from: [10, 58, -6], to: [40, 63, 6], id: 'minecraft:air' }] });
+    host.set(0, 1, true);
+    host.run(60);
+    const s = host.sounds;
+    expect(s['random.splash']).toBeUndefined();
+    expect(s['random.orb']).toBeUndefined();
+    expect(s[VEHICLE_SOUNDS.car.boost!.sound]).toBeGreaterThanOrEqual(1);
+    expect(s[VEHICLE_SOUNDS.car.landed!.sound]).toBe(1);
   });
 });
 
