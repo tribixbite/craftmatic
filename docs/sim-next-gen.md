@@ -975,6 +975,19 @@ running as a client.
 
 ## 8. Open questions for the user
 
+**Answered 2026-12-14 (the user):**
+1. **Block by block: YES.** The world must support building block by block (SIM-05), and later DISASSEMBLING a
+   LEGO set to build something larger - a bigger Hogwarts, a longer coaster track - starting with GROUPS of pieces
+   (sub-assemblies) rather than single bricks (SIM-06). So D4 changes: P4 carries block placing and breaking, and a
+   piece-group inventory follows it (the sources' sub-models - MPD sections, LXFML groups - and the coaster's track
+   pieces are the natural first groups). # TODO(sim-piece-groups): design the group inventory and its snap rule.
+2. **Bun server: fine for now** (D16 stands).
+3. **Third-party packs on a shared server: maybe, with the security concern.** D7 (script isolation) stays P6 and
+   gates it: no other author's pack runs on a shared server until scripts are isolated (a separate realm or process
+   per pack with a capability-limited API) and reviewed.
+
+The original questions:
+
 1. Is the standalone world's content ONLY packs the converter produces (plus
    a generated landscape), or should players also build block by block? It
    decides how much of a block-placing game P4 needs (D4 assumes the former,
