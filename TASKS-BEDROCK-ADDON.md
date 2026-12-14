@@ -38,7 +38,9 @@ Pack built and sent: `output/mclaren-7c70ad4d/42172-mclaren-p1.mcaddon` (sim 6/6
 regressions 0 failed / 53 not tested).
 Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14). Increment 1 DONE (`worldDigest`, engine-owned
 entity ids, `test/sim-digest.test.ts`). Increment 2 DONE (`web/src/sim/layers.ts`, `test/sim-layers.test.ts`, 15 listed
-violations). Next: increment 3 (state codec, save/restore: doc §7). Its section 8 asks the user
+violations). Increment 3 DONE (`core/save.ts`, `test/sim-save.test.ts`).
+Next: P1's journal, then the loopback GameServer/GameClient (P2, the walker as a client); SIM-05 block building and
+SIM-06 piece groups need their design in the doc first. Its section 8 asks the user
 three questions (block building? Bun multiplayer server? third-party packs on a shared server?).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed

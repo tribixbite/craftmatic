@@ -939,6 +939,16 @@ layer.
 
 ### Increment 3 - the state codec and whole-world save / restore
 
+**DONE 2026-12-14.** `web/src/sim/core/save.ts` (`saveWorld` / `restoreWorld`, format `cmw1`, L2: it builds a
+`Simulation`), with `SimEngine.entityCounter` / `adoptEntity`, `DynamicStore.exportState` / `importState` and
+`ScriptHost.exportWorldState` / `importWorldState` (time of day, world dynamic properties, saved structures). All
+five tests in `test/sim-save.test.ts` pass; "restore equals reopen" passed first time on its fixture (a scripted
+world whose memory is dynamic properties, a seated rider, a group-scaled cart), so it surfaced no hidden side-table
+state there - a world with figures, vehicles and rides is not yet tried (# TODO(state-slot)). Deviations: blocks are
+saved per dimension (a save-local palette + base64 Int32 cells), not per section with fflate; a pack without a uuid
+(test fixtures) is identified as `name:<name>`; entity components are saved as they are (a removed group can strip
+base components, so they are not derivable from the active groups).
+
 Why third: it is the first use of "state as data", it gives the judge save
 points, and replication (P2) reuses the same `EntityState` / `SectionState`.
 

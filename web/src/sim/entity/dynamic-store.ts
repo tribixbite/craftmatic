@@ -73,6 +73,22 @@ export class DynamicStore extends Map<string, unknown> {
     return `${sorted(super.entries())}|${packs.join('')}`;
   }
 
+  /** The store as plain data (`saveWorld`): the engine view's entries, and each pack's own values. */
+  exportState(): { shared: Array<[string, unknown]>; packs: Array<[string, Array<[string, unknown]>]> } {
+    return { shared: [...super.entries()], packs: [...this.byPack.entries()].filter(([, m]) => m.size).map(([p, m]) => [p, [...m.entries()]]) };
+  }
+
+  /** Replace the store with exported data (`restoreWorld`); holders are rebuilt from the packs' own values. */
+  importState(state: { shared: ReadonlyArray<readonly [string, unknown]>; packs: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, unknown]>]> }): void {
+    this.clear();
+    for (const [k, v] of state.shared) super.set(k, v);
+    for (const [pack, entries] of state.packs) {
+      const own = new Map<string, unknown>(entries.map(([k, v]) => [k, v]));
+      this.byPack.set(pack, own);
+      for (const k of own.keys()) { const h = this.holders.get(k) ?? new Set<string>(); h.add(pack); this.holders.set(k, h); }
+    }
+  }
+
   /** The keys pack `pack` sees. */
   keysFor(pack: string | undefined): string[] {
     if (pack === undefined) return [...super.keys()];

@@ -76,6 +76,13 @@ const EPOCH_MS = Date.UTC(2026, 8, 30, 12, 0, 0);
 /** Let every promise the tick started settle before the next tick. */
 const drain = (): Promise<void> => new Promise(r => (typeof setImmediate === 'function' ? setImmediate(r) : setTimeout(r, 0)));
 
+/** The host's saved world state (`ScriptHost.exportWorldState`). */
+export interface HostWorldState {
+  timeOfDay: number;
+  dynamic: ReturnType<DynamicStore['exportState']>;
+  structures: Array<{ name: string; size: Vec3; blocks: Array<[number, number, number, string, BlockStates]> }>;
+}
+
 export class ScriptHost implements FacadeHost {
   readonly timeline: Timeline;
   readonly scheduler: Scheduler;
@@ -254,6 +261,26 @@ export class ScriptHost implements FacadeHost {
 
   /** What a script's `Date.now()` answers at the current tick (the engine clock), for a world state that stamps a time. */
   scriptNow(): number { return EPOCH_MS + this.engine.tick * 50; }
+
+  /**
+   * What the host keeps that a world SAVES (`saveWorld`): the time of day, the world's dynamic properties and the
+   * structures scripts saved (blocks as permutation keys, never palette ids). Script state is not here (D10).
+   */
+  exportWorldState(): HostWorldState {
+    return {
+      timeOfDay: this.timeOfDay,
+      dynamic: this.worldDynamic.exportState(),
+      structures: [...this.savedStructures.entries()].map(([name, s]) => ({ name, size: { ...s.size }, blocks: s.blocks.map(([x, y, z, p]) => [x, y, z, p.typeId, { ...p.states }] as [number, number, number, string, BlockStates]) })),
+    };
+  }
+
+  /** Restore what `exportWorldState` wrote (before the scripts load). */
+  importWorldState(state: HostWorldState): void {
+    this.timeOfDay = state.timeOfDay;
+    this.worldDynamic.importState(state.dynamic);
+    this.savedStructures.clear();
+    for (const st of state.structures) this.savedStructures.set(st.name, { size: { ...st.size }, blocks: st.blocks.map(([x, y, z, t, states]) => [x, y, z, this.engine.palette.intern(t, states)] as [number, number, number, Permutation]) });
+  }
 
   playerState(sim: SimEntity): PlayerExtra {
     let s = this.players.get(sim);

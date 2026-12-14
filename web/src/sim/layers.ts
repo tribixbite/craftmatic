@@ -24,6 +24,8 @@ export const FILE_LAYERS: Readonly<Record<string, Layer>> = {
   'core/engine.ts': 1, 'core/digest.ts': 1,
   // The assembler: engine + physics + the Bedrock mock.
   'core/simulation.ts': 2,
+  // Whole-world save / restore: it builds a Simulation and reads the host's state.
+  'core/save.ts': 2,
   // The phone's screen and its scripted touches are the device model, not controls.
   'input/screen.ts': 2, 'input/device-script.ts': 2, 'input/scheme.ts': 2,
 };

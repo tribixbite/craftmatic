@@ -72,6 +72,18 @@ export class SimEngine {
    * counter in entity.ts is only the fallback for an entity constructed outside an engine.
    */
   private entityNumber = 1;
+  /** The next entity number (`saveWorld` / `restoreWorld`: a restored world's next spawn gets the id the original's would). */
+  get entityCounter(): number { return this.entityNumber; }
+  set entityCounter(n: number) { this.entityNumber = n; }
+  /**
+   * Put an entity back into the world as it was SAVED (sim/core/save.ts `restoreWorld`): no spawn event, no
+   * `minecraft:entity_spawned` (its groups and components are restored as they were), a player into `players`.
+   */
+  adoptEntity(e: SimEntity): void {
+    if (this.entities.has(e.id)) throw new Error(`adoptEntity: an entity ${e.id} already exists`);
+    this.entities.set(e.id, e);
+    if (e.isPlayer) this.players.push(e);
+  }
   private nextEntityId(isPlayer: boolean): string {
     const n = this.entityNumber++;
     return isPlayer ? `-${4294967295 - n}` : String(n * 17 + 4294967296);
