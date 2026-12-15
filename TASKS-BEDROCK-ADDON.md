@@ -29,10 +29,12 @@ Parallel agents append ONE section each at the end of this file.
     VEH-22 still needs the user's ear.
   - 11390 PASS: dragon grounded, Goku laps in 26.5 s and swoops to the base once a lap; a tap summons the Nimbus and
     seats the rider on it (Creative, timed teleport); Jump climbs; sneak floats down. NOT achieved in Survival by adb:
-    the swoop's low pass is brief and Goku moves past faster than adb taps land. TODO(swoop-dwell): hold the companion
-    a few seconds at the swoop's bottom so a child's tap lands.
-  - 11388 PASS: grounded on all four sides, 17 figures walk. Its arched gate did not open on tap at 3 and 8 blocks:
-    unverified whether it is a hinged leaf (TODO: read the pack's interactives list for 11388).
+    the swoop's low pass is brief and Goku moves past faster than adb taps land. FIXED offline 5fd6db89: a swooping
+    lap holds 3 s at its lowest point (`RIDE.ORBIT_DWELL_TICKS`); device recheck = a Survival tap on Goku at the hold.
+  - 11388 PASS: grounded on all four sides, 17 figures walk. The black arched gate tapped is NOT a hinged part: the
+    pack's leaves (`_drawn_floor.ts <pack> door --world`) are Doors 1-3 = three 5032 fence doors in a row on the upper
+    gallery 4.7-7.2 blocks up, Doors 4/6 (80683) and 5 (60616a) at street level 1.4 up, Door 7 and Gate 1 (60621) higher;
+    `_ix_tap_probe.ts --reach=3` opens and closes all 22 moving parts. Device recheck optional (Door 4/6 from the street).
   - 21065 at 400 %: whole building at 30 and 40 blocks from its near edge, only the lower part at 50-65, nothing at
     80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
     culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.

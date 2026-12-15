@@ -693,6 +693,43 @@ The simulator's current job is protected by construction, not by intention:
    replay files (inputs + digests) as device-round artefacts, and the
    walker showing exactly what a network client would see.
 
+### 3.10 Building: blocks, then piece groups (SIM-05, SIM-06)
+
+The user (2026-12-14): the world supports building block by block, and later taking a LEGO set APART to build
+something larger - a bigger Hogwarts, a longer coaster track - starting with GROUPS of pieces, not single bricks.
+
+**Blocks (SIM-05, P4).** Nothing new below L2: `setBlock` is already a journalled engine write (`WriteLog`,
+increment 1), so a placed or broken block is saved (D9), digested and replicated like any script's write. What P4
+adds is the player's side: an `input/build.ts` intent (`place {dimension, cell, face, block}` / `break {cell}`)
+that the server validates - reach (the device's ~5 blocks in Survival, measured before it is a constant), the
+cell is air (place) or not bedrock (break), the player's own box is not inside the new block - and then writes.
+The client predicts the write and rolls it back on refusal (P2's prediction rule). An inventory is a state slot
+(`slots.inventory`, D10 keeps it out of scripts); Creative skips it.
+
+**Piece groups (SIM-06, after P4).** A group is a sub-assembly lifted whole out of a placed set, carried, and
+snapped into a new build. Decisions:
+- **D17: a group is the SOURCE's own sub-model**, never a geometric cut: an MPD section, an LXFML `<Group>` or
+  sub-build, a coaster's track piece (`coaster-track.ts` already names each). The source's builder chose those
+  boundaries, so a group is something a child recognises (a tower, a wall, a car). A model with no sub-models
+  offers its connectivity components (`auditConnectivity`) as the fallback, flagged as guessed.
+- **D18: a group carries its parts, not voxels.** `{ id, source: {set, path}, parts: PartRef[], connectors }`, its
+  geometry compiled by the same entity compiler as the shell (`ldraw-entity-compiler.ts`), so a lifted tower draws
+  exactly as it did in the set. Disassembly removes the group's parts from the placed shell (a re-compile of the
+  chunks it touched: the lattice chunks, `splitStaticShell`) and their colliders (`buildColliderGrid` over the rest).
+- **D19: the snap rule is the stud lattice plus the connector table.** A group is placed on the lattice of the
+  build it joins - 20 LDU across, 8 LDU up, a quarter turn about y - and is ACCEPTED only where at least one of its
+  connectors (studs, anti-studs and the LDCad attachment points `attachment-snaps.ts` already carries for 413
+  parts) meets a free opposite connector within the audit's tolerance (TOL 8 LDU, |cos| > 0.95), and its parts
+  overlap none already there. That is the physical-validity verifier of the ROADMAP applied at build time: a
+  child cannot float a tower in mid-air, and a snap that the table cannot judge (a part without connectors) is
+  refused with its reason rather than guessed.
+- **D20: a built creation is a new source.** Its parts list is written as an LDraw MPD (each group a section),
+  so the exporter, the viewer, the Bedrock pack and the judge all read it as they read any set.
+
+Measure first: lifting a group re-compiles shell chunks - the cost per lift on a 10k-part set is a P0-style
+number before D18 is final. # TODO(sim-piece-groups): the group index per set (which of the 21k sources carry
+sub-models, and how many parts a typical group has), then the lift / carry / snap prototype on 10261's track.
+
 ## 4. Phased plan
 
 Each phase lists what is reused and what is written, and its exit test. A
@@ -990,7 +1027,7 @@ running as a client.
    LEGO set to build something larger - a bigger Hogwarts, a longer coaster track - starting with GROUPS of pieces
    (sub-assemblies) rather than single bricks (SIM-06). So D4 changes: P4 carries block placing and breaking, and a
    piece-group inventory follows it (the sources' sub-models - MPD sections, LXFML groups - and the coaster's track
-   pieces are the natural first groups). # TODO(sim-piece-groups): design the group inventory and its snap rule.
+   pieces are the natural first groups). Design: section 3.10 (D17-D20).
 2. **Bun server: fine for now** (D16 stands).
 3. **Third-party packs on a shared server: maybe, with the security concern.** D7 (script isolation) stays P6 and
    gates it: no other author's pack runs on a shared server until scripts are isolated (a separate realm or process
