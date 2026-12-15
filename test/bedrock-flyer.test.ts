@@ -211,8 +211,8 @@ describe('the orbit ride runtime', () => {
    * orbit seat of the pack's own companion-seat type with its path, a cloud car of the
    * pack's own mount-car type beside it, and one figure of the rider type nearby.
    */
-  function world(options: { seated?: boolean } = {}) {
-    const path = [{ x: 10, y: 20, z: 0 }, { x: 0, y: 21, z: 10 }, { x: -10, y: 20, z: 0 }, { x: 0, y: 19, z: -10 }];
+  function world(options: { seated?: boolean; path?: Array<{ x: number; y: number; z: number }> } = {}) {
+    const path = options.path ?? [{ x: 10, y: 20, z: 0 }, { x: 0, y: 21, z: 10 }, { x: -10, y: 20, z: 0 }, { x: 0, y: 19, z: -10 }];
     const h = simHost({
       script: ridesScript({ seatType: 'craftmatic:t_ride', rides: [{ kind: 'orbit', carType: 'craftmatic:t_car', seatType: 'craftmatic:t_orbit', riderType: 'craftmatic:t_fig1' }], constants: RIDE }),
       entities: { 'craftmatic:t_orbit': companionSeatBehavior('t_orbit') as Record<string, unknown>, 'craftmatic:t_car': mountCarBehavior('t_car', { width: 1, height: 0.5 }) as Record<string, unknown>, 'craftmatic:t_fig1': FIGURE_TYPE },
@@ -252,6 +252,30 @@ describe('the orbit ride runtime', () => {
     expect(w.riders).toHaveLength(0);
     w.run(RIDE.ORBIT_RESEAT_TICKS + 1);
     expect(w.riders).toEqual([w.figure]);
+  });
+
+  /** The longest run of consecutive ticks the seat stood still at the path's first point, over `ticks`. */
+  function longestHoldAtStart(w: ReturnType<typeof world>, ticks: number): number {
+    const p0 = w.path[0]!;
+    let run = 0, best = 0;
+    for (let k = 0; k < ticks; k++) {
+      w.run(1);
+      const l = w.seat.location;
+      run = Math.hypot(l.x - p0.x, l.y - p0.y, l.z - p0.z) < 1e-6 ? run + 1 : 0;
+      best = Math.max(best, run);
+    }
+    return best;
+  }
+
+  it('holds still at the bottom of its swoop for ORBIT_DWELL_TICKS each lap, so a child taps it (Saga 14a: Goku passed too fast)', () => {
+    // The flyer's swooping lap starts at its lowest point (orbitPathLdu): here 3 blocks under the rest of the loop.
+    const w = world({ seated: true, path: [{ x: 10, y: 18, z: 0 }, { x: 0, y: 21, z: 10 }, { x: -10, y: 21, z: 0 }, { x: 0, y: 21, z: -10 }] });
+    // The lap is ~58 blocks at 3 blocks/s, ~390 ticks: two laps' worth of ticks pass the start at least once.
+    expect(longestHoldAtStart(w, 900)).toBeGreaterThanOrEqual(RIDE.ORBIT_DWELL_TICKS);
+  });
+
+  it('never holds on a lap whose start is not its lowest point (no swoop: a plain orbit keeps moving)', () => {
+    expect(longestHoldAtStart(world({ seated: true }), 900)).toBeLessThanOrEqual(1);
   });
 
   it('serialises into a module that names only Script API globals', () => {

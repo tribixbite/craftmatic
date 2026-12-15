@@ -126,6 +126,12 @@ export const RIDE = {
   LIFT_SPEED: 1.5,
   /** Speed of a companion's orbit, blocks/s at 100 %: a stroll's pace, so a child can watch and follow it. */
   ORBIT_SPEED: 3,
+  /**
+   * Ticks a swooping orbit HOLDS at the bottom of its swoop each lap (3 s): Saga round 14a's taps on 11390's Goku
+   * never landed in Survival, because the low pass went by at 3 blocks/s. A lap whose first point is its lowest
+   * (bedrock-flyer.ts `orbitPathLdu` starts the swoop there) waits there before going round again; a plain lap never does.
+   */
+  ORBIT_DWELL_TICKS: 60,
   /** An orbit seat with nobody on it looks this far (blocks at 100 %) for its own figure to put back on. */
   ORBIT_RESEAT_REACH: 8,
   /** Ticks between two re-seat attempts (a figure a player is holding on to is not fought for every tick). */
@@ -523,6 +529,8 @@ function ridesRuntime(config: RideRuntimeConfig, body?: ColliderBodyProbe, hop?:
     seat: any; rider: any; kind: string; path: P[]; lens: number[]; s: number; end: number; v: number; f: number; car?: any; carOffset?: P; target?: number; exit?: P; done?: number; home?: P;
     /** An orbit: the loop never ends, and its figure type is put back on when it is off. */
     loop?: boolean; riderType?: string; reseatAt?: number;
+    /** An orbit that holds at its first point each lap (`ORBIT_DWELL_TICKS`), and the ticks it has left to hold. */
+    dwells?: boolean; holdTicks?: number;
   }
   const running = new Map<string, Run>();
   const read = (e: any, key: string): any => { try { return e.getDynamicProperty(key); } catch { return undefined; } };
@@ -562,9 +570,11 @@ function ridesRuntime(config: RideRuntimeConfig, body?: ColliderBodyProbe, hop?:
     if (pts.length < 3) return;
     const path = [...pts, pts[0]!];
     const lens = lengths(path);
+    // A swooping lap starts at its lowest point: it holds there each lap so a child on the ground can tap its figure.
+    const dwells = pts.every((q: { y: number }) => q.y >= pts[0]!.y - 1e-6) && pts.some((q: { y: number }) => q.y > pts[0]!.y + 1e-6);
     const car = ride.carType ? findCar(seat, index, ride.carType) : undefined;
     const carOffset = car ? { x: car.location.x - seat.location.x, y: car.location.y - seat.location.y, z: car.location.z - seat.location.z } : undefined;
-    running.set(seat.id, { seat, rider: undefined, kind: 'orbit', path, lens, s: 0, end: lens[lens.length - 1]!, v: R.ORBIT_SPEED * f, f, car, carOffset, loop: true, ...(ride.riderType ? { riderType: ride.riderType } : {}), reseatAt: 0 });
+    running.set(seat.id, { seat, rider: undefined, kind: 'orbit', path, lens, s: 0, end: lens[lens.length - 1]!, v: R.ORBIT_SPEED * f, f, car, carOffset, loop: true, ...(ride.riderType ? { riderType: ride.riderType } : {}), reseatAt: 0, dwells, holdTicks: 0 });
   };
   /** Orbit seats placed (or reloaded) since the last scan, in every dimension a player is in. */
   const adoptOrbits = (): void => {
@@ -686,8 +696,12 @@ function ridesRuntime(config: RideRuntimeConfig, body?: ColliderBodyProbe, hop?:
       if (!valid) { running.delete(run.seat.id); continue; }
       if (run.loop) {
         // An orbit: round and round; the seat faces along the loop and so does the figure on it.
-        run.s += run.v / 20;
-        if (run.s >= run.end) run.s -= run.end;
+        if ((run.holdTicks ?? 0) > 0) run.holdTicks!--;
+        else {
+          run.s += run.v / 20;
+          // Back at the start: a swooping lap holds there (exactly at its first point); a plain one carries on.
+          if (run.s >= run.end) { if (run.dwells) { run.s = 0; run.holdTicks = R.ORBIT_DWELL_TICKS; } else run.s -= run.end; }
+        }
         const { p, yaw } = atLoop(run.path, run.lens, run.s, R.ORBIT_YAW_CHORD * run.f);
         try { run.seat.tryTeleport(p, { keepVelocity: false, checkForBlocks: false, rotation: { x: 0, y: yaw } }); } catch { /* unloaded: hold */ }
         if (run.car && run.carOffset) { try { run.car.tryTeleport({ x: p.x + run.carOffset.x, y: p.y + run.carOffset.y, z: p.z + run.carOffset.z }, { keepVelocity: false, checkForBlocks: false, rotation: { x: 0, y: yaw } }); } catch { /* unloaded */ } }

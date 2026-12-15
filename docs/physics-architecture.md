@@ -1539,6 +1539,7 @@ literal inside a function body (`§` marks the number).
 | `RIDE.SLIDE_RETURN_TICKS` | `web/src/engine/bedrock-rides.ts` | 10 | ticks | The seat waits half a second at the foot, so the rider is clear before it returns to the top. |
 | `RIDE.LIFT_SPEED` | `web/src/engine/bedrock-rides.ts` | 1.5 | blocks/s | A storey of a minifig dollhouse (8 bricks, 3.6 blocks) in about 2.4 s: a lift, not a launch. |
 | `RIDE.ORBIT_SPEED` | `web/src/engine/bedrock-rides.ts` | 3 | blocks/s at 100 % | A companion's lap: under the player's 4.3 walk, so a child can watch it go by and follow it; a 20-block-radius lap takes ~40 s. Scaled by the wand factor like the other rides. |
+| `RIDE.ORBIT_DWELL_TICKS` | `web/src/engine/bedrock-rides.ts` | 60 | ticks | A swooping lap (first point its lowest) holds there 3 s each lap so a child's tap on the companion lands: Saga round 14a's Survival taps on 11390's Goku missed the 3 blocks/s low pass. A plain lap never holds. |
 | `RIDE.ORBIT_RESEAT_REACH` | `web/src/engine/bedrock-rides.ts` | 8 | blocks at 100 % | An orbit seat with nobody on it looks this far for its own figure type; the figure is unique to the mount, so the search cannot take another. |
 | `RIDE.ORBIT_RESEAT_TICKS` | `web/src/engine/bedrock-rides.ts` | 40 | ticks | Two seconds between re-seat attempts: a figure a player is holding on to is not fought for every tick. |
 | `RIDE.ORBIT_ADOPT_TICKS` | `web/src/engine/bedrock-rides.ts` | 20 | ticks | A placed or reloaded orbit seat is found and started within a second. |
