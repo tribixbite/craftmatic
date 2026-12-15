@@ -245,17 +245,13 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Side findings: `/testfor <set>_shell` finds nothing (shells are `_shell_c<ix>_<iy>_<iz>` chunks: use a chunk id in
   briefs); 77092's first "Place now" placed nothing (retry worked, cause unknown); 12 new pack folders left on the
   phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
-- SENT 2026-12-10 (replaces the 12-06 and 12-01 shares): all 44 favourites at 6fc4de75 with face art,
-  `output/share-2026-12-10-6fc4de75/craftmatic-favourites-6fc4de75-part{1,2}of2.zip` (22.1 + 21.4 MiB; sha256
-  c4774bb3… / aae9de98…; PACKS.md, SHA256SUMS, `faces-and-grounded-vs-12-06.txt` from `compare.py` there). Build
-  `output/fav-all-6fc4de75/`: sim 292 scenarios **0 failed**, nothing unmodelled (model-grounded 3 packs -> 0: 71040,
-  77092, 910047 fixed); regressions 56 / 0 failed / 27 not tested (non-favourites; sim.ts exits 1 when any case is
-  not tested); face textures 224 -> 242 (10316 3 -> 16; more in 5, fewer in none). The sweep DIED TWICE silently on
-  10303 (exit 1, no message, parent + child gone): this PC at its memory COMMIT limit (C:\llm\memory-guard.log 85-89 %,
-  the export ~36 GB); 10303 built alone (`output/dbg-10303-1210/`) and adopted, then `--keep` resumed. Pack NAMES are
-  unchanged from 12-06 (pipeline stamp acd6d2b6; only sources changed) - versions are newer, so imports replace. The
-  12-06 share's `faces-vs-12-01.txt` read "0 -> 0" (run from the wrong cwd); its PACKS.md numbers were right. Not on
-  a device yet.
+- SENT 2026-12-15 (replaces the 12-10 share): all 44 favourites at 5cd7264e with face art + the official 11390
+  (`bun scripts/new-set.ts 11390 --out output/new-11390-5cd7264e`), `output/share-2026-12-15-5cd7264e/
+  craftmatic-favourites-5cd7264e-part{1,2}of2.zip` (PACKS.md, SHA256SUMS of 45 packs, split.py, faces-and-grounded-vs-12-10.txt;
+  unzip-verified). Pack names stamp 5fd6db89. Sim 292 scenarios 0 failed, 11390 7/0; regressions 56 / 0 failed / 27
+  not tested (needs `--scenario=regressions --new=<dir>`; exits 1 on not-tested); faces 242 -> 242; grounded FAIL 0.
+  The sweep ran through (no memory-limit death this time). compare.py reads the sim's TEXT output (`*-sim.log`), not
+  the `--md` table. Device rechecks still open: 11390 Survival tap on Goku at the swoop hold; VEH-22 sounds by ear.
   10316 faces DONE 2026-12-07 (clego index republished, `output/fix-10316-faces/EDITS.txt`): 17 heads given their
   Rebrickable-matched BrickLink prints, 10 new face arts in `output/faces-art-1115`; rebuilt pack face sheets 3 -> 15,
   sim 7/7. With Merry's new art (3626pb2679): `output/fix-10316-faces/packs2/` 16 face sheets, sim 7/7, SENT
