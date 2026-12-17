@@ -26,7 +26,7 @@ import type { SimEntity } from '../entity/entity.js';
 import { quirkValue } from '../quirks/registry.js';
 import { PLAYER_EYE_HEIGHT, PLAYER_HEIGHT, PLAYER_WIDTH, TICKS_PER_SECOND, moveBox, tickPlayer } from './body.js';
 import type { VoxelWorld } from '../world/voxel-world.js';
-import { stickToWorld, type ControlState } from '../input/controls.js';
+import { stickToWorld, type ControlState, type PlayerControls } from '../input/controls.js';
 import { hasEffect, stateOf, trackFall, wrapDeg } from './shared.js';
 import { applyPendingDrag } from '../input/drag.js';
 
@@ -150,6 +150,23 @@ function snapNewRiders(en: SimEngine, seatedOn: Map<string, { mount: string; tic
 }
 
 /** Install the player, mount and rider systems on an engine; the controls are the input module's. */
+/**
+ * One tick of a WALKING player (not riding, not flying, in a loaded column) under held controls: pushed out of any
+ * block it stands inside, the stick turned into the world by its yaw, then `tickPlayer`; its location, velocity and
+ * ground flag are written back. Returns whether the move decided an auto-jump for the next tick. The players system
+ * runs it on the server's players; a `GameClient` runs it on a detached copy of its own player to PREDICT its walk
+ * (runtime/client.ts), so the two can only agree if both call this one function.
+ */
+export function walkPlayerTick(world: VoxelWorld, p: SimEntity, c: PlayerControls, autoJumpPending: boolean): boolean {
+  pushOutOfBlocks(p, world);
+  const move = stickToWorld(c, p.rotation.y);
+  const r = tickPlayer(world, { ...stateOf(p), autoJumpPending }, { move, jump: c.jump, sneak: c.sneak, sprint: c.sprint, slowFalling: hasEffect(p, 'slow_falling'), autoJump: !!c.autoJump });
+  p.location = { x: r.state.x, y: r.state.y, z: r.state.z };
+  p.velocity = { x: r.state.vx, y: r.state.vy, z: r.state.vz };
+  p.onGround = r.state.onGround;
+  return !!r.state.autoJumpPending;
+}
+
 export function installPlayerSystems(engine: SimEngine, controls: ControlState): void {
   /** Players whose last move decided an auto-jump (`PlayerControls.autoJump`): they jump on the next tick. */
   const autoJumpPending = new Map<string, boolean>();
@@ -178,14 +195,8 @@ export function installPlayerSystems(engine: SimEngine, controls: ControlState):
         if (!world.isLoaded(p.location.x, p.location.z)) continue;
         // A flying player hangs where it is (SimEntity.flying; its flight movement is not modelled).
         if (p.flying) { p.velocity = { x: 0, y: 0, z: 0 }; p.onGround = false; p.fall = undefined; continue; }
-        pushOutOfBlocks(p, world);
-        const move = stickToWorld(c, p.rotation.y);
         // Auto-jump decides after a move and jumps on the next tick: the decision is carried between ticks here.
-        const r = tickPlayer(world, { ...stateOf(p), autoJumpPending: autoJumpPending.get(p.id) ?? false }, { move, jump: c.jump, sneak: c.sneak, sprint: c.sprint, slowFalling: hasEffect(p, 'slow_falling'), autoJump: !!c.autoJump });
-        if (r.state.autoJumpPending) autoJumpPending.set(p.id, true); else autoJumpPending.delete(p.id);
-        p.location = { x: r.state.x, y: r.state.y, z: r.state.z };
-        p.velocity = { x: r.state.vx, y: r.state.vy, z: r.state.vz };
-        p.onGround = r.state.onGround;
+        if (walkPlayerTick(world, p, c, autoJumpPending.get(p.id) ?? false)) autoJumpPending.set(p.id, true); else autoJumpPending.delete(p.id);
         trackFall(en, p);
       }
     },

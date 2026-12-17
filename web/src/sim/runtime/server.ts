@@ -11,7 +11,7 @@
  * input actions (# TODO(net-actions): the server re-does each pick from the ray, input/touch.ts), resuming a player
  * by token, a wall-clock pump (the caller ticks).
  */
-import { PROTOCOL, type ClientMessage, type PlayerInput, type ServerMessage, type Transport } from '../net/protocol.js';
+import { PROTOCOL, controlsOfInput, lookOfInput, type ClientMessage, type PlayerInput, type ServerMessage, type Transport } from '../net/protocol.js';
 import { recordJournal, type TickJournal } from '../core/journal.js';
 import { saveWorld } from '../core/save.js';
 import { FLAT_GROUND_Y } from '../world/voxel-world.js';
@@ -46,9 +46,6 @@ interface Session {
   saveTick: number;
   saveSentAt: number;
 }
-
-/** A finite number clamped to [lo, hi] (anything else is `fallback`). */
-const clampNum = (v: unknown, lo: number, hi: number, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
 
 /** The authoritative world and its clients. */
 export class GameServer {
@@ -110,11 +107,8 @@ export class GameServer {
     for (const s of this.sessions) {
       const i = s.queue.shift();
       if (!i || !s.player?.valid) continue;
-      this.sim.controls.set(s.player.id, {
-        forward: clampNum(i.forward, -1, 1), strafe: clampNum(i.strafe, -1, 1),
-        jump: i.jump === true, sneak: i.sneak === true, sprint: i.sprint === true, autoJump: i.autoJump === true,
-      });
-      s.player.rotation = { x: clampNum(i.pitch, -90, 90, s.player.rotation.x), y: clampNum(i.yaw, -1e6, 1e6, s.player.rotation.y) };
+      this.sim.controls.set(s.player.id, controlsOfInput(i));
+      s.player.rotation = lookOfInput(i, s.player.rotation);
       s.appliedSeq = i.seq;
     }
   }

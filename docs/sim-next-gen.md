@@ -1048,8 +1048,20 @@ Not yet (each a TODO in the files): interest management (`net-interest`: every c
 prediction (`net-predict`, exit b), interpolation (`net-interp`), taps / holds / forms (`net-actions`), the walker as
 a client (exit c), a wall-clock pump, the Bun WebSocket host (SIM-07).
 
-After these five: own-player prediction (D13), then the walker running as a `GameClient` (P2 exit c), the first
-increment a user can see.
+### Increment 6 - own-player prediction (D13, P2 exit b)
+
+**DONE 2026-12-16.** The players system's walking step is one exported function, `walkPlayerTick`
+(physics/player-systems.ts); the validated input-to-controls mapping is `controlsOfInput` / `lookOfInput`
+(net/protocol.ts). `GameClient` walks a detached copy of its own player ahead of the server with both, records the
+prediction per input, and on each acknowledgement compares it with the server's player (`corrections`), rebases and
+replays the unacknowledged inputs. `test/sim-net.test.ts`: a walk with a jump every 12 ticks over a one-block step at
+0 / 2 / 5 ticks of delay has ZERO corrections over 90+ acknowledged inputs, and the drawn self equals the server once
+it stands; with 10 % loss it agrees again once its inputs are acknowledged. A prediction that ignores Jump gives 5
+corrections (checked by hand). Not predicted: riding or flying players; the auto-jump decision is not replicated
+(`TODO(net-predict-autojump)`); a server tick with no queued input repeats the held controls, which the client cannot
+know in advance (corrections under loss).
+
+After these six: the walker running as a `GameClient` (P2 exit c), the first increment a user can see.
 
 ## 8. Open questions for the user
 

@@ -14,6 +14,7 @@
  */
 import type { WorldSave } from '../core/save.js';
 import type { TickJournal } from '../core/journal.js';
+import type { PlayerControls } from '../input/controls.js';
 
 /** The protocol version both ends must speak. */
 export const PROTOCOL = 1;
@@ -47,4 +48,23 @@ export interface Transport {
   send(m: unknown): void;
   onMessage(fn: (m: unknown) => void): void;
   close(): void;
+}
+
+/** A finite number clamped to [lo, hi] (anything else is `fallback`). */
+const clampNum = (v: unknown, lo: number, hi: number, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+
+/**
+ * The held controls an input means, validated (stick values clamped to [-1, 1], buttons strictly boolean). The
+ * server applies these; a client predicting its own walk applies the SAME function to the same input.
+ */
+export function controlsOfInput(i: PlayerInput): PlayerControls {
+  return {
+    forward: clampNum(i.forward, -1, 1), strafe: clampNum(i.strafe, -1, 1),
+    jump: i.jump === true, sneak: i.sneak === true, sprint: i.sprint === true, autoJump: i.autoJump === true,
+  };
+}
+
+/** The look an input asks for (pitch clamped to ±90; a non-number keeps the previous value). */
+export function lookOfInput(i: PlayerInput, prev: { x: number; y: number }): { x: number; y: number } {
+  return { x: clampNum(i.pitch, -90, 90, prev.x), y: clampNum(i.yaw, -1e6, 1e6, prev.y) };
 }

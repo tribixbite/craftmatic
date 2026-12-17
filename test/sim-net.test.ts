@@ -11,6 +11,7 @@ import { worldDigest } from '../web/src/sim/core/digest.js';
 import { loopbackPair } from '../web/src/sim/net/loopback.js';
 import { GameServer, MAX_BACKLOG_TICKS, RESYNC_RETRY_TICKS } from '../web/src/sim/runtime/server.js';
 import { GameClient } from '../web/src/sim/runtime/client.js';
+import { stickToWorld } from '../web/src/sim/input/controls.js';
 
 const WALK = { forward: 1, strafe: 0, jump: false, sneak: false, sprint: false, autoJump: false, yaw: 45, pitch: 0 };
 const STAND = { ...WALK, forward: 0 };
@@ -94,5 +95,41 @@ describe('GameServer / GameClient over a loopback (sim next gen, P2 first cut)',
     other.advance(); // the hello reaches the server
     other.advance(); // the refusal reaches the client
     expect(reason).toContain('protocol 99');
+  });
+});
+
+describe('own-player prediction (sim next gen P2, D13)', () => {
+  /** A walk at yaw 45 with a jump every 12 ticks, over a one-block step laid across the path. */
+  const walkWithStep = (delay: number, loss: number) => {
+    const ses = session(delay, loss);
+    const dir = stickToWorld({ forward: 1, strafe: 0 }, WALK.yaw);
+    const l = Math.hypot(dir.x, dir.z);
+    // The step: a row of blocks across the path 3 blocks ahead of the spawn, one block high on the ground (y 64).
+    for (let k = -2; k <= 2; k++) {
+      const x = Math.floor(6.5 + dir.x / l * 3 - dir.z / l * k), z = Math.floor(-6.5 + dir.z / l * 3 + dir.x / l * k);
+      ses.h.setBlock(x, 64, z, 'minecraft:stone');
+    }
+    for (let t = 0; t < 70; t++) ses.step({ ...WALK, jump: t % 12 === 6 });
+    // Standing (a client samples every frame) until the slide has stopped on both and the last input is acknowledged.
+    for (let t = 0; t < 2 * delay + 40; t++) ses.step(STAND);
+    return ses;
+  };
+
+  for (const delay of [0, 2, 5]) {
+    it(`delay ${delay}: no loss, every acknowledged input was predicted exactly (zero corrections)`, () => {
+      const { client, server, net } = walkWithStep(delay, 0);
+      expect(client.predictionsChecked).toBeGreaterThan(90);
+      expect(client.corrections).toBe(0);
+      // The walk climbed the step (a jump got it up one block at some point).
+      const me = server.playerOf(net.server)!;
+      expect(Math.hypot(me.location.x - 6.5, me.location.z + 6.5)).toBeGreaterThan(4);
+      expect(client.predictedSelf()!.location).toEqual(me.location);
+    });
+  }
+
+  it('with 10 % loss the prediction is corrected where the server had to hold an input, and agrees once inputs are acknowledged', () => {
+    const { client, server, net } = walkWithStep(2, 0.1);
+    expect(client.predictionsChecked).toBeGreaterThan(20);
+    expect(client.predictedSelf()!.location).toEqual(server.playerOf(net.server)!.location);
   });
 });

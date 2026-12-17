@@ -59,10 +59,11 @@ off a kerb (silent). Unmeasured: fall damage to the seated rider on a 3-block dr
 Pack built and sent: `output/mclaren-7c70ad4d/42172-mclaren-p1.mcaddon` (sim 6/6 pass, vehicle course 7/9 as before,
 regressions 0 failed / 53 not tested).
 Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14; the user's answers in §8 and REQUIREMENTS SIM-05..07).
-Increments 1-5 DONE (section 7 of the doc): `worldDigest`, the layer gate, `saveWorld`/`restoreWorld`, the tick journal
+Increments 1-6 DONE (section 7 of the doc): `worldDigest`, the layer gate, `saveWorld`/`restoreWorld`, the tick journal
 (`core/journal.ts`, 2026-12-16) and the P2 first cut (`net/`, `runtime/server.ts`, `runtime/client.ts`: a replica
 moved only by journals, equal digest every tick at 0/2/5 ticks delay and 10 % loss, `test/sim-net.test.ts`).
-Next: own-player prediction (D13, `TODO(net-predict)`), then the walker as a `GameClient` (P2 exit c); then
+Increment 6 DONE: own-player prediction (`walkPlayerTick` shared by server and client; 0 corrections at 0-5 ticks delay).
+Next: the walker as a `GameClient` (P2 exit c: `web/src/ui/addon-sim-worker.ts` hosts `GameServer`); then
 `TODO(sim-piece-groups)` (SIM-06: a group index per set, a prototype on 10261's track).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
