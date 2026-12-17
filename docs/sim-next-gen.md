@@ -1032,9 +1032,24 @@ server's entity count makes it measurable); host world state (time, world dynami
 hotbar-only changes are not journalled, as they are not in the digest (# TODO(journal-host)). The fixture world is
 shared with the save tests (`test/_sim-world-fixture.ts`).
 
-After these four: the loopback `GameServer` /
-`GameClient` (P2), which is the first increment a user can see - the walker
-running as a client.
+### Increment 5 - P2 first cut: server and client over a loopback
+
+**DONE 2026-12-16.** `net/protocol.ts` (`hello` / `input` / `ack`; `welcome` / `snap` / `resync` / `refused`;
+`Transport`), `net/loopback.ts` (an in-process pair with a delay in ticks, a seeded loss rate and JSON copies),
+`runtime/server.ts` (`GameServer`: input phase - one queued input per client per tick, stick values clamped, look
+absolute - then the world's tick, then one `snap` per client carrying EVERY journal it has not acknowledged) and
+`runtime/client.ts` (`GameClient`: a replica restored with `scripts: false`, moved only by journals; numbered inputs
+resent until acknowledged). `test/sim-net.test.ts`: at 0 / 2 / 5 ticks of delay, with and without 10 % loss, every
+tick the replica reaches has the server's digest at that tick, and it catches up to within the round trip.
+Found by the loss cases and fixed: a lost `hello` or `welcome` stalled the client for good (the client now repeats
+its hello until a world arrives; a repeated hello gets the world again as the same player), and a lost `resync` stalled
+it until the backlog overflowed again (an unacknowledged whole save is re-sent every `RESYNC_RETRY_TICKS`).
+Not yet (each a TODO in the files): interest management (`net-interest`: every client gets the whole world), own-player
+prediction (`net-predict`, exit b), interpolation (`net-interp`), taps / holds / forms (`net-actions`), the walker as
+a client (exit c), a wall-clock pump, the Bun WebSocket host (SIM-07).
+
+After these five: own-player prediction (D13), then the walker running as a `GameClient` (P2 exit c), the first
+increment a user can see.
 
 ## 8. Open questions for the user
 

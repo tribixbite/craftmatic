@@ -27,10 +27,9 @@ Parallel agents append ONE section each at the end of this file.
     touch 0.3 s later ignored, 3 s later shifted again, 10/10 hearts (`shift1a.jpg`), the cliff refusal line on a
     40-high wall (`refuse1.jpg`). Not seen: the drop itself, the unloaded refusal. Sounds NOT TESTED (no audio capture):
     VEH-22 still needs the user's ear.
-  - 11390 PASS: dragon grounded, Goku laps in 26.5 s and swoops to the base once a lap; a tap summons the Nimbus and
-    seats the rider on it (Creative, timed teleport); Jump climbs; sneak floats down. NOT achieved in Survival by adb:
-    the swoop's low pass is brief and Goku moves past faster than adb taps land. FIXED offline 5fd6db89: a swooping
-    lap holds 3 s at its lowest point (`RIDE.ORBIT_DWELL_TICKS`); device recheck = a Survival tap on Goku at the hold.
+  - 11390 PASS: dragon grounded, Goku laps and swoops to the base once a lap; a tap summons the Nimbus and seats the
+    rider on it; Jump climbs; sneak floats down. The Survival tap failed here (Goku passed too fast) -> FIXED 5fd6db89
+    (a swooping lap HOLDS 3 s at its low point, `RIDE.ORBIT_DWELL_TICKS`) and PASSED on device in round 16a (below).
   - 11388 PASS: grounded on all four sides, 17 figures walk. The black arched gate tapped is NOT a hinged part: the
     pack's leaves (`_drawn_floor.ts <pack> door --world`) are Doors 1-3 = three 5032 fence doors in a row on the upper
     gallery 4.7-7.2 blocks up, Doors 4/6 (80683) and 5 (60616a) at street level 1.4 up, Door 7 and Gate 1 (60621) higher;
@@ -38,6 +37,15 @@ Parallel agents append ONE section each at the end of this file.
   - 21065 at 400 %: whole building at 30 and 40 blocks from its near edge, only the lower part at 50-65, nothing at
     80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
     culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.
+
+### 2026-12-16: Saga round 16a - 11390 Survival tap at the swoop hold PASS (FIG-08 DONE-DEVICE)
+Saga O1N1XT412200373, Minecraft 1.26.70.3, world 925 bindings restored byte-equal, phone checked in
+(`output/device-round-2026-12-16a/saga/notes.md`, brief beside it). Pack `output/new-11390-5cd7264e/11390.mcaddon`
+(stamp 5fd6db89). Goku holds still ~3 s at the low point (measured 2.2-3.9 s; lap 29.5 s; hold point about 4 blocks up
+inside the footprint); from 1.6 blocks away in Survival the 2nd tap on his body summoned the Nimbus (`lap3/hit_2.jpg`).
+A tap on the cloud's tail (lap 1) did nothing - the pick is Goku's own box. Left in world 925: the summoned Nimbus near
+(12670, -60, 6114). Check B (11388 Doors 4/6 from the street) NOT tested - optional, still open. VEH-22 sounds still
+need the user's ear.
 
 ### 2026-12-14: McLaren report - dimensional shift (VEH-21) and car sounds (VEH-22), offline only
 The user rode the McLaren (42172): no cockpit view ("ok"), "weird sound effects", and asked for a button that jumps a
@@ -50,12 +58,12 @@ its slot, `[SHIFTED]` in the bar; a second touch inside 1 s does nothing; hear t
 off a kerb (silent). Unmeasured: fall damage to the seated rider on a 3-block drop.
 Pack built and sent: `output/mclaren-7c70ad4d/42172-mclaren-p1.mcaddon` (sim 6/6 pass, vehicle course 7/9 as before,
 regressions 0 failed / 53 not tested).
-Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14). Increment 1 DONE (`worldDigest`, engine-owned
-entity ids, `test/sim-digest.test.ts`). Increment 2 DONE (`web/src/sim/layers.ts`, `test/sim-layers.test.ts`, 15 listed
-violations). Increment 3 DONE (`core/save.ts`, `test/sim-save.test.ts`).
-Next: P1's journal, then the loopback GameServer/GameClient (P2, the walker as a client); SIM-05 block building and
-SIM-06 piece groups need their design in the doc first. Its section 8 asks the user
-three questions (block building? Bun multiplayer server? third-party packs on a shared server?).
+Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14; the user's answers in §8 and REQUIREMENTS SIM-05..07).
+Increments 1-5 DONE (section 7 of the doc): `worldDigest`, the layer gate, `saveWorld`/`restoreWorld`, the tick journal
+(`core/journal.ts`, 2026-12-16) and the P2 first cut (`net/`, `runtime/server.ts`, `runtime/client.ts`: a replica
+moved only by journals, equal digest every tick at 0/2/5 ticks delay and 10 % loss, `test/sim-net.test.ts`).
+Next: own-player prediction (D13, `TODO(net-predict)`), then the walker as a `GameClient` (P2 exit c); then
+`TODO(sim-piece-groups)` (SIM-06: a group index per set, a prototype on 10261's track).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
 The user (2026-11-24): add 21065, 11388, 11377 and 6167 (corrected to 10316 Rivendell on 2026-11-25) to the favourites, audit, upgrade their exports, simulate,

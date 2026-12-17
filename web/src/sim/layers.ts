@@ -14,6 +14,8 @@ export type Layer = 0 | 1 | 2 | 3;
 export const LAYERS: Readonly<Record<string, Layer>> = {
   world: 1, entity: 1, physics: 1, input: 1,
   pack: 2, 'script-host': 2, quirks: 2, client: 2, render: 2,
+  // The game protocol, its loopback, and the server / client runtimes (sim next gen P2): they move whole Simulations.
+  net: 2, runtime: 2,
   scenario: 3, adapters: 3,
 };
 
