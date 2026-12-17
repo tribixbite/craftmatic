@@ -26,7 +26,7 @@ export interface EngineSystem {
 }
 
 /** Standard system orders (lower runs first). */
-export const ORDER = { loading: 0, input: 10, players: 20, mounts: 25, entities: 30, riders: 40, effects: 50, scripts: 60, observers: 90 } as const;
+export const ORDER = { loading: 0, input: 10, players: 20, mounts: 25, entities: 30, riders: 40, effects: 50, scripts: 60, observers: 90, journal: 95 } as const;
 
 /** A ticking area a script or command added: keeps its chunk columns loaded. */
 export interface TickingArea { name: string; dimension: string; x0: number; z0: number; x1: number; z1: number }

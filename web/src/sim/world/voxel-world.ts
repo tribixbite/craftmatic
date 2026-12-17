@@ -79,6 +79,8 @@ export class VoxelWorld {
   private allLoaded = false;
   /** Every block ever written (undo checks, the test hosts), one bit per block (world/write-log.ts). */
   readonly writes = new WriteLog();
+  /** The blocks written since the tick journal last sealed (core/journal.ts sets it while it records; undefined otherwise). */
+  changes: WriteLog | undefined;
   /** Called after every write (a recorder, a test host). */
   onWrite: ((x: number, y: number, z: number, p: Permutation) => void) | undefined;
   /** Solid boxes that are ENTITIES near a region (collidable mobs; physics/body-systems.ts installs it), joined to `solidsNear`. */
@@ -149,6 +151,7 @@ export class VoxelWorld {
     const s = this.section(x, y, z, true)!;
     s[((x & 15) * 16 + (y & 15)) * 16 + (z & 15)] = p.id;
     this.writes.add(x, y, z);
+    this.changes?.add(x, y, z);
     this.onWrite?.(x, y, z, p);
   }
 

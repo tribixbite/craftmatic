@@ -57,18 +57,28 @@ const vec = (v: { x: number; y: number; z: number }): string => `${bits(v.x)},${
 /** A JSON value with object keys sorted (dynamic properties and effects hold plain data). */
 export const canonicalJson = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, (x as Record<string, unknown>)[k]])) : x));
 
-/** One entity's state as the digest reads it. */
-function entityState(e: SimEntity): string {
+/**
+ * One entity's state as the digest reads it, in two parts (the tick journal, core/journal.ts, tells a MOVE from any
+ * other change by them): `pose` is its location and rotation, `rest` everything else the digest reads.
+ */
+export function entityParts(e: SimEntity): { pose: string; rest: string } {
   const props = [...e.properties.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${typeof v}:${typeof v === 'number' ? bits(v) : String(v)}`);
   const effects = [...e.effects.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${canonicalJson(v)}`);
-  return [
-    e.id, e.typeId, e.dimension,
-    vec(e.location), `${bits(e.rotation.x)},${bits(e.rotation.y)}`, vec(e.velocity),
-    `g${+e.onGround}v${+e.valid}f${+e.flying}`, e.nameTag,
-    [...e.tags].sort().join('|'), props.join('|'), [...e.activeGroups].sort().join('|'),
-    e.ridingOn?.id ?? '', e.riders.map(r => r?.id ?? '').join('|'),
-    effects.join('|'), e.dynamic.canonical(),
-  ].join(';');
+  return {
+    pose: `${vec(e.location)};${bits(e.rotation.x)},${bits(e.rotation.y)}`,
+    rest: [
+      vec(e.velocity), `g${+e.onGround}v${+e.valid}f${+e.flying}`, e.nameTag,
+      [...e.tags].sort().join('|'), props.join('|'), [...e.activeGroups].sort().join('|'),
+      e.ridingOn?.id ?? '', e.riders.map(r => r?.id ?? '').join('|'),
+      effects.join('|'), e.dynamic.canonical(),
+    ].join(';'),
+  };
+}
+
+/** One entity's whole state as the digest reads it. */
+function entityState(e: SimEntity): string {
+  const { pose, rest } = entityParts(e);
+  return [e.id, e.typeId, e.dimension, pose, rest].join(';');
 }
 
 /** The world's digest: 16 hex digits over its tick, entities and written blocks (see the file comment). */

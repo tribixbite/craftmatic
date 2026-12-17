@@ -26,6 +26,8 @@ export const FILE_LAYERS: Readonly<Record<string, Layer>> = {
   'core/simulation.ts': 2,
   // Whole-world save / restore: it builds a Simulation and reads the host's state.
   'core/save.ts': 2,
+  // The tick journal: entity states through save.ts, recorded over a Simulation.
+  'core/journal.ts': 2,
   // The phone's screen and its scripted touches are the device model, not controls.
   'input/screen.ts': 2, 'input/device-script.ts': 2, 'input/scheme.ts': 2,
 };

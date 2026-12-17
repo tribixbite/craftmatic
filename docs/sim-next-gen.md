@@ -1016,7 +1016,23 @@ points, and replication (P2) reuses the same `EntityState` / `SectionState`.
   `pickStaleAt`). Each one found is either saved, or documented as script
   state that D10 says is not saved.
 
-After these three: P1's journal, then the loopback `GameServer` /
+### Increment 4 - the tick journal
+
+**DONE 2026-12-16.** `web/src/sim/core/journal.ts`: `recordJournal(sim)` seals a `TickJournal` after every tick
+(`ORDER.journal` 95, after the observers) - blocks written per dimension with their final permutation (each
+`VoxelWorld.changes` WriteLog, drained at the seal), entities spawned / removed / moved / changed, the post-tick
+`EntityState` of each spawned, moved or changed one, the tick and the next entity number. `applyJournal(replica, j)`
+applies one to a world restored with `restoreWorld(..., { scripts: false })`. `save.ts` now exports
+`entityStateOf` / `applyEntityState` (the save and the journal share one entity codec); `digest.ts` exports
+`entityParts` (pose vs rest). `test/sim-journal.test.ts` (4 tests) replays 120 ticks of the scripted fixture world
+(script moves, block writes every 10th tick, a mid-run spawn, removal, dismount and a test-laid block) onto a replica
+and compares digests EVERY tick: equal on the first run. Deviations: changed entities are found by comparing digest
+parts with the previous seal (O(entities) per tick), not accessor dirty tracking (# TODO(journal-dirty), until a
+server's entity count makes it measurable); host world state (time, world dynamic properties) and a player's
+hotbar-only changes are not journalled, as they are not in the digest (# TODO(journal-host)). The fixture world is
+shared with the save tests (`test/_sim-world-fixture.ts`).
+
+After these four: the loopback `GameServer` /
 `GameClient` (P2), which is the first increment a user can see - the walker
 running as a client.
 

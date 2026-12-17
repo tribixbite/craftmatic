@@ -70,6 +70,8 @@ export interface WorldSave {
 export interface RestoreOptions extends SimulationOptions {
   /** Run on the fresh simulation before the save is applied (a test interns other blocks first: palette independence). */
   beforeRestore?: (sim: Simulation) => void;
+  /** Load the add-ons' scripts (default true). A REPLICA that only applies tick journals (core/journal.ts) runs none. */
+  scripts?: boolean;
 }
 
 const b64 = (a: Int32Array): string => {
@@ -91,6 +93,68 @@ const packIdentity = (p: Addon['packs'][number]): string => p.uuid || `name:${p.
 /** The pack identities an add-on carries (every pack: behaviour and resource). */
 const packIds = (a: Addon): Array<{ uuid: string; version: string }> => a.packs.map(p => ({ uuid: packIdentity(p), version: p.version.join('.') }));
 
+/** One entity as plain data (`saveWorld`, the tick journal's changed entities). */
+export function entityStateOf(sim: Simulation, e: SimEntity): EntityState {
+  const mount = e.ridingOn;
+  const st: EntityState = {
+    id: e.id, typeId: e.typeId, dimension: e.dimension, isPlayer: e.isPlayer, nameTag: e.nameTag,
+    location: { ...e.location }, rotation: { ...e.rotation }, velocity: { ...e.velocity },
+    onGround: e.onGround, flying: e.flying, simulated: e.simulated, clientInfo: { ...e.clientInfo },
+    spawnTick: e.spawnTick,
+    ...(e.ejectedTick !== undefined ? { ejectedTick: e.ejectedTick } : {}),
+    ...(e.interactMountTick !== undefined ? { interactMountTick: e.interactMountTick } : {}),
+    ...(e.pickStaleAt ? { pickStaleAt: { ...e.pickStaleAt } } : {}),
+    ...(e.fall ? { fall: { ...e.fall } } : {}),
+    tags: [...e.tags], properties: [...e.properties.entries()],
+    components: clone(e.components), activeGroups: [...e.activeGroups],
+    effects: [...e.effects.entries()].map(([k, v]) => [k, { ...v }]),
+    dynamic: clone(e.dynamic.exportState()),
+    riding: mount && mount.valid ? { mount: mount.id, seat: mount.riders.indexOf(e) } : null,
+  };
+  if (e.isPlayer) {
+    const x = sim.host.playerState(e);
+    st.player = {
+      selectedSlot: x.selectedSlot, items: x.items.map(i => i ?? null),
+      ...(x.controlScheme !== undefined ? { controlScheme: x.controlScheme } : {}),
+      camera: clone(x.camera) as Record<string, unknown>, permissions: [...x.permissions.entries()],
+    };
+  }
+  return st;
+}
+
+/**
+ * Give an entity a saved state: `into` is updated in place, or (absent) a new entity is built - NOT yet in the
+ * engine (the caller adopts it). Riding is the caller's too: it needs every entity of the record in place first.
+ */
+export function applyEntityState(sim: Simulation, st: EntityState, into?: SimEntity): SimEntity {
+  const engine = sim.engine;
+  const e = into ?? new SimEntity(st.typeId, st.dimension, st.location, st.spawnTick, st.isPlayer ? undefined : engine.definitions.get(st.typeId), st.isPlayer, st.id);
+  e.dimension = st.dimension; e.location = { ...st.location };
+  e.nameTag = st.nameTag;
+  e.rotation = { ...st.rotation }; e.velocity = { ...st.velocity };
+  e.onGround = st.onGround; e.flying = st.flying; e.simulated = st.simulated; e.clientInfo = { ...st.clientInfo };
+  e.ejectedTick = st.ejectedTick;
+  e.interactMountTick = st.interactMountTick;
+  e.pickStaleAt = st.pickStaleAt ? { ...st.pickStaleAt } : undefined;
+  e.fall = st.fall ? { ...st.fall } : undefined;
+  e.tags.clear(); for (const t of st.tags) e.tags.add(t);
+  e.properties.clear();
+  for (const [k, v] of st.properties) e.properties.set(k, v);
+  e.components = clone(st.components);
+  e.activeGroups.length = 0; e.activeGroups.push(...st.activeGroups);
+  e.effects.clear(); for (const [k, v] of st.effects) e.effects.set(k, { ...v });
+  e.dynamic.importState(st.dynamic);
+  if (st.player) {
+    const x = sim.host.playerState(e);
+    x.selectedSlot = st.player.selectedSlot;
+    x.items.length = 0; st.player.items.forEach((it, i) => { x.items[i] = it ?? undefined; });
+    if (st.player.controlScheme !== undefined) x.controlScheme = st.player.controlScheme;
+    Object.assign(x.camera, clone(st.player.camera));
+    x.permissions.clear(); for (const [k, v] of st.player.permissions) x.permissions.set(k, v);
+  }
+  return e;
+}
+
 /** Save a whole simulated world as plain JSON data. */
 export function saveWorld(sim: Simulation): WorldSave {
   const engine = sim.engine;
@@ -106,34 +170,7 @@ export function saveWorld(sim: Simulation): WorldSave {
     dimensions.push({ id: d.id, palette, cells: b64(Int32Array.from(cells)) });
   }
   const entities: EntityState[] = [];
-  for (const e of engine.entities.values()) {
-    if (!e.valid) continue;
-    const mount = e.ridingOn;
-    const st: EntityState = {
-      id: e.id, typeId: e.typeId, dimension: e.dimension, isPlayer: e.isPlayer, nameTag: e.nameTag,
-      location: { ...e.location }, rotation: { ...e.rotation }, velocity: { ...e.velocity },
-      onGround: e.onGround, flying: e.flying, simulated: e.simulated, clientInfo: { ...e.clientInfo },
-      spawnTick: e.spawnTick,
-      ...(e.ejectedTick !== undefined ? { ejectedTick: e.ejectedTick } : {}),
-      ...(e.interactMountTick !== undefined ? { interactMountTick: e.interactMountTick } : {}),
-      ...(e.pickStaleAt ? { pickStaleAt: { ...e.pickStaleAt } } : {}),
-      ...(e.fall ? { fall: { ...e.fall } } : {}),
-      tags: [...e.tags], properties: [...e.properties.entries()],
-      components: clone(e.components), activeGroups: [...e.activeGroups],
-      effects: [...e.effects.entries()].map(([k, v]) => [k, { ...v }]),
-      dynamic: clone(e.dynamic.exportState()),
-      riding: mount && mount.valid ? { mount: mount.id, seat: mount.riders.indexOf(e) } : null,
-    };
-    if (e.isPlayer) {
-      const x = sim.host.playerState(e);
-      st.player = {
-        selectedSlot: x.selectedSlot, items: x.items.map(i => i ?? null),
-        ...(x.controlScheme !== undefined ? { controlScheme: x.controlScheme } : {}),
-        camera: clone(x.camera) as Record<string, unknown>, permissions: [...x.permissions.entries()],
-      };
-    }
-    entities.push(st);
-  }
+  for (const e of engine.entities.values()) if (e.valid) entities.push(entityStateOf(sim, e));
   return {
     format: 'cmw1', tick: engine.tick, entityCounter: engine.entityCounter,
     addons: sim.addons.flatMap(packIds),
@@ -153,7 +190,7 @@ export function restoreWorld(save: WorldSave, addons: readonly Addon[], options:
   const have = new Set(addons.flatMap(a => a.packs.map(packIdentity)));
   const missing = save.addons.filter(a => !have.has(a.uuid));
   if (missing.length) throw new Error(`restoreWorld: the save needs add-on pack(s) not supplied: ${missing.map(m => `${m.uuid} (${m.version})`).join(', ')}`);
-  const { beforeRestore, ...simOptions } = options;
+  const { beforeRestore, scripts = true, ...simOptions } = options;
   const sim = new Simulation(simOptions);
   beforeRestore?.(sim);
   const engine = sim.engine;
@@ -173,31 +210,9 @@ export function restoreWorld(save: WorldSave, addons: readonly Addon[], options:
   const playerQueue = [...players];
   for (const s of save.entities) {
     const st = s.isPlayer ? playerQueue.shift()! : s;
-    const e = new SimEntity(st.typeId, st.dimension, st.location, st.spawnTick, st.isPlayer ? undefined : engine.definitions.get(st.typeId), st.isPlayer, st.id);
-    e.nameTag = st.nameTag;
-    e.rotation = { ...st.rotation }; e.velocity = { ...st.velocity };
-    e.onGround = st.onGround; e.flying = st.flying; e.simulated = st.simulated; e.clientInfo = { ...st.clientInfo };
-    if (st.ejectedTick !== undefined) e.ejectedTick = st.ejectedTick;
-    if (st.interactMountTick !== undefined) e.interactMountTick = st.interactMountTick;
-    e.pickStaleAt = st.pickStaleAt ? { ...st.pickStaleAt } : undefined;
-    e.fall = st.fall ? { ...st.fall } : undefined;
-    for (const t of st.tags) e.tags.add(t);
-    e.properties.clear();
-    for (const [k, v] of st.properties) e.properties.set(k, v);
-    e.components = clone(st.components);
-    e.activeGroups.length = 0; e.activeGroups.push(...st.activeGroups);
-    for (const [k, v] of st.effects) e.effects.set(k, { ...v });
-    e.dynamic.importState(st.dynamic);
+    const e = applyEntityState(sim, st);
     engine.adoptEntity(e);
     byId.set(e.id, e);
-    if (st.player) {
-      const x = sim.host.playerState(e);
-      x.selectedSlot = st.player.selectedSlot;
-      x.items.length = 0; st.player.items.forEach((it, i) => { x.items[i] = it ?? undefined; });
-      if (st.player.controlScheme !== undefined) x.controlScheme = st.player.controlScheme;
-      Object.assign(x.camera, clone(st.player.camera));
-      x.permissions.clear(); for (const [k, v] of st.player.permissions) x.permissions.set(k, v);
-    }
   }
   for (const st of save.entities) {
     if (!st.riding) continue;
@@ -209,6 +224,6 @@ export function restoreWorld(save: WorldSave, addons: readonly Addon[], options:
   engine.entityCounter = save.entityCounter;
   sim.host.importWorldState(clone(save.host));
   engine.updateLoaded();
-  for (const a of addons) if (behaviorPacks(a).length) sim.host.loadScripts(a);
+  if (scripts) for (const a of addons) if (behaviorPacks(a).length) sim.host.loadScripts(a);
   return sim;
 }
