@@ -62,9 +62,10 @@ Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14; the user's answer
 Increments 1-6 DONE (section 7 of the doc): `worldDigest`, the layer gate, `saveWorld`/`restoreWorld`, the tick journal
 (`core/journal.ts`, 2026-12-16) and the P2 first cut (`net/`, `runtime/server.ts`, `runtime/client.ts`: a replica
 moved only by journals, equal digest every tick at 0/2/5 ticks delay and 10 % loss, `test/sim-net.test.ts`).
-Increment 6 DONE: own-player prediction (`walkPlayerTick` shared by server and client; 0 corrections at 0-5 ticks delay).
-Next: the walker as a `GameClient` (P2 exit c: `web/src/ui/addon-sim-worker.ts` hosts `GameServer`); then
-`TODO(sim-piece-groups)` (SIM-06: a group index per set, a prototype on 10261's track).
+Increments 6-7 DONE: own-player prediction; the walker plays as a `GameClient` (2026-12-18: actions and a per-player
+view over the wire, replica digest = server every tick, -0 kept by `core/wire.ts`; doc section 7).
+Next: the Bun WebSocket host (SIM-07, D16) with interpolation; then `TODO(sim-piece-groups)` (SIM-06: a group index
+per set, a prototype on 10261's track).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
 The user (2026-11-24): add 21065, 11388, 11377 and 6167 (corrected to 10316 Rivendell on 2026-11-25) to the favourites, audit, upgrade their exports, simulate,

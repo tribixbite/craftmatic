@@ -40,6 +40,7 @@ import { craftmaticHandlers } from '../web/src/sim/adapters/craftmatic/child-pla
 import { runScenario } from '../web/src/sim/scenario/runner.js';
 import type { Simulation } from '../web/src/sim/core/simulation.js';
 import type { TimelineEntry } from '../web/src/sim/core/timeline.js';
+import { worldDigest } from '../web/src/sim/core/digest.js';
 
 // ─── Synthetic worlds ────────────────────────────────────────────────────────
 
@@ -392,7 +393,17 @@ describe.skipIf(!existsSync(ROUND_PACK_10261))('the walker\'s tick equals script
     expect(info.anchor).toBeDefined();
     let last: SimFrame | undefined;
     const ticked: SimFrame[] = [];
-    for (let i = 0; i < 600; i++) ticked.push(last = await session.tick());
+    // The page's player is a CLIENT (sim next gen D14, P2 exit c): its replica, moved only by the server's tick
+    // journals, is the server's world at every tick.
+    expect(session.client?.replica).toBeDefined();
+    const unequal: number[] = [];
+    for (let i = 0; i < 600; i++) {
+      ticked.push(last = await session.tick());
+      if (worldDigest(session.client!.replica!.engine) !== worldDigest(session.sim!.engine)) unequal.push(session.sim!.engine.tick);
+    }
+    expect(unequal).toEqual([]);
+    expect(session.client!.ackSeq).toBe(600);
+    expect(session.client!.resyncs).toBe(1);
     const walker = session.sim!;
     expect(walker.engine.tick).toBe(cli.ticks);
     expect(last!.tick).toBe(cli.ticks);
@@ -416,7 +427,10 @@ describe.skipIf(!existsSync(ROUND_PACK_10261))('the walker\'s tick equals script
     expect(lag.length).toBeGreaterThan(0);
     // A walking figure (~0.04 blocks a tick) 3.5 ticks behind: a fraction of a block, at the median.
     expect(lag[Math.floor(lag.length / 2)]!).toBeLessThan(0.5);
-    const laid = posts.flatMap(m => (m.type === 'frame' ? m.frame.blocks ?? [] : []));
+    // Every frame the page gets: those posted while placing, then the ticks (the clock posts each). The placed blocks
+    // arrive with the first tick after the welcome (the replica's whole save), not while the wand still builds.
+    const laid = [...posts.flatMap(m => (m.type === 'frame' ? [m.frame] : [])), ...ticked].flatMap(f => f.blocks ?? []);
+    expect(ticked[0]!.blocks?.length ?? 0).toBeGreaterThan(1000);
     expect(laid.length).toBeGreaterThan(1000);
     expect(laid.every(c => c.typeId.startsWith('craftmatic:collider') || c.typeId.startsWith('minecraft:'))).toBe(true);
     // The pack's figures live: at least one figure moved during the 600 ticks (figures.js ran in the walker's world).

@@ -1061,7 +1061,35 @@ corrections (checked by hand). Not predicted: riding or flying players; the auto
 (`TODO(net-predict-autojump)`); a server tick with no queued input repeats the held controls, which the client cannot
 know in advance (corrections under loss).
 
-After these six: the walker running as a `GameClient` (P2 exit c), the first increment a user can see.
+### Increment 7 - the walker as a `GameClient` (D14, P2 exit c)
+
+**DONE 2026-12-18.** `AddonSimSession` (web/src/ui/addon-sim-worker.ts) places the pack on the server alone, then
+hosts a `GameServer` over the placed world and the page player's `GameClient` over an in-worker loopback (no delay,
+no loss; `GameServer.admit` takes the host's existing player). Each tick samples the page's input into ONE
+`PlayerInput`: the stick, look drags (`drag`, `dragPx`, routed on the server by `sim/input/drag.ts`), `sneakMode`, a
+hotbar `slot`, a `tap` (at a screen point or the crosshair), a `hold`, the `viewport`, and `fly` (granted by
+`allowFly`). The server's input phase applies it through `runtime/actions.ts` `applyPlayerInput`, which re-does every
+pick along the ray from the camera the player sees; an action rides on its input, so a resent input never taps twice.
+Beside each journal a snap now carries the player's `PlayerView` (script camera, slot, HUD lines addressed to all or
+to that player), applied with the journal of its tick, so a line is shown exactly once however often it is resent.
+The frame the page draws is read from the replica and the view; the whole save of the welcome gives the page every
+placed block in the first tick's frame.
+Found by the parity test and fixed: JSON writes -0 as 0, and a coaster car's `body_y` property is -0 after the ride
+math, so every replica tick differed from the server. Saves, journals and messages now go through `core/wire.ts`
+(`toWire` / `fromWire`: JSON with -0, NaN and the infinities kept exact).
+`test/addon-walk.test.ts` (10261, 600 ticks): the timeline, poses and unmodelled ranking equal the CLI's as before,
+AND the replica's digest equals the server's at every tick, every input acknowledged, one welcome and no resync.
+`test/sim-net.test.ts`: one tap = one hit on the entity the server picks; a slot comes back in the view; HUD lines
+arrive exactly once at 2 ticks delay and 10 % loss, a line for another player never; the script camera arrives.
+Cost: 3.0 ms a tick median against 0.8 ms on the direct session (10261, Node; the journal's whole-entity diff,
+`TODO(journal-dirty)`).
+Still read on the host side (TODOs in the worker): the phone client model `ClientView` observes the SERVER's world
+(`net-client-view`, D14 moves it to the client), the sneak latch, form answers (`net-forms`), and the walker's
+teleport / respawn / scenario steps, which act on the server as the host's own.
+
+Next: the Bun WebSocket host (SIM-07, D16: `scripts/world-server.ts` running the same `GameServer`, a page joining
+it over a `WebSocket` transport), with interpolation (`net-interp`) and the client model on the client side; then
+`TODO(sim-piece-groups)` (SIM-06).
 
 ## 8. Open questions for the user
 

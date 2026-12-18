@@ -28,6 +28,7 @@ import type { HostWorldState } from '../script-host/host.js';
 import type { Vec3 } from './vec.js';
 import type { Components } from '../entity/definitions.js';
 import type { DynamicStore } from '../entity/dynamic-store.js';
+import { wireCopy } from './wire.js';
 
 /** One entity as saved. */
 export interface EntityState {
@@ -86,7 +87,8 @@ const unb64 = (s: string): Int32Array => {
   return new Int32Array(bytes.buffer);
 };
 /** A plain-data copy (no shared references with the live world). */
-const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T);
+/** A deep copy that keeps every number exact (-0 included: `core/wire.ts`). */
+const clone = <T>(v: T): T => wireCopy(v);
 
 /** A pack's identity: its manifest uuid, or `name:<folder name>` for a pack without one (a test fixture). */
 const packIdentity = (p: Addon['packs'][number]): string => p.uuid || `name:${p.name}`;

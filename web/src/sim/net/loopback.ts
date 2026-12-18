@@ -1,13 +1,14 @@
 /**
  * An in-process channel pair for the game protocol (docs/sim-next-gen.md P2): what the server and the client say
  * to each other, delivered after a fixed DELAY in ticks and dropped at a seeded LOSS rate, so the replication can
- * be tested against a bad network deterministically. Messages are copied through JSON on the way (a wire carries
- * text: nothing is shared between the two ends).
+ * be tested against a bad network deterministically. Messages are copied through their wire text on the way
+ * (`core/wire.ts`: JSON keeping -0, NaN and Infinity exact; nothing is shared between the two ends).
  *
  * The pair keeps its own clock: `advance()` moves it one tick and delivers every message due by then, in the order
  * sent. Nothing is delivered between calls, so a test decides exactly when each end hears the other.
  */
 import type { Transport } from './protocol.js';
+import { fromWire, toWire } from '../core/wire.js';
 
 /** Loopback options: delay in ticks each way (default 0: delivered at the next `advance`), loss 0..1, rng seed. */
 export interface LoopbackOptions { delayTicks?: number; loss?: number; seed?: number }
@@ -50,7 +51,7 @@ export function loopbackPair(options: LoopbackOptions = {}): LoopbackPair {
       if (this.closed || this.peer.closed) return;
       stats.sent++;
       if (loss > 0 && rand() < loss) { stats.dropped++; return; }
-      flight.push({ due: now + 1 + delay, to: this.peer, text: JSON.stringify(m) });
+      flight.push({ due: now + 1 + delay, to: this.peer, text: toWire(m) });
     }
     onMessage(fn: (m: unknown) => void): void { this.handlers.push(fn); }
     close(): void { this.closed = true; }
@@ -63,7 +64,7 @@ export function loopbackPair(options: LoopbackOptions = {}): LoopbackPair {
       now++;
       const due = flight.filter(f => f.due <= now);
       for (let i = flight.length - 1; i >= 0; i--) if (flight[i]!.due <= now) flight.splice(i, 1);
-      for (const f of due) if (!f.to.closed) for (const h of f.to.handlers) h(JSON.parse(f.text));
+      for (const f of due) if (!f.to.closed) for (const h of f.to.handlers) h(fromWire(f.text));
     },
   };
 }

@@ -7,13 +7,19 @@
  * world's tick, then one `snap` per client with every journal after its last acknowledged tick. A client more than
  * `MAX_BACKLOG_TICKS` behind gets a `resync` (a whole save) instead, so a stalled client costs bounded memory.
  *
- * Not yet: interest management (every client gets the whole world, # TODO(net-interest)), taps / holds / forms as
- * input actions (# TODO(net-actions): the server re-does each pick from the ray, input/touch.ts), resuming a player
- * by token, a wall-clock pump (the caller ticks).
+ * An input carries the tick's actions too (a tap, a hold, a hotbar slot, look drags): `applyPlayerInput`
+ * (runtime/actions.ts) re-does every pick from the ray. Beside each journal a snap carries the client's own
+ * `PlayerView` (script camera, slot, the HUD lines for everyone or for that player).
+ *
+ * Not yet: interest management (every client gets the whole world, # TODO(net-interest)), form answers over the wire
+ * (# TODO(net-forms): a host answers its own player's forms directly, the walker does), resuming a player by token,
+ * a wall-clock pump (the caller ticks).
  */
-import { PROTOCOL, controlsOfInput, lookOfInput, type ClientMessage, type PlayerInput, type ServerMessage, type Transport } from '../net/protocol.js';
+import { HUD_LINE_KINDS, PROTOCOL, type CameraView, type ClientMessage, type HudLine, type PlayerInput, type PlayerView, type ServerMessage, type Transport } from '../net/protocol.js';
+import { applyPlayerInput, type ActionRules } from './actions.js';
 import { recordJournal, type TickJournal } from '../core/journal.js';
 import { saveWorld } from '../core/save.js';
+import { wireCopy } from '../core/wire.js';
 import { FLAT_GROUND_Y } from '../world/voxel-world.js';
 import type { Simulation } from '../core/simulation.js';
 import type { SimEntity } from '../entity/entity.js';
@@ -26,8 +32,11 @@ export const RESYNC_RETRY_TICKS = 10;
 /** Inputs a client may have queued; a newer one past this is dropped (input rate is the only "speed" a client has). */
 export const MAX_QUEUED_INPUTS = 8;
 
-/** Server options: where a new player stands. */
-export interface GameServerOptions { spawnAt?: Vec3 }
+/** Server options: where a new player stands, and what players may do beyond walking (`ActionRules`). */
+export interface GameServerOptions extends ActionRules { spawnAt?: Vec3 }
+
+/** One tick's journal and, once the tick has ended, the client's view of it. */
+interface Pending { j: TickJournal; view: PlayerView | undefined }
 
 /** One connected client. */
 interface Session {
@@ -35,8 +44,8 @@ interface Session {
   player: SimEntity | undefined;
   /** The last tick the client said it holds. */
   ackTick: number;
-  /** Journals after `ackTick` (oldest first). */
-  backlog: TickJournal[];
+  /** Journals after `ackTick` (oldest first), each with the client's view of its tick. */
+  backlog: Pending[];
   queue: PlayerInput[];
   /** The highest input seq queued (an older resend is ignored) and the last one APPLIED (sent back as `ackSeq`). */
   queuedSeq: number;
@@ -45,21 +54,35 @@ interface Session {
    *  tick at or past it, the save is sent again every `RESYNC_RETRY_TICKS`. */
   saveTick: number;
   saveSentAt: number;
+  /** A welcome was sent (a player the host admitted gets nothing until its client says hello). */
+  welcomed: boolean;
 }
 
 /** The authoritative world and its clients. */
 export class GameServer {
   private readonly sessions: Session[] = [];
+  /** Timeline entries already handed out as HUD lines. */
+  private linesSeen: number;
 
   constructor(readonly sim: Simulation, private readonly options: GameServerOptions = {}) {
-    recordJournal(sim).onSealed(j => { for (const s of this.sessions) if (s.player) s.backlog.push(j); });
+    this.linesSeen = sim.engine.timeline.entries.length;
+    recordJournal(sim).onSealed(j => { for (const s of this.sessions) if (s.player) s.backlog.push({ j, view: undefined }); });
   }
 
   /** Admit a client: it must say `hello` before anything else it sends is read. */
   connect(transport: Transport): void {
-    const s: Session = { transport, player: undefined, ackTick: -1, backlog: [], queue: [], queuedSeq: 0, appliedSeq: 0, saveTick: 0, saveSentAt: 0 };
+    const s: Session = { transport, player: undefined, ackTick: -1, backlog: [], queue: [], queuedSeq: 0, appliedSeq: 0, saveTick: 0, saveSentAt: 0, welcomed: false };
     this.sessions.push(s);
     transport.onMessage(m => this.receive(s, m as ClientMessage));
+  }
+
+  /**
+   * Admit a client that plays a player the host already made (the walker's child, placed before anyone connected):
+   * its `hello` is answered with the world, as a repeated hello is.
+   */
+  admit(transport: Transport, player: SimEntity): void {
+    this.connect(transport);
+    this.sessions[this.sessions.length - 1]!.player = player;
   }
 
   /** The player a client plays (after its `hello`). */
@@ -73,6 +96,7 @@ export class GameServer {
     s.backlog = [];
     s.saveTick = save.tick;
     s.saveSentAt = this.sim.engine.tick;
+    if (kind === 'welcome') s.welcomed = true;
     this.send(s, kind === 'welcome' ? { t: 'welcome', protocol: PROTOCOL, playerId: s.player!.id, save } : { t: 'resync', save });
   }
 
@@ -89,7 +113,7 @@ export class GameServer {
     if (m.t === 'ack') {
       if (typeof m.tick !== 'number' || m.tick <= s.ackTick) return;
       s.ackTick = m.tick;
-      s.backlog = s.backlog.filter(j => j.tick > s.ackTick);
+      s.backlog = s.backlog.filter(b => b.j.tick > s.ackTick);
       return;
     }
     if (m.t === 'input' && Array.isArray(m.inputs)) {
@@ -102,26 +126,50 @@ export class GameServer {
     }
   }
 
-  /** The input phase: each client's next queued input becomes its player's held controls and look. */
+  /** The input phase: each client's next queued input becomes its player's held controls, look and actions. */
   private applyInputs(): void {
     for (const s of this.sessions) {
       const i = s.queue.shift();
       if (!i || !s.player?.valid) continue;
-      this.sim.controls.set(s.player.id, controlsOfInput(i));
-      s.player.rotation = lookOfInput(i, s.player.rotation);
+      applyPlayerInput(this.sim, s.player, i, this.options);
       s.appliedSeq = i.seq;
     }
   }
 
+  /** The tick's HUD lines (every new timeline entry of a HUD kind), consumed once per tick. */
+  private takeLines(): Array<HudLine & { target?: string }> {
+    const entries = this.sim.engine.timeline.entries;
+    const out: Array<HudLine & { target?: string }> = [];
+    for (; this.linesSeen < entries.length; this.linesSeen++) {
+      const e = entries[this.linesSeen]!;
+      if (HUD_LINE_KINDS.has(e.kind)) out.push({ tick: e.tick, kind: e.kind, text: e.text, ...(e.source ? { source: e.source } : {}), ...(e.target ? { target: e.target } : {}) });
+    }
+    return out;
+  }
+
+  /** What one player sees this tick: the script camera, the slot, the lines for everyone or for it. */
+  private viewOf(p: SimEntity, lines: ReadonlyArray<HudLine & { target?: string }>): PlayerView {
+    const st = this.sim.host.playerState(p);
+    const camera = wireCopy(st.camera) as CameraView;
+    return {
+      tick: this.sim.engine.tick, camera, slot: st.selectedSlot,
+      lines: lines.filter(l => l.target === undefined || l.target === p.id).map(({ target: _t, ...l }) => l),
+    };
+  }
+
   /** After the world's tick: one snap per client, or a resync for a client too far behind. */
   private sendSnaps(): void {
+    const lines = this.takeLines();
     for (const s of this.sessions) {
-      if (!s.player) continue;
+      // The tick that just ended: its journal (sealed in the step) gets this client's view of it.
+      if (s.player) for (const b of s.backlog) if (!b.view) b.view = this.viewOf(s.player, lines);
+      if (!s.player || !s.welcomed) continue;
       const now = this.sim.engine.tick;
       if (s.backlog.length > MAX_BACKLOG_TICKS) { this.sendSave(s, 'resync'); continue; }
       // The last whole save not yet acknowledged and old enough to have been lost: send the world again.
       if (s.ackTick < s.saveTick && now - s.saveSentAt >= RESYNC_RETRY_TICKS) { this.sendSave(s, 'resync'); continue; }
-      this.send(s, { t: 'snap', tick: this.sim.engine.tick, ackSeq: s.appliedSeq, journals: s.backlog });
+      const sent = s.backlog.filter(b => b.view);
+      this.send(s, { t: 'snap', tick: this.sim.engine.tick, ackSeq: s.appliedSeq, journals: sent.map(b => b.j), views: sent.map(b => b.view!) });
     }
   }
 

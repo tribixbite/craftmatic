@@ -15,14 +15,28 @@
  * runner's tick - `engine.step()` then the invariants - and a scenario step
  * (`runStep`) runs through the same handlers the CLI's scenarios use.
  *
- * Nothing under `web/src/sim` is changed by this: the session consumes
- * `Simulation`, `ControlState`, `playerState().camera` and the timeline as
- * they are. What the page DRAWS is package B's client model
- * (`sim/client/camera.ts` `ClientView`, attached as `scripts/sim.ts`'s client
- * runs attach it): the camera eased, lagged and animated as the chosen
- * phone's client draws it, and every entity `entityLagTicks` behind the
- * server. The client is an observer: it changes no server state, so the
- * parity test's timeline and poses are the CLI's either way.
+ * The page's player is a CLIENT of that world (docs/sim-next-gen.md D14, P2
+ * exit c): once the pack is placed, the session hosts a `GameServer` over the
+ * simulation and a `GameClient` over an in-worker loopback (no delay, no
+ * loss). Every tick the page's input is sampled into ONE `PlayerInput` - the
+ * stick, the look drags, a tap, a hold, a hotbar slot - sent through the
+ * wire and applied by the server's input phase (`sim/runtime/actions.ts`:
+ * every pick re-done on the server); the frame the page draws is read from
+ * the client's REPLICA (moved only by the tick journals) and its
+ * `PlayerView` (script camera, slot, HUD lines). So the walker plays exactly
+ * as a networked player would, and the parity test checks the replica's
+ * digest against the server's every tick. The placement itself (the wand's
+ * many ticks before anyone joins) runs on the server alone; the welcome's
+ * whole-world save then carries what it built.
+ *
+ * Still read on the host side, each with its TODO: what the page draws is
+ * package B's client model (`sim/client/camera.ts` `ClientView`, attached as
+ * `scripts/sim.ts`'s client runs attach it: the camera eased, lagged and
+ * animated as the chosen phone's client draws it, every entity
+ * `entityLagTicks` behind the server), an observer of the SERVER's world
+ * (# TODO(net-client-view): D14 moves it to the client, fed by snaps); the
+ * sneak latch; form answers (# TODO(net-forms)); the walker's teleport,
+ * respawn and scenario steps, which act on the server as the host's own.
  */
 
 import { Simulation } from '../sim/core/simulation.js';
@@ -34,10 +48,13 @@ import { CORE_HANDLERS, findEntity } from '../sim/scenario/runner.js';
 import { coreInvariants, quietable, type Invariant, type InvariantContext, type Violation } from '../sim/scenario/invariants.js';
 import type { AnyStep, StepContext, StepHandler } from '../sim/scenario/types.js';
 import { FLAT_GROUND_Y } from '../sim/world/voxel-world.js';
-import { interact } from '../sim/input/touch.js';
-import { stickToWorld } from '../sim/input/controls.js';
-import { dragPixels } from '../sim/input/drag.js';
-import { screenPick, tapScreen, type Viewport } from '../sim/input/screen.js';
+import { screenPick } from '../sim/input/screen.js';
+import { clientViewport } from '../sim/runtime/actions.js';
+import { GameServer } from '../sim/runtime/server.js';
+import { GameClient } from '../sim/runtime/client.js';
+import { loopbackPair, type LoopbackPair } from '../sim/net/loopback.js';
+import type { CameraView, PlayerInput } from '../sim/net/protocol.js';
+import type { SimEngine } from '../sim/core/engine.js';
 import { attachClient, type ClientProfileName, type ClientView } from '../sim/client/camera.js';
 import { teleport } from '../sim/script-host/facades.js';
 import { plainText } from '../sim/script-host/text.js';
@@ -56,8 +73,6 @@ const MAX_CATCHUP_TICKS = 3;
 const SHOWN_LINE_KINDS: ReadonlySet<TimelineKind> = new Set(['chat', 'actionbar', 'title', 'form', 'console', 'script-error', 'content-log']);
 /** How many times one invariant may repeat one message before it is summarised (the scenario runner's limit). */
 const REPEAT_LIMIT = 3;
-/** Free-fly speed (the walker's own inspection mode), blocks per tick; sprint doubles it. */
-const FLY_SPEED = 0.45;
 
 /**
  * The client-side simulator modules the session consumes, all imported above: package B's client model (the drawn
@@ -71,8 +86,6 @@ const SAME_POSE_EPS = 1e-6;
 
 const idle = (): WalkerInput => ({ seq: 0, forward: 0, strafe: 0, jump: false, sneak: false, sprint: false, autoJump: true, dyaw: 0, dpitch: 0, sneakMode: 'hold' });
 
-/** The walk's canvas as a `Viewport` of the screen pick: a crosshair (Split Controls, the QA phones' setting) unless a finger's point is given. */
-const walkerViewport = (v: WalkerInput['viewport'], touch: boolean): Viewport => ({ name: 'walker', width: v?.width ?? 1280, height: v?.height ?? 720, fovDeg: v?.fovDeg ?? 75, touchMode: touch ? 'touch' : 'crosshair' });
 
 /** A frame with nothing new, to merge the next ticks into. */
 const emptyFrame = (f: SimFrame): SimFrame => ({ ...f, entities: [], removed: [], lines: [], violations: [], blocks: [] });
@@ -95,6 +108,10 @@ export class AddonSimSession {
   readonly hooks: SimHooks = HOOKS;
   /** Package B's client over this world: what the chosen phone draws. */
   view: ClientView | null = null;
+  /** The world's server, the page player's client and the wire between them (from the end of the placement on). */
+  server: GameServer | null = null;
+  client: GameClient | null = null;
+  private net: LoopbackPair | null = null;
   private handlers: Record<string, StepHandler> = {};
   private invariants: Invariant[] = [];
   private ictx: InvariantContext | null = null;
@@ -105,6 +122,9 @@ export class AddonSimSession {
   private pendingSlot: number | undefined;
   private pendingTap = false;
   private pendingHold = false;
+  /** Look drags (degrees) and finger drags (pixels) since the last sampled input. */
+  private pendingDrag = { yaw: 0, pitch: 0 };
+  private pendingDragPx = { dx: 0, dy: 0 };
   private readonly pendingViolations: Violation[] = [];
   private readonly repeats = new Map<string, number>();
   private timelineSeen = 0;
@@ -168,11 +188,12 @@ export class AddonSimSession {
     const pack = readCraftmaticPack(addon);
     if (!pack) throw new Error('Not a craftmatic pack: no scripts/placement.js with a CONFIG literal.');
     const player = sim.addPlayer('Child', { x: 0.5, y: FLAT_GROUND_Y, z: 0.5 }, []);
+    this.disconnect();
     this.sim = sim; this.addon = addon; this.pack = pack; this.player = player; this.placed = null;
     // The client watches the player's camera facade from the first tick, before any script asks for a camera.
     this.view = attachClient(sim, player, client);
     this.handlers = { ...CORE_HANDLERS, ...craftmaticHandlers(pack, addon) };
-    this.input = idle(); this.appliedSeq = 0; this.pendingSlot = undefined; this.pendingTap = this.pendingHold = false;
+    this.input = idle(); this.appliedSeq = 0; this.pendingSlot = undefined; this.pendingTap = this.pendingHold = false; this.clearDrags();
     this.pendingViolations.length = 0; this.repeats.clear(); this.timelineSeen = 0;
     this.propsSent.clear(); this.seenIds = new Set(); this.dirtyBlocks.clear(); this.forms.clear(); this.stepLabel = undefined;
     // The invariants, as the scenario runner wires them (quietable while a step asks).
@@ -193,8 +214,6 @@ export class AddonSimSession {
       find: sel => findEntity(sim, player, sel),
       quiet: ids => { this.quietSet = new Set(ids); },
     };
-    // Every block the runtime lays or changes from here on is drawn (the wand's colliders, a doorway cut, a lane's obstacle).
-    sim.engine.dimension(player.dimension).onWrite = (x, y, z) => { this.dirtyBlocks.set(`${x},${y},${z}`, [x, y, z]); };
     this.post({ type: 'status', text: `Placing ${pack.placement.label} at ${sizePct} percent, turn ${rotation}, with the pack's own wand…`, kind: 'info' });
     this.stepLabel = 'place';
     await this.handlers['place']!({ kind: 'place', size: sizePct, rotation }, this.ctx);
@@ -209,6 +228,7 @@ export class AddonSimSession {
       this.forms.set(id, resolve);
       this.post({ type: 'form', id, kind: form.kind, title: plainText(form.title), body: plainText(form.body), buttons: form.buttons.map(plainText) });
     });
+    this.connect(sim, addon, player);
     return {
       anchor: { ...placed.anchor }, from: { ...placed.from }, to: { ...placed.to }, sizePct, rotation, playerId: player.id,
       vehicleTypes: [...pack.vehicleTypes], nativeMountTypes: [...pack.nativeMountTypes], hooks: this.hooks, client: { ...this.view.profile }, inline: !!this.options.inline,
@@ -219,19 +239,19 @@ export class AddonSimSession {
 
   /** The latest input; its look turn is queued as a drag the players system applies at the start of the next tick. */
   setInput(i: WalkerInput): void {
-    const sim = this.sim, p = this.player;
     this.input = { ...i, dyaw: 0, dpitch: 0 };
     if (i.slot !== undefined) this.pendingSlot = i.slot;
     if (i.tap) { this.pendingTap = true; this.tapAt = i.tapAt; }
     if (i.hold) this.pendingHold = true;
     if (i.viewport) this.viewport = i.viewport;
-    if (!sim || !p || this.stepLabel) return;
-    // A drag goes through package C's router (`sim/input/drag.ts`): the control scheme and the seat decide whether it
-    // turns the look, only the pitch, or a client camera orbit - the walker never turns the player itself.
-    if (i.dyaw || i.dpitch) sim.controls.drag(p.id, { yawDeg: i.dyaw, pitchDeg: i.dpitch });
-    if (i.dragPx && (i.dragPx.dx || i.dragPx.dy)) dragPixels(sim.controls, p.id, i.dragPx.dx, i.dragPx.dy);
-    if (sim.controls.sneakMode(p.id) !== i.sneakMode) sim.controls.setSneakMode(p.id, i.sneakMode);
+    if (!this.sim || !this.player || this.stepLabel) return;
+    // Drags add up until the next tick samples them: the server routes them (`sim/input/drag.ts`: the control scheme
+    // and the seat decide whether a drag turns the look, only the pitch, or a client camera orbit).
+    this.pendingDrag.yaw += i.dyaw; this.pendingDrag.pitch += i.dpitch;
+    if (i.dragPx) { this.pendingDragPx.dx += i.dragPx.dx; this.pendingDragPx.dy += i.dragPx.dy; }
   }
+
+  private clearDrags(): void { this.pendingDrag = { yaw: 0, pitch: 0 }; this.pendingDragPx = { dx: 0, dy: 0 }; }
   private tapAt: { x: number; y: number } | undefined;
   private viewport: WalkerInput['viewport'];
 
@@ -244,55 +264,88 @@ export class AddonSimSession {
     const sim = this.sim, p = this.player;
     if (!sim || !p || !p.valid) throw new Error('no simulation loaded');
     const t0 = performance.now();
-    this.applyInput();
-    await sim.engine.step();
+    if (this.server && this.client && this.net) {
+      // One tick over the wire: the client samples its input, the wire delivers it, the server ticks (input phase,
+      // world, snaps), the wire delivers the snap to the client's replica.
+      this.sendInput(this.client);
+      this.net.advance();
+      await this.server.tick();
+      this.net.advance();
+    } else {
+      // The placement, before anyone joined: a scenario step owns the controls, the world ticks alone.
+      this.appliedSeq = this.input.seq;
+      await sim.engine.step();
+    }
     if (this.ictx) for (const inv of this.invariants) inv.tick?.(this.ictx);
     this.tickMs = performance.now() - t0;
     return this.frame();
   }
 
-  private applyInput(): void {
-    const sim = this.sim!, p = this.player!, i = this.input;
+  /** Host the world: a server over the placed simulation, the page player's client over an in-worker loopback. */
+  private connect(sim: Simulation, addon: Addon, player: SimEntity): void {
+    const server = new GameServer(sim, { allowFly: true });
+    const net = loopbackPair();
+    server.admit(net.server, player);
+    // The replica draws: every block it holds (the welcome's whole save) and every block a journal writes.
+    const client = new GameClient(net.client, [addon], { name: player.nameTag, onWorld: r => this.watchReplica(r) });
+    this.server = server; this.client = client; this.net = net;
+    net.advance(); // the hello reaches the server; the welcome is sent
+    net.advance(); // the welcome reaches the client; its replica is built
+    if (!client.replica) throw new Error('the walker\'s client was not welcomed');
+  }
+
+  private disconnect(): void {
+    this.net?.server.close(); this.net?.client.close();
+    this.server = null; this.client = null; this.net = null;
+  }
+
+  /** A new replica (the welcome, or a resync): draw every block it holds, then every block written into it. */
+  private watchReplica(r: Simulation): void {
+    const dim = r.engine.dimension(this.player!.dimension);
+    for (const [x, y, z] of dim.writes.orderedBlocks()) this.dirtyBlocks.set(`${x},${y},${z}`, [x, y, z]);
+    dim.onWrite = (x, y, z) => { this.dirtyBlocks.set(`${x},${y},${z}`, [x, y, z]); };
+  }
+
+  /** Sample the page's input for this tick into one `PlayerInput` (a running scenario step owns the player: none). */
+  private sendInput(client: GameClient): void {
+    const i = this.input;
     this.appliedSeq = i.seq;
     // A running scenario step owns the controls and the look (it steers the child itself); the page's input waits.
-    if (this.stepLabel) { this.pendingTap = this.pendingHold = false; return; }
-    if (this.pendingSlot !== undefined) { sim.host.playerState(p).selectedSlot = this.pendingSlot; this.pendingSlot = undefined; }
-    // `sneak` is the finger or key: in `toggle` mode the simulator latches it (quirk `touch-sneak-toggle`).
-    sim.controls.set(p.id, { forward: i.forward, strafe: i.strafe, jump: i.jump, sneak: i.sneak, sprint: i.sprint, autoJump: i.autoJump });
-    if (i.fly && !p.ridingOn) {
-      // Free-fly is the WALKER's inspection mode: the engine hangs a flying player (`SimEntity.flying`) and this moves it.
-      p.flying = true;
-      const speed = FLY_SPEED * (i.sprint ? 2 : 1);
-      const w = stickToWorld({ forward: i.forward, strafe: i.strafe }, p.rotation.y);
-      const up = (i.jump ? 1 : 0) - (i.sneak ? 1 : 0);
-      p.location = { x: p.location.x + w.x * speed, y: Math.max(FLAT_GROUND_Y - 2, p.location.y + up * speed), z: p.location.z + w.z * speed };
-    } else if (p.flying) p.flying = false;
-    // A tap is a hit, a hold the interact (quirks `tap-is-hit`, `hold-is-interact`), both picked along the ray from the
-    // camera the player SEES (package C's `sim/input/screen.ts`: the script camera when one is active, else the eye;
-    // a finger's point with Split Controls off, the crosshair with them on).
-    if (this.pendingTap) {
-      this.pendingTap = false;
-      const at = this.tapAt;
-      this.tapAt = undefined;
-      tapScreen(sim.engine, p, at ?? { x: 0, y: 0 }, walkerViewport(this.viewport, !!at), sim.host.playerState(p).camera);
-    }
-    if (this.pendingHold) {
-      this.pendingHold = false;
-      const r = screenPick(sim.engine, p, { x: 0, y: 0 }, walkerViewport(this.viewport, false), sim.host.playerState(p).camera);
-      if (r.entity) interact(sim.engine, p, r.entity, (a, b) => sim.host.before('playerInteractWithEntity', { player: sim.host.entity(a), target: sim.host.entity(b) }));
-    }
+    if (this.stepLabel) { this.pendingTap = this.pendingHold = false; this.pendingSlot = undefined; this.clearDrags(); client.update(); return; }
+    const d = this.pendingDrag, px = this.pendingDragPx;
+    const input: Omit<PlayerInput, 'seq'> = {
+      forward: i.forward, strafe: i.strafe, jump: i.jump, sneak: i.sneak, sprint: i.sprint, autoJump: i.autoJump, sneakMode: i.sneakMode,
+      ...(d.yaw || d.pitch ? { drag: { ...d } } : {}),
+      ...(px.dx || px.dy ? { dragPx: { ...px } } : {}),
+      ...(this.pendingSlot !== undefined ? { slot: this.pendingSlot } : {}),
+      ...(this.pendingTap ? { tap: this.tapAt ? { at: { ...this.tapAt } } : {} } : {}),
+      ...(this.pendingHold ? { hold: true } : {}),
+      ...(this.viewport ? { viewport: { ...this.viewport } } : {}),
+      ...(i.fly ? { fly: true } : {}),
+    };
+    this.pendingSlot = undefined; this.pendingTap = this.pendingHold = false; this.tapAt = undefined;
+    this.clearDrags();
+    client.sendInput(input);
   }
 
   /** What changed this tick, for the page. */
   private frame(): SimFrame {
-    const sim = this.sim!, p = this.player!, engine = sim.engine;
+    const sim = this.sim!, host = this.player!;
+    // What the client holds once it is connected (its replica and its view); the server's own world before that.
+    const replica = this.client?.replica;
+    const engine: SimEngine = replica?.engine ?? sim.engine;
+    const p = (replica ? engine.entities.get(host.id) : undefined) ?? host;
     const entities: EntityPose[] = [];
     const ids = new Set<string>();
-    for (const e of engine.loadedEntities(p.dimension)) {
+    // A replica does not compute loaded columns (it runs no systems): every entity of the dimension it holds.
+    const all = replica ? [...engine.entities.values()].filter(e => e.valid && e.dimension === p.dimension) : engine.loadedEntities(p.dimension);
+    for (const e of all) {
       if (e.isPlayer) continue;
       ids.add(e.id);
       const pose: EntityPose = { id: e.id, typeId: e.typeId, x: e.location.x, y: e.location.y, z: e.location.z, yaw: e.rotation.y, pitch: e.rotation.x, scale: e.scale(), riding: e.ridingOn?.id ?? null };
-      const d = this.view?.drawnPose(e);
+      // The phone model observes the SERVER's entity (# TODO(net-client-view)).
+      const served = replica ? sim.engine.entities.get(e.id) : e;
+      const d = served ? this.view?.drawnPose(served) : undefined;
       if (d && Math.max(Math.abs(d.x - pose.x), Math.abs(d.y - pose.y), Math.abs(d.z - pose.z), Math.abs(d.yaw - pose.yaw), Math.abs(d.pitch - pose.pitch)) > SAME_POSE_EPS) pose.drawn = { x: d.x, y: d.y, z: d.z, yaw: d.yaw, pitch: d.pitch };
       if (e.properties.size) {
         const props = Object.fromEntries(e.properties);
@@ -305,23 +358,28 @@ export class AddonSimSession {
     for (const id of removed) this.propsSent.delete(id);
     this.seenIds = ids;
     const lines: SimLine[] = [];
-    const entries = engine.timeline.entries;
-    for (; this.timelineSeen < entries.length; this.timelineSeen++) {
-      const e = entries[this.timelineSeen]!;
-      if (SHOWN_LINE_KINDS.has(e.kind)) lines.push({ tick: e.tick, kind: e.kind, text: plainText(e.text), ...(e.source ? { source: e.source } : {}) });
+    if (this.client) {
+      for (const l of this.client.takeLines()) lines.push({ tick: l.tick, kind: l.kind, text: plainText(l.text), ...(l.source ? { source: l.source } : {}) });
+    } else {
+      const entries = sim.engine.timeline.entries;
+      for (; this.timelineSeen < entries.length; this.timelineSeen++) {
+        const e = entries[this.timelineSeen]!;
+        if (SHOWN_LINE_KINDS.has(e.kind)) lines.push({ tick: e.tick, kind: e.kind, text: plainText(e.text), ...(e.source ? { source: e.source } : {}) });
+      }
     }
-    const cam = sim.host.playerState(p).camera;
-    const st = sim.host.playerState(p);
-    const aimed = screenPick(engine, p, { x: 0, y: 0 }, walkerViewport(this.viewport, false), cam);
+    const cam: CameraView = this.client ? this.client.camera : sim.host.playerState(host).camera;
+    const slot = this.client ? this.client.slot : sim.host.playerState(host).selectedSlot;
+    const aimed = screenPick(engine, p, { x: 0, y: 0 }, clientViewport(this.viewport, false), cam);
     const frame: SimFrame = {
       tick: engine.tick, seq: this.appliedSeq, ms: Math.round(this.tickMs * 100) / 100,
-      player: { x: p.location.x, y: p.location.y, z: p.location.z, yaw: p.rotation.y, pitch: p.rotation.x, onGround: p.onGround, sneaking: sim.controls.get(p.id).sneak, flying: p.flying, riding: p.ridingOn?.id ?? null, slot: st.selectedSlot },
+      // The sneak latch is the server's control state (# TODO(net-client-view): a client-side latch).
+      player: { x: p.location.x, y: p.location.y, z: p.location.z, yaw: p.rotation.y, pitch: p.rotation.x, onGround: p.onGround, sneaking: sim.controls.get(host.id).sneak, flying: p.flying, riding: p.ridingOn?.id ?? null, slot },
       camera: cam.preset ? { ...cam, ...(cam.rotation ? { rotation: { ...cam.rotation } } : {}), ...(cam.location ? { location: { ...cam.location } } : {}), ...(cam.facing ? { facing: { ...cam.facing } } : {}) } : null,
-      ...(this.view ? { drawn: this.drawnView(p) } : {}),
+      ...(this.view ? { drawn: this.drawnView(host) } : {}),
       aim: aimed.entity ? { id: aimed.entity.id, typeId: aimed.entity.typeId, distance: aimed.distance ?? 0 } : null,
       entities, removed, lines,
       violations: this.pendingViolations.splice(0),
-      unmodelled: engine.timeline.unmodelledRanking().map(u => u.member),
+      unmodelled: sim.engine.timeline.unmodelledRanking().map(u => u.member),
       ...(this.stepLabel ? { step: this.stepLabel } : {}),
     };
     if (this.dirtyBlocks.size) { frame.blocks = this.blockChanges(); }
@@ -341,7 +399,7 @@ export class AddonSimSession {
    * thousands of blocks at 100 %, over a million cells at 400 %).
    */
   private blockChanges(): BlockChange[] {
-    const w = this.sim!.engine.dimension(this.player!.dimension);
+    const w = (this.client?.replica ?? this.sim!).engine.dimension(this.player!.dimension);
     const cells = [...this.dirtyBlocks.values()].sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1]);
     this.dirtyBlocks.clear();
     const out: BlockChange[] = [];
@@ -465,6 +523,7 @@ export class AddonSimSession {
   dispose(): void {
     this.disposed = true;
     this.stopClock();
+    this.disconnect();
     this.sim = null;
   }
 }

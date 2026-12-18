@@ -22,6 +22,8 @@ export const LAYERS: Readonly<Record<string, Layer>> = {
 /** Layer by file (path under web/src/sim) for folders split by file; wins over `LAYERS`. */
 export const FILE_LAYERS: Readonly<Record<string, Layer>> = {
   'core/vec.ts': 0, 'core/timeline.ts': 0,
+  // The text form of saves, journals and messages (JSON keeping every number exact).
+  'core/wire.ts': 0,
   // The engine, and the digest that reads it (the doc's `kernel/digest.ts` would import L1 types: it stays here).
   'core/engine.ts': 1, 'core/digest.ts': 1,
   // The assembler: engine + physics + the Bedrock mock.
