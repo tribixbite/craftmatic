@@ -33,19 +33,34 @@ Parallel agents append ONE section each at the end of this file.
   - 11388 PASS: grounded on all four sides, 17 figures walk. The black arched gate tapped is NOT a hinged part: the
     pack's leaves (`_drawn_floor.ts <pack> door --world`) are Doors 1-3 = three 5032 fence doors in a row on the upper
     gallery 4.7-7.2 blocks up, Doors 4/6 (80683) and 5 (60616a) at street level 1.4 up, Door 7 and Gate 1 (60621) higher;
-    `_ix_tap_probe.ts --reach=3` opens and closes all 22 moving parts. Device recheck optional (Door 4/6 from the street).
+    `_ix_tap_probe.ts --reach=3` opens and closes all 22 moving parts; Doors 4/6 from the street PASSED in round 18a.
   - 21065 at 400 %: whole building at 30 and 40 blocks from its near edge, only the lower part at 50-65, nothing at
     80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
     culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.
+
+### 2026-12-18: round 18a - Saga done (coaster camera REGRESSED on 1.26.70), Pixel blocked (locked, no Minecraft)
+Briefs `output/device-round-2026-12-18a/brief-{saga,pixel}.md`.
+- Saga O1N1XT412200373 (Minecraft 1.26.70.3, world 925 bindings restored byte-equal, checked in; `saga/notes.md`):
+  - Nimbus left by 16a removed (1 killed; `execute as @e[type=craftmatic:dragonball_11390_cloud_ride_car,r=100] run kill @s`).
+  - COAST-06 FAIL: 10303 car 2, both laps - from the drop through both loops the BODY of the car AHEAD fills the
+    view ~5 s, its pink rider out of sight (frames/k1-l1-8fps-01.jpg, verified). 1.26.62 (19e) showed it ~0.6 s. The
+    client now draws the train EARLIER than the planned 3 ticks. NEXT: measure the 1.26.70 lag (camprobe pack +
+    marker runs as rounds 19c-20e, Saga AND Pixel once the Pixel has Minecraft), then a `clientTimings` row or a new
+    default; the fingerprint cannot see a version (CLAUDE.md camera gotcha).
+  - 11388 Doors 4 and 6 PASS in Survival from the street (walk up the steps 1.12 high, tap opens, tap closes;
+    shots/door-*.jpg, d6-*.jpg). Door 5 not tested (teleport landed inside).
+  - The world binds the OLD pack uuids again (restored bindings): redeploy before the next 925 round. Slot 2 holds a
+    re-created 11390 wand.
+- Pixel 8 Pro 39141FDJG007G5: Android 17 (CP4A.261205.008.B2), Minecraft NOT installed, phone on its LOCK SCREEN ->
+  stopped at step 1, nothing changed. Rerun `brief-pixel.md` once the user unlocks it (Play reinstall, world `cm-1218`,
+  smoke 11390 / 42172 / 10303).
 
 ### 2026-12-16: Saga round 16a - 11390 Survival tap at the swoop hold PASS (FIG-08 DONE-DEVICE)
 Saga O1N1XT412200373, Minecraft 1.26.70.3, world 925 bindings restored byte-equal, phone checked in
 (`output/device-round-2026-12-16a/saga/notes.md`, brief beside it). Pack `output/new-11390-5cd7264e/11390.mcaddon`
 (stamp 5fd6db89). Goku holds still ~3 s at the low point (measured 2.2-3.9 s; lap 29.5 s; hold point about 4 blocks up
 inside the footprint); from 1.6 blocks away in Survival the 2nd tap on his body summoned the Nimbus (`lap3/hit_2.jpg`).
-A tap on the cloud's tail (lap 1) did nothing - the pick is Goku's own box. Left in world 925: the summoned Nimbus near
-(12670, -60, 6114). Check B (11388 Doors 4/6 from the street) NOT tested - optional, still open. VEH-22 sounds still
-need the user's ear.
+A tap on the cloud's tail (lap 1) did nothing - the pick is Goku's own box. VEH-22 sounds still need the user's ear.
 
 ### 2026-12-14: McLaren report - dimensional shift (VEH-21) and car sounds (VEH-22), offline only
 The user rode the McLaren (42172): no cockpit view ("ok"), "weird sound effects", and asked for a button that jumps a
@@ -62,10 +77,10 @@ Simulator next gen: `docs/sim-next-gen.md` (Fable, 2026-12-14; the user's answer
 Increments 1-6 DONE (section 7 of the doc): `worldDigest`, the layer gate, `saveWorld`/`restoreWorld`, the tick journal
 (`core/journal.ts`, 2026-12-16) and the P2 first cut (`net/`, `runtime/server.ts`, `runtime/client.ts`: a replica
 moved only by journals, equal digest every tick at 0/2/5 ticks delay and 10 % loss, `test/sim-net.test.ts`).
-Increments 6-7 DONE: own-player prediction; the walker plays as a `GameClient` (2026-12-18: actions and a per-player
-view over the wire, replica digest = server every tick, -0 kept by `core/wire.ts`; doc section 7).
-Next: the Bun WebSocket host (SIM-07, D16) with interpolation; then `TODO(sim-piece-groups)` (SIM-06: a group index
-per set, a prototype on 10261's track).
+Increments 6-8 DONE: own-player prediction; the walker plays as a `GameClient`; the Bun world server
+(`bun scripts/world-server.ts <pack> --port=7070 --digests`, two socket clients proved in `test/sim-ws.test.ts`; doc
+section 7). Next: the walker's "join a server" mode with interpolation; then `TODO(sim-piece-groups)` (SIM-06: a
+group index per set, a prototype on 10261's track).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
 The user (2026-11-24): add 21065, 11388, 11377 and 6167 (corrected to 10316 Rivendell on 2026-11-25) to the favourites, audit, upgrade their exports, simulate,

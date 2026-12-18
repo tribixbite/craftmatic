@@ -24,6 +24,7 @@ import {
   type CameraView, type ClientMessage, type HudLine, type PlayerInput, type ServerMessage, type Transport,
 } from '../net/protocol.js';
 import { applyJournal } from '../core/journal.js';
+import { worldDigest } from '../core/digest.js';
 import { restoreWorld, type RestoreOptions, type WorldSave } from '../core/save.js';
 import type { Simulation } from '../core/simulation.js';
 import { SimEntity } from '../entity/entity.js';
@@ -52,6 +53,9 @@ export class GameClient {
   /** Acknowledged inputs whose prediction was checked against the server, and how many disagreed. */
   predictionsChecked = 0;
   corrections = 0;
+  /** Server digests compared with the replica at the same tick (a server sent with `digests`), and how many differed. */
+  digestsChecked = 0;
+  digestMismatches = 0;
   /** The own player's script camera (`{ tick }` alone: its own view) and hotbar slot, as of the replica's tick. */
   camera: CameraView = { tick: 0 };
   slot = 0;
@@ -100,6 +104,10 @@ export class GameClient {
       applyJournal(this.replica, j);
       const v = views.get(j.tick);
       if (v) { this.camera = v.camera; this.slot = v.slot; this.lines.push(...v.lines); }
+    }
+    if (m.digest && this.tick === m.tick) {
+      this.digestsChecked++;
+      if (worldDigest(this.replica.engine) !== m.digest) this.digestMismatches++;
     }
     if (m.ackSeq > this.ackSeq && this.tick === m.tick) {
       this.ackSeq = m.ackSeq;

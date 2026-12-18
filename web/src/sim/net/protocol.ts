@@ -79,7 +79,8 @@ export type ClientMessage =
 /** Server to client. */
 export type ServerMessage =
   | { t: 'welcome'; protocol: number; playerId: string; save: WorldSave }
-  | { t: 'snap'; tick: number; ackSeq: number; journals: TickJournal[]; views: PlayerView[] }
+  /** `digest`: the server's `worldDigest` at `tick`, sent on the ticks a server is asked to (`GameServerOptions.digestEvery`). */
+  | { t: 'snap'; tick: number; ackSeq: number; journals: TickJournal[]; views: PlayerView[]; digest?: string }
   | { t: 'resync'; save: WorldSave }
   | { t: 'refused'; reason: string };
 

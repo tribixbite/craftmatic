@@ -20,20 +20,38 @@ import { applyPlayerInput, type ActionRules } from './actions.js';
 import { recordJournal, type TickJournal } from '../core/journal.js';
 import { saveWorld } from '../core/save.js';
 import { wireCopy } from '../core/wire.js';
+import { worldDigest } from '../core/digest.js';
 import { FLAT_GROUND_Y } from '../world/voxel-world.js';
 import type { Simulation } from '../core/simulation.js';
 import type { SimEntity } from '../entity/entity.js';
 import type { Vec3 } from '../core/vec.js';
 
-/** Unacknowledged ticks a client may fall behind before it is resynced with a whole save (2 s). */
+/**
+ * Unacknowledged ticks a STALLED client may fall behind (its acknowledgements stopped advancing for as long) before
+ * it is resynced with a whole save (2 s). A client that acknowledges but is behind - one that just loaded its welcome
+ * while the world ran on - catches up from the journals already on their way; only past `MAX_BACKLOG_HARD_TICKS` is
+ * it resynced anyway (it is not keeping up).
+ */
 export const MAX_BACKLOG_TICKS = 40;
-/** Ticks before a resync the client has not acknowledged is sent again (a lost whole save must not stall it). */
-export const RESYNC_RETRY_TICKS = 10;
+export const MAX_BACKLOG_HARD_TICKS = 160;
+/**
+ * Ticks before a whole save the client has not acknowledged is sent again (a lost one must not stall it, but loading 10261 takes a client ~1 s: 2 s); each
+ * further unacknowledged send doubles the wait, up to `RESYNC_RETRY_MAX_TICKS`. A client still LOADING a save is not
+ * a lost one: at a fixed 10 ticks, two Node clients restoring 10261 (~1 s each) got a new save before they had
+ * loaded the last, and spiralled (2026-12-18, test/sim-ws.test.ts).
+ */
+export const RESYNC_RETRY_TICKS = 40;
+export const RESYNC_RETRY_MAX_TICKS = 160;
 /** Inputs a client may have queued; a newer one past this is dropped (input rate is the only "speed" a client has). */
 export const MAX_QUEUED_INPUTS = 8;
 
-/** Server options: where a new player stands, and what players may do beyond walking (`ActionRules`). */
-export interface GameServerOptions extends ActionRules { spawnAt?: Vec3 }
+/**
+ * Server options: where a new player stands, what players may do beyond walking (`ActionRules`), and every how many
+ * ticks a snap carries the server's world digest at its tick (a client then proves its replica). A digest is a
+ * whole-world hash on BOTH ends - every tick it starved two Node clients of 10261 into a resync spiral (2026-12-18) -
+ * so it is a sampled self-check: 0 or absent is off.
+ */
+export interface GameServerOptions extends ActionRules { spawnAt?: Vec3; digestEvery?: number }
 
 /** One tick's journal and, once the tick has ended, the client's view of it. */
 interface Pending { j: TickJournal; view: PlayerView | undefined }
@@ -54,6 +72,12 @@ interface Session {
    *  tick at or past it, the save is sent again every `RESYNC_RETRY_TICKS`. */
   saveTick: number;
   saveSentAt: number;
+  /** The server tick at which the client's acknowledged tick last advanced. */
+  ackAdvancedAt: number;
+  /** The kind of the last whole save sent. */
+  saveKind: 'welcome' | 'resync';
+  /** Whole saves sent since the client last acknowledged one (the retry's backoff). */
+  saveSends: number;
   /** A welcome was sent (a player the host admitted gets nothing until its client says hello). */
   welcomed: boolean;
 }
@@ -71,7 +95,7 @@ export class GameServer {
 
   /** Admit a client: it must say `hello` before anything else it sends is read. */
   connect(transport: Transport): void {
-    const s: Session = { transport, player: undefined, ackTick: -1, backlog: [], queue: [], queuedSeq: 0, appliedSeq: 0, saveTick: 0, saveSentAt: 0, welcomed: false };
+    const s: Session = { transport, player: undefined, ackTick: -1, backlog: [], queue: [], queuedSeq: 0, appliedSeq: 0, saveTick: 0, saveSentAt: 0, saveSends: 0, saveKind: 'welcome', ackAdvancedAt: 0, welcomed: false };
     this.sessions.push(s);
     transport.onMessage(m => this.receive(s, m as ClientMessage));
   }
@@ -85,6 +109,24 @@ export class GameServer {
     this.sessions[this.sessions.length - 1]!.player = player;
   }
 
+  /** Connected clients (a client that has not said hello yet counts). */
+  get clientCount(): number { return this.sessions.length; }
+
+  /**
+   * A client went away (its socket closed): its session is dropped and its player leaves the world (riders and
+   * mounts let go, as `removeEntity` does). The other clients see the removal in the next journal.
+   */
+  disconnect(transport: Transport): void {
+    const i = this.sessions.findIndex(s => s.transport === transport);
+    if (i < 0) return;
+    const [s] = this.sessions.splice(i, 1);
+    const p = s!.player;
+    if (!p) return;
+    this.sim.engine.removeEntity(p);
+    const k = this.sim.engine.players.indexOf(p);
+    if (k >= 0) this.sim.engine.players.splice(k, 1);
+  }
+
   /** The player a client plays (after its `hello`). */
   playerOf(transport: Transport): SimEntity | undefined { return this.sessions.find(s => s.transport === transport)?.player; }
 
@@ -96,6 +138,8 @@ export class GameServer {
     s.backlog = [];
     s.saveTick = save.tick;
     s.saveSentAt = this.sim.engine.tick;
+    s.saveSends++;
+    s.saveKind = kind;
     if (kind === 'welcome') s.welcomed = true;
     this.send(s, kind === 'welcome' ? { t: 'welcome', protocol: PROTOCOL, playerId: s.player!.id, save } : { t: 'resync', save });
   }
@@ -104,8 +148,10 @@ export class GameServer {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') {
       if (m.protocol !== PROTOCOL) { this.send(s, { t: 'refused', reason: `protocol ${String(m.protocol)} (server speaks ${PROTOCOL})` }); return; }
-      // A repeated hello is a client whose welcome was lost: it gets the world again, as the same player.
       if (!s.player) s.player = this.sim.addPlayer(String(m.name ?? 'Player').slice(0, 32), this.options.spawnAt ?? { x: 0.5, y: FLAT_GROUND_Y, z: 0.5 });
+      // A client repeats its hello until a world arrives. While a welcome is out and unacknowledged the repeats are
+      // ignored (the client may still be loading it; the backed-off retry in `sendSnaps` re-sends a lost one).
+      if (s.welcomed && s.ackTick < s.saveTick) return;
       this.sendSave(s, 'welcome');
       return;
     }
@@ -113,6 +159,7 @@ export class GameServer {
     if (m.t === 'ack') {
       if (typeof m.tick !== 'number' || m.tick <= s.ackTick) return;
       s.ackTick = m.tick;
+      s.ackAdvancedAt = this.sim.engine.tick;
       s.backlog = s.backlog.filter(b => b.j.tick > s.ackTick);
       return;
     }
@@ -160,16 +207,24 @@ export class GameServer {
   /** After the world's tick: one snap per client, or a resync for a client too far behind. */
   private sendSnaps(): void {
     const lines = this.takeLines();
+    const every = this.options.digestEvery ?? 0;
+    const digest = every > 0 && this.sim.engine.tick % every === 0 ? worldDigest(this.sim.engine) : undefined;
     for (const s of this.sessions) {
       // The tick that just ended: its journal (sealed in the step) gets this client's view of it.
       if (s.player) for (const b of s.backlog) if (!b.view) b.view = this.viewOf(s.player, lines);
       if (!s.player || !s.welcomed) continue;
       const now = this.sim.engine.tick;
-      if (s.backlog.length > MAX_BACKLOG_TICKS) { this.sendSave(s, 'resync'); continue; }
-      // The last whole save not yet acknowledged and old enough to have been lost: send the world again.
-      if (s.ackTick < s.saveTick && now - s.saveSentAt >= RESYNC_RETRY_TICKS) { this.sendSave(s, 'resync'); continue; }
+      const loading = s.ackTick < s.saveTick;
+      if (!loading) s.saveSends = 0;
+      // Too far behind on journals and stalled (or hopelessly behind), and not still loading a save: the world again.
+      const stalled = now - s.ackAdvancedAt > MAX_BACKLOG_TICKS;
+      if (!loading && (s.backlog.length > MAX_BACKLOG_HARD_TICKS || (stalled && s.backlog.length > MAX_BACKLOG_TICKS))) { this.sendSave(s, 'resync'); continue; }
+      // The last whole save not yet acknowledged and old enough to have been lost: send it again, backing off.
+      const wait = Math.min(RESYNC_RETRY_MAX_TICKS, RESYNC_RETRY_TICKS * 2 ** Math.max(0, s.saveSends - 1));
+      // (A welcome is re-sent as a welcome: a client that lost it does not know its player yet.)
+      if (loading && now - s.saveSentAt >= wait) { this.sendSave(s, s.saveKind); continue; }
       const sent = s.backlog.filter(b => b.view);
-      this.send(s, { t: 'snap', tick: this.sim.engine.tick, ackSeq: s.appliedSeq, journals: sent.map(b => b.j), views: sent.map(b => b.view!) });
+      this.send(s, { t: 'snap', tick: this.sim.engine.tick, ackSeq: s.appliedSeq, journals: sent.map(b => b.j), views: sent.map(b => b.view!), ...(digest ? { digest } : {}) });
     }
   }
 

@@ -1087,8 +1087,30 @@ Still read on the host side (TODOs in the worker): the phone client model `Clien
 (`net-client-view`, D14 moves it to the client), the sneak latch, form answers (`net-forms`), and the walker's
 teleport / respawn / scenario steps, which act on the server as the host's own.
 
-Next: the Bun WebSocket host (SIM-07, D16: `scripts/world-server.ts` running the same `GameServer`, a page joining
-it over a `WebSocket` transport), with interpolation (`net-interp`) and the client model on the client side; then
+### Increment 8 - the Bun world server over WebSockets (D16, SIM-07)
+
+**DONE 2026-12-18.** `scripts/world-server.ts <pack> [--port=] [--size=] [--rotation=] [--digests[=N]]` places the
+pack with its own wand (the CLI's `place` step), then hosts the world as a `GameServer` over `Bun.serve` WebSockets
+with a wall-clock pump at 20 ticks a second (catch-up capped at 5 ticks). `net/websocket.ts`: `socketTransport` (a
+client's WebSocket: browser, Node or Bun) and `PushTransport` (the server's end of one connection); one wire-text
+frame per message. `GameServer.disconnect` drops a closed connection's player; `digestEvery` puts the server's
+world digest in every Nth snap and `GameClient.digestsChecked` / `digestMismatches` compare the replica at that tick.
+`test/sim-ws.test.ts`: the server as its own Bun process on 10261, two Node clients join over real sockets, walk two
+ways, and every sampled digest matches; each replica holds both players apart; a closed client's player leaves the
+other's replica; one welcome each and no resync.
+Found by that test and fixed in the protocol (each had made the two clients spiral into repeated whole-world saves,
+up to 28 in 20 s): a digest EVERY tick is a whole-world hash on both ends (now sampled, default every 10th tick); a
+whole save unacknowledged after 0.5 s was re-sent while the client was still loading it (~1 s for 10261) - the retry
+now waits 2 s and doubles to 8 s; a client that had just loaded its welcome was resynced because the journals of its
+loading second passed the 40-tick backlog (now only a STALLED client - acknowledgements not advancing for 40 ticks -
+or one 160 ticks behind is resynced); and the client's repeated hello (its defence against a lost one) was answered
+with a fresh welcome each time (now ignored while a welcome is out; a lost welcome is re-sent as a welcome).
+Not yet: a page joining a remote server (the walker hosts its own world; a "join" mode needs the page to read
+frames from a remote client), interpolation (`net-interp`), the phone client model on the client side
+(`net-client-view`), interest management (`net-interest`), accounts / resuming a player, script isolation for
+packs from elsewhere (`TODO(sim-isolation)`, the user's security condition for third-party packs).
+
+Next: the walker's "join a server" mode (the page's `GameClient` over `socketTransport`), with interpolation; then
 `TODO(sim-piece-groups)` (SIM-06).
 
 ## 8. Open questions for the user
