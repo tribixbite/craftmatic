@@ -38,6 +38,25 @@ Parallel agents append ONE section each at the end of this file.
     80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
     culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.
 
+### IN FLIGHT 2026-12-18 (evening): 11389 favourite, Tumbler drive, 1.26.70 lag, walker join mode
+The user (2026-12-18): test drive the Batmobile Tumbler; add 11389 Project Hail Mary to the favourites (d459e0c6,
+PROC-21); Rocky walks realistically on his five limbs (FIG-09, "custom engine"); the ship slowly spins per the LEGO
+mechanics with a button to dock / undock by the actual mechanism (IX-06). Mechanism (Brickset, Jay's Brick Blog): a
+crank on the base drives a gear RACK (64781) that slides the crew module out from between the fuel tanks, turning it 90
+degrees partway (4-knob gear 32072); at the rack's end the whole ship spins on the stand's ring (18939); reversed:
+spin stops, turn back, slide in.
+- Exploratory packs from f054c315 (stamp a7bd2d85): `output/explore-1218/{11389,76240}.mcaddon` + logs. 11389 today:
+  Rocky is DROPPED as loose parts (DBIX root-step layout; one limb 93609 misplaced 75 LDU off), 2 false turnables
+  (16091 wheel, 18939 ring unhandled), 2 false brick-built chair seats on the ship. Part list:
+  scratchpad `11389-parts.txt` (regenerate with any LDraw part lister; source `clego DbixConvV3/11389.ldr`).
+- Agents in worktrees (merge when they report, run the full suite, then build 11389 from the merged commit):
+  IX-06 crank-train mechanism entity (`bedrock-mechanism.ts` planned, set-canon 11389 block); FIG-09 brick-built
+  creature rig + wave gait on the figure walker (set-canon 11389 Rocky block); SIM-07 increment 9 walker join mode +
+  interpolation. Both 11389 agents edit set-canon.ts in separate blocks.
+- Tumbler offline (`output/explore-1218/tumbler-vehicles.txt`): scripted car, 8/9 course (stops at wall3, escapes),
+  free look ok, seated eye 4.1 over the ground at 100 %. Device round 18b: Saga (Tumbler drive + camprobe E on
+  1.26.70) and Pixel retry (reinstall Minecraft, cm-1218, smoke, E, Tumbler): briefs `output/device-round-2026-12-18b/`.
+
 ### 2026-12-18: round 18a - Saga done (coaster camera REGRESSED on 1.26.70), Pixel blocked (locked, no Minecraft)
 Briefs `output/device-round-2026-12-18a/brief-{saga,pixel}.md`.
 - Saga O1N1XT412200373 (Minecraft 1.26.70.3, world 925 bindings restored byte-equal, checked in; `saga/notes.md`):
