@@ -4,7 +4,7 @@ import { indexedTryOrder, type IndexModel } from '../web/src/engine/lego-sources
 /**
  * The QA populations the sweeps and audits run over: the user's favourite sets (the priority population: 40 given
  * 2026-09-22, and 21065 Sagrada Familia, 11388, 11377 Minas Tirith and 10316 Rivendell added 2026-11-24, PROC-20;
- * the user corrected 6167 to 10316 on 2026-11-25)
+ * the user corrected 6167 to 10316 on 2026-11-25; 11389 Project Hail Mary added 2026-12-18, PROC-21)
  * and the five Gabby's Dollhouse sets added 2026-09-26 (mini-doll scale, scene boats, rides).
  */
 export const FAVOURITES: readonly string[] = [
@@ -14,6 +14,7 @@ export const FAVOURITES: readonly string[] = [
   '75397', '76269', '76286', '76417', '76419', '76435', '76457', '77092', '80049',
   '910004', '910032', '910047', '910049',
   '21065', '11388', '11377', '10316',
+  '11389',
 ];
 
 export const GABBY_SETS: readonly string[] = ['10796', '10797', '10788', '10786', '11204'];
