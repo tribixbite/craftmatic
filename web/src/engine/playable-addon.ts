@@ -61,6 +61,7 @@ import { COCKPIT_CLIENT_LAGS, FREE_LOOK, NATIVE_HEADING_PROPERTY, NATIVE_STEER, 
 import { CAMERA_OWNER_TAG, CAMERA_SWEEP_TICKS, releaseOrphanCameras } from './camera-release.js';
 import { shareScriptWorld } from './player-roster.js';
 import { cellSpanLookup, figureLifeScript, FIGURE_TUNING, resolveFigureSpawn, seatTapConfig, separateFigureSpawns, type FigureSpawn, type FigureTuning, type SpanLookup } from './bedrock-figure-life.js';
+import { MECHANISM, MECHANISM_FAMILY, mechanismAnimation, mechanismBehavior, mechanismHitBox, mechanismLangLines, mechanismRig, mechanismsScript, sweptPoints, widenVisibleBounds, type CrankTrain, type CrankTrainReport, type MechanismRuntimeConfig } from './bedrock-mechanism.js';
 import { INTERACTIVE_FAMILY, INTERACTIVE_PROPERTY, OPEN_DEG, PASSAGE_KINDS, SWING_SECONDS, interactiveAnimation, interactiveBehavior, interactiveLangLines, interactiveRig, interactiveRuntimeItem, interactivesScript, interactiveHitboxes, interactiveNoun, separateHitboxes, SEAT_HIT_BOX, INTERACTIVE_TURN_PROPERTY, INTERACTIVE_SIZE_PROPERTY, type InteractiveHitboxes, linkSharedDoorways, pairDoubleDoors, planInteractiveColliders, accessAvoidCells, captureDoorwayNeighbours, type InteractiveColliderPlan, INTERACTIVE_REACH_NOTE, type InteractiveRuntimeConfig, type InteractiveRuntimeItem, type SceneInteractive } from './bedrock-interactives.js';
 declare const world: any;
 declare const system: any;
@@ -197,6 +198,12 @@ export interface PlayableAddonOptions {
     interactives?: { items: SceneInteractive[]; frame: SceneGridFrame };
     /** The interactivity stage's per-set report (engine/interactivity-stage.ts), written whole into `craftmatic-diagnostics.json`. */
     interactivityReport?: import('./interactivity-stage.js').InteractivityReport;
+    /**
+     * A crank-train mechanism (bedrock-mechanism.ts, IX-06): its moving placements become ONE entity whose nested
+     * stages (spin, slide, turn) the client animates, driven by `scripts/mechanisms.js`. Needs `shell` (its fixed
+     * half stays there).
+     */
+    mechanism?: { train: CrankTrain; frame: SceneGridFrame };
     /** Exact source door leaves rendered only below their vanilla-door size threshold. */
     leafActors?: Array<{ bricks: ParsedBrick[]; frame: SceneGridFrame; maxSizeExclusive: number; doorCandidateIndex: number; hideAt100: boolean }>;
     /**
@@ -2980,6 +2987,9 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
     /** The moving parts' runtime (`scripts/interactives.js`) and their diagnostics; set with the shell. */
     let interactiveConfig: InteractiveRuntimeConfig | undefined;
     let interactiveReport: unknown[] | undefined;
+    /** The crank-train mechanism's runtime (`scripts/mechanisms.js`) and its segmentation report; set with the shell. */
+    let mechanismConfig: MechanismRuntimeConfig | undefined;
+    let mechanismReport: CrankTrainReport | undefined;
     /** What clearance applied and refused (collider-clearance.ts), for the diagnostics. */
     let clearanceReport: ClearanceReport | undefined;
     /** Whether an access stair took a column of `options.accessMargin` (false when none did, or no doorway was planned). */
@@ -3434,6 +3444,38 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
                 compiledIx[k] = { ...compiledIx[k]!, it: { ...compiledIx[k]!.it, fixed: true } };
                 staticIxBoxes.push(...compiledIx[k]!.boxes);
                 warnings.push(`${label}: ${compiledIx[k]!.label.toLowerCase()} is held shut: it stands on another door's leaf in the same doorway, and the other one leads further.`);
+            }
+            // A crank-train mechanism (bedrock-mechanism.ts, IX-06): its moving half is ONE entity on the shell's frame,
+            // nested stages under a root that takes the placement's turn and size. It lays no colliders: it moves.
+            if (options.mechanism) {
+                const train = options.mechanism.train;
+                const mxId = entityId(`${id}_mechanism`, 'x');
+                const typeId = `${PACK_NAMESPACE}:${mxId}`;
+                const mxLabel = `${label} ${train.label.toLowerCase()}`;
+                options.onProgress?.(`compiling ${label} ${train.label.toLowerCase()} mechanism`, 73);
+                try {
+                    const mgeo = await compileStaticProp(mxId, train.bricks, { rig: mechanismRig(train), originLdu: train.anchorLdu });
+                    recordCompiled(mxId, mgeo, false);
+                    // The culling box covers the whole sweep (spun, undocked) at the largest wand size: the rig's root
+                    // scales the geometry, `minecraft:scale` does not, so the declared box does not grow with the size.
+                    const grow = Math.max(...SIZE_STEPS) / 100, o = mgeo.originLdu, lift = mgeo.originLiftBlocks * 16;
+                    const swept = sweptPoints(train).map(p => [(p[0] - o[0]) * unitsPerLdu * grow, (-(p[1] - o[1]) * unitsPerLdu - lift) * grow, (p[2] - o[2]) * unitsPerLdu * grow] as Vec3);
+                    const lo: Vec3 = [Math.min(...swept.map(p => p[0])), Math.min(...swept.map(p => p[1])), Math.min(...swept.map(p => p[2]))];
+                    const hi: Vec3 = [Math.max(...swept.map(p => p[0])), Math.max(...swept.map(p => p[1])), Math.max(...swept.map(p => p[2]))];
+                    widenVisibleBounds(mgeo.value, { min: lo, max: hi }, 2 * 16);
+                    const hit = mechanismHitBox(train, p => sceneGridPoint(options.mechanism!.frame, p));
+                    const anim = mechanismAnimation(typeId, train, unitsPerLdu);
+                    emitCompiledEntity(mxId, mgeo, mechanismBehavior(typeId, hit), { animations: { mechanism: anim.id }, animate: ['mechanism'], initialize: anim.initialize, preAnimation: anim.preAnimation });
+                    files.push({ name: `${rp}animations/${mxId}.animation.json`, data: json(anim.file) });
+                    addEntityName(typeId, mxLabel, false);
+                    const at = sceneGridPoint(options.mechanism.frame, mgeo.originLdu);
+                    actors.push({ typeId, label: mxLabel, x: at[0], y: at[1] + mgeo.originLiftBlocks, z: at[2], yaw: 0, mechanism: 0 });
+                    extraComponents.push({ id: mxId, label: mxLabel, kind: 'shell', provenance: `${train.bricks.length} source placements on ${train.stages.length} nested stages (${train.stages.map(s => s.kind).join(' > ')}); ${train.fixed.length} stay in the shell (set canon crank train)` });
+                    mechanismConfig = { family: MECHANISM_FAMILY, label, items: [{ type: typeId, label: train.label }], phaseTicks: MECHANISM.PHASE_TICKS, stopTicks: MECHANISM.STOP_TICKS };
+                    mechanismReport = train.report;
+                } catch (e) {
+                    warnings.push(`${label}: the ${train.label} mechanism could not be compiled (${e instanceof Error ? e.message : String(e)}); its parts are missing from the build.`);
+                }
             }
             const colliderBoxes = [...(sgeo.partBoxesLdu ?? []), ...staticIxBoxes];
             const colliders = buildColliderGrid(scenery, colliderBoxes, options.shell.frame, options.colliderKeepClear);
@@ -4519,6 +4561,8 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         // the closed leaf lays and what the doorway cut opened.
         ...(interactiveReport ? { interactives: interactiveReport } : {}),
         ...(options.interactivityReport ? { interactivity: options.interactivityReport } : {}),
+        // The crank-train mechanism's segmentation (bedrock-mechanism.ts `CrankTrainReport`): every part per group, the stages, the sweep.
+        ...(mechanismReport ? { mechanism: mechanismReport } : {}),
         // Clearance (collider-clearance.ts): counts, and EVERY proposal as
         // [x, y, z, rule (0 wall, 1 ceiling), from v, lo, hi, to v, lo, hi, refused reason or ''].
         ...(clearanceReport ? { clearance: { ...clearanceReport, entries: clearanceReport.entries.map(e => [e.x, e.y, e.z, e.rule === 'wall' ? 0 : 1, e.from.v, e.from.lo, e.from.hi, e.to.v, e.to.lo, e.to.hi, e.refused ?? '']) } } : {}),
@@ -4651,6 +4695,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         ...(vehicleSlideSeat ? { slides: vehicleSlideSeat } : {}),
     })) });
     if (interactiveConfig) files.push({ name: `${bp}scripts/interactives.js`, data: text(interactivesScript(interactiveConfig)) });
+    if (mechanismConfig) files.push({ name: `${bp}scripts/mechanisms.js`, data: text(mechanismsScript(mechanismConfig)) });
     if (ridesConfig) files.push({ name: `${bp}scripts/rides.js`, data: text(ridesScript(ridesConfig)) });
     if (funfairConfig) files.push({ name: `${bp}scripts/rides-funfair.js`, data: text(funfairScript(funfairConfig)) });
     // Figure life (bedrock-figure-life.ts): where every figure NPC walks, pauses and sits.
@@ -4687,6 +4732,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         if (e.spawnable) langLines.push(`item.spawn_egg.entity.${e.identifier}.name=${e.label} Spawn Egg`);
     }
     if (interactiveConfig) langLines.push(...interactiveLangLines());
+    if (mechanismConfig) langLines.push(...mechanismLangLines());
     if (flags.brickBlocks) langLines.push(...brickBlockLangLines(PACK_NAMESPACE));
     // Every rideable's dismount hint (seats, beds, cars, coaster cars, the pinball console), or the raw key shows.
     langLines.push(...rideableExitHintLines(files, bp));
@@ -4712,6 +4758,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         ...(coasterConfig ? ["import './coaster.js';"] : []),
         ...(pinballConfig ? ["import './pinball.js';"] : []),
         ...(interactiveConfig ? ["import './interactives.js';"] : []),
+        ...(mechanismConfig ? ["import './mechanisms.js';"] : []),
         ...(ridesConfig ? ["import './rides.js';"] : []),
         ...(funfairConfig ? ["import './rides-funfair.js';"] : []),
         ...(flyerConfig ? ["import './flyer.js';"] : []),

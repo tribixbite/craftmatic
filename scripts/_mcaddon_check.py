@@ -102,6 +102,7 @@ def check(path):
     ident_ok = re.compile(r'^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$')
     n_server = 0
     rideables = []
+    interact_texts = set()
     for n in [x for x in names if '/entities/' in x and x.endswith('.json')]:
         d = json.loads(z.read(n).decode('utf-8-sig'))
         ident = ((d.get('minecraft:entity') or {}).get('description') or {}).get('identifier')
@@ -122,6 +123,13 @@ def check(path):
                     problems.append(f'{n}: {where} uses {dropped!r}, which format 1.26.30 dropped (the entity fails to load)')
             if 'minecraft:rideable' in comps and ident not in rideables:
                 rideables.append(ident)
+            # The touch interact button's words (`minecraft:interact` interact_text, e.g. a
+            # mechanism's Undock / Dock, IX-06): Bedrock shows the raw key when no .lang names it.
+            inter = comps.get('minecraft:interact')
+            if isinstance(inter, dict):
+                for it in inter.get('interactions') or []:
+                    if isinstance(it, dict) and isinstance(it.get('interact_text'), str):
+                        interact_texts.add(it['interact_text'])
             # A tap / interact box (`minecraft:custom_hit_test`, VEH-17: every
             # rideable's drawn hull, every interactive's leaf): a square `width`
             # x `height` about a 3-number `pivot`. A box with no size or a
@@ -160,6 +168,12 @@ def check(path):
         missing = [r for r in rideables if f'action.hint.exit.{r}' not in keys]
         if missing:
             problems.append(f'{lf}: no action.hint.exit line for {len(missing)} rideable entit{"y" if len(missing) == 1 else "ies"} ({", ".join(missing[:4])}{", ..." if len(missing) > 4 else ""}): the raw key shows while riding')
+        unnamed = sorted(t for t in interact_texts if t not in keys)
+        if unnamed:
+            problems.append(f'{lf}: no line for interact button text {", ".join(unnamed[:4])}{", ..." if len(unnamed) > 4 else ""}: the raw key shows on the button')
+    if interact_texts and not langs:
+        problems.append(f'{len(interact_texts)} interact button texts but no texts/*.lang (each shows its raw key)')
+    if interact_texts: notes.append(f'{len(interact_texts)} interact button texts checked in {len(langs)} language file(s)')
     if rideables: notes.append(f'{len(rideables)} rideable entities, dismount hints checked in {len(langs)} language file(s)')
     # Any entity moved through the air (a flyer, a rotor, a ride car carried along
     # its path, a figure) makes the client log `[Sound][verbose] No sound found for

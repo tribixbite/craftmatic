@@ -2206,6 +2206,64 @@ part's own up" (a tile on edge across studs is not clutched: what holds 42639's 
 door to prove it; they wait for one. TODO(stud-pivot), TODO(garage-linkage) (42639's door turns with the
 launch beams: a linkage, not a hinge line).
 
+## Mechanisms (crank trains)
+
+IX-06 (the user 2026-12-18, 11389 Project Hail Mary): "ship should slowly spin per the lego mechanics, with a
+button to dock and undock using the actual lego mechanism". The set's crank turns a gear on the stand ring's axis
+that meshes with a Technic gear rack 1 x 13 (64781); the rack slides the crew module out from between the three
+fuel tanks, a 4-knob gear (32072) on it turns the module a quarter partway, and at the rack's end the turntable
+(88738 on 18939) takes the drive and the whole ship spins. Reversed: the spin stops, the module turns back and
+slides in against the engine module.
+
+**One entity, nested stages** (`engine/bedrock-mechanism.ts`). A crank train is ordered stages, each moving one bone
+of the stage before it: `spin` (about the ring's axis, a period), `slide` (along an axis, a distance, over a window
+of the dock phase) and `turn` (about an axis through a pivot, an angle, over a window starting partway). The rig is
+a root (`mx_root`: the placement's turn and wand size, as an interactive's `ix_root`) and one hinge chain per stage
+(`hingeChain`: tilt, moving bone, untilt), each under its parent's untilt. A slide moves its bone along the chain's
+Y, which the tilt maps onto the stage axis (the drawers' mechanism; device-unproven, the same TODO).
+
+**Segmentation** (`findCrankTrain`). The set canon (`SET_MECHANISMS` in set-canon.ts, its own table) names the moulds
+and the crew's envelope; the rest is read from the geometry:
+
+- the spin axis is the turning ring half's own up (a turntable turns about its local Y) pointing to the fixed half;
+- STATIC is a contact flood from the fixed half over parts behind the turning half, then over whatever touches it
+  that the ship does not (the base far below); SPIN is a contact flood from the turning half over the rest, then
+  loose parts in front of the ring within the ship's reach;
+- the slide axis is the rack's long axis pointing to its end nearest the DRIVE (a gear on the ring's axis); the
+  travel runs the drive to the rack's far end, less its radius (11389: 193 LDU, ~10 studs);
+- the turn axis is the turn gear's thinnest axis (its axle), pointing away from the ring;
+- the CREW is the rack, the turn gear and every non-static part inside a canon envelope box measured in the train's
+  own frame from the turn gear's centre (slide, across, axial), each box marked as turning or only sliding. Boxes,
+  not connections: the source's Technic links are not in the joint table, and the tanks' round bricks overlap the
+  module's bounding boxes, so a contact flood took the whole ship (measured 2026-12-18);
+- the turn's sign and start come from a sweep: the turning parts slid and turned through the phase for each sign
+  and each start from 25 to 75 percent of the slide; fewest sample points inside other parts, earliest on a tie
+  (11389: +90 degrees from 55 percent).
+
+The report (`CrankTrainReport`, `mechanism` in the pack diagnostics, `bun scripts/_mechanism_report.ts <model>
+--label=...`) lists every part per group with its source index, the stages, the sweep table, and how enclosed the
+crew is docked and undocked (11389: 63 percent of rays across its axis meet the hull docked, none undocked). 11389's
+groups: 274 static (stand and base), 374 spin, 7 slide (the rack and its carriage, source 25-31), 43 turn (the module
+and its axle, source 0-50 but the carriage and the stray cylinder 17). Every part touching the train is in exactly one
+group. The 16091 steering wheel and the 18939 bottom are the mechanism's: the interactivity stage owns them, so no
+turnable claims them; the two "chairs" on the stand were a tile beside a triangle liftarm turned 38 degrees in its own
+plane, and such a panel is no backrest any more while a reclined back still is (`turnedInPlane`, bedrock-scene-actors.ts; over the 45 favourites only 11389's seats change).
+
+**Client.** Two float actor properties: `craftmatic:mx_phase` (0 docked, 1 undocked) and `craftmatic:mx_spin` (1 run,
+0 stop). `pre_animation` eases `v.mx_phase` over 4 s and turns `v.mx_spin` at 360 / period degrees a second only
+while the spin is on AND the phase has arrived; off, it coasts back to 0 by the shorter way at 90 degrees a second.
+So one property write animates at any frame rate, with no tick stutter. The culling box is widened to the whole
+sweep at 400 percent (the root bone scales the geometry; the declared box does not grow).
+
+**Runtime** (`scripts/mechanisms.js`). docked -> undocking (phase 1) -> undocked (spin 1) -> [tap] stopping (spin 0,
+`STOP_TICKS` for the coast) -> docking (phase 0) -> docked. A tap (`entityHitEntity`) or the interact button
+("Undock" while docked, "Dock" otherwise: per-state component groups carrying `minecraft:interact`) toggles it; a
+press mid-move turns it round. The server keeps its own copy of the phase ease. State lives in dynamic properties; a
+reloaded mechanism lands where its last move was going; a fresh placement undocks at once (no stored state). The
+ship lays no colliders (it moves). Offline: `test/bedrock-mechanism.test.ts`; on a built pack `bun scripts/sim.ts
+<packs> --scenario=scripts/_mechanism_scenario.ts` (tap docks, hold undocks, at 100/0 and 200/90);
+`bun scripts/_pack_render.ts <pack> --pose=mechanism:craftmatic:mx_phase=1` draws it undocked.
+
 ## Not verified on a device
 
 Device round 2026-09-24d (packs at 8346fb29): doors render as LEGO, open and

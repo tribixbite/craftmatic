@@ -1219,6 +1219,31 @@ describe('furniture seats', () => {
     expect(d.map(s2 => s2.part)).toEqual(['bed']);
   });
 
+  it('takes no panel turned in its own plane for a backrest (11389\'s stand brace), and still takes a reclined one (60380\'s bench)', async () => {
+    // 11389's stand: a 1 x 2 tile 32 LDU over the base read as a chair because a 5 x 3 triangle liftarm standing
+    // upright, turned 38 degrees IN ITS OWN PLANE up the stand's arm, rose 20-60 LDU beside it (IX-06, 2026-12-18).
+    // A back reclined about its own long edge (60380's bench: a 1 x 6 tile on clips, 10 degrees back) is a back.
+    const { brickBuiltFurniture } = await import('../web/src/engine/bedrock-scene-actors.js');
+    const meshes = new Map<string, LdrawPartMesh>([
+      ['floor.dat', mesh('floor', 'Plate 16 x 16', [-160, 0, -160], [160, 8, 160])],
+      ['2431.dat', mesh('2431', 'Tile  1 x  4 with Groove', [-40, 0, -10], [40, 8, 10])],
+      ['3010.dat', mesh('3010', 'Brick  1 x  4', [-40, 0, -10], [40, 24, 10])],
+      // A panel 40 wide, 24 tall and 4 thick (thin along its own Z).
+      ['panel.dat', mesh('panel', 'Panel  1 x  2 x  1', [-20, 0, -2], [20, 24, 2])],
+    ]);
+    const floor = brick('floor.dat', 0, 0, 0);
+    const seat = [brick('2431.dat', 0, -32, 0), brick('3010.dat', 0, -24, 0)];
+    const chairs = (back: ParsedBrick): string[] => brickBuiltFurniture([floor, ...seat, back], meshes, new Set()).map(s => s.part);
+    // Upright along the seat's +Z side (its foot on the seat's top, z 10..14): a chair.
+    expect(chairs(brick('panel.dat', 0, -56, 12))).toEqual(['chair', 'chair']);
+    // Turned 38 degrees about Z, in its own plane (its thin axis stays level), rising 43.5 LDU beside the seat: a brace.
+    const c = Math.cos(38 * Math.PI / 180), s = Math.sin(38 * Math.PI / 180);
+    expect(chairs(brick('panel.dat', 0, -32 - (20 * s + 24 * c), 12, [c, -s, 0, s, c, 0, 0, 0, 1]))).toEqual([]);
+    // Reclined 15 degrees about X, its long edge (its thin axis leaves the level): still a back.
+    const c15 = Math.cos(15 * Math.PI / 180), s15 = Math.sin(15 * Math.PI / 180);
+    expect(chairs(brick('panel.dat', 0, -32 - (24 * c15 + 2 * s15), 10 + 2 * c15, [1, 0, 0, 0, c15, -s15, 0, s15, c15]))).toEqual(['chair', 'chair']);
+  });
+
   it('reads a backrest built as a stack (910032 sofas) and a headboard-less mattress with a pillow (42663), and not a bare raised tile', async () => {
     const { brickBuiltFurniture } = await import('../web/src/engine/bedrock-scene-actors.js');
     const meshes = new Map<string, LdrawPartMesh>([

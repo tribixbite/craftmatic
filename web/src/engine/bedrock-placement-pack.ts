@@ -46,6 +46,13 @@ export interface PlacementActor {
    */
   interactive?: number;
   /**
+   * A crank-train mechanism's index in `scripts/mechanisms.js`'s items
+   * (bedrock-mechanism.ts): like an interactive it keeps yaw 0 (its rig's root
+   * takes the placement's turn and size) and the placement writes its anchor,
+   * turn and size for the runtime.
+   */
+  mechanism?: number;
+  /**
    * A ride's index in `scripts/rides.js` (bedrock-rides.ts), on its seat and a
    * lift's car. The seat also carries its path (and a lift's floor exits) in
    * model grid coordinates; the placement writes them turned and sized into
@@ -2396,7 +2403,7 @@ If your last placement is in the way, undo it first.`)
           try { entity.setDynamicProperty('craftmatic:label', actor.label); } catch {}
           // A moving part keeps yaw 0: its rig's root turns it (the interactives
           // runtime sets the turn), so its world-aligned tap boxes stay true.
-          entity.setRotation({ x: 0, y: actor.interactive !== undefined ? 0 : (actor.yaw || 0) + st.rotation }); entities.push(entity.id); spawned[j] = entity;
+          entity.setRotation({ x: 0, y: actor.interactive !== undefined || actor.mechanism !== undefined ? 0 : (actor.yaw || 0) + st.rotation }); entities.push(entity.id); spawned[j] = entity;
           try { entity.addTag?.(tag); } catch {}
           if (/_fig[0-9]+$/.test(actor.typeId)) {
             // The figure's home record (bedrock-figure-life.ts FigureHome): where it
@@ -2437,6 +2444,14 @@ If your last placement is in the way, undo it first.`)
             entity.setDynamicProperty('craftmatic:ix_anchor', { x: st.anchor.x, y: st.anchor.y, z: st.anchor.z });
             entity.setDynamicProperty('craftmatic:ix_rotation', st.rotation);
             entity.setDynamicProperty('craftmatic:ix_scale', factor(st));
+          }
+          if (actor.mechanism !== undefined) {
+            // A crank-train mechanism (bedrock-mechanism.ts): its runtime turns and sizes the rig from these and
+            // undocks a freshly placed one at once (no stored state yet).
+            entity.setDynamicProperty('craftmatic:mx', actor.mechanism);
+            entity.setDynamicProperty('craftmatic:mx_anchor', { x: st.anchor.x, y: st.anchor.y, z: st.anchor.z });
+            entity.setDynamicProperty('craftmatic:mx_rotation', st.rotation);
+            entity.setDynamicProperty('craftmatic:mx_scale', factor(st));
           }
           if (actor.ride !== undefined) {
             // A slide or lift (bedrock-rides.ts): its path and exits in WORLD points at this turn and size.

@@ -201,16 +201,7 @@ const ANY_SET = /(?:^|[^\d])(\d{4,7})(?:-\d{1,2})?(?=$|[^\d])/;
  * accident; a set the table does not name has no canon.
  */
 export function canonSetNumber(label: string | undefined, stem?: string, setNum?: string): string | undefined {
-  const candidates: string[] = [];
-  const trailing = label ? TRAILING_SET.exec(label) : null;
-  if (trailing) candidates.push(trailing[1]!);
-  if (setNum) { const m = /^(\d{4,7})/.exec(setNum); if (m) candidates.push(m[1]!); }
-  for (const text of [stem, label]) {
-    if (!text) continue;
-    const m = ANY_SET.exec(text);
-    if (m) candidates.push(m[1]!);
-  }
-  return candidates.find(c => Object.prototype.hasOwnProperty.call(SET_CANON, c));
+  return setNumberIn(SET_CANON, label, stem, setNum);
 }
 
 /** The canon for an export, or undefined when the set has none (the common case). */
@@ -271,4 +262,110 @@ export function isMountColour(style: MountStyle, code: number): boolean {
   const { h, s, l } = hsl(rgb);
   if (family.whites && s <= 0.12 && l >= 0.85) return true;
   return h >= family.hue[0] && h <= family.hue[1] && s >= family.minSaturation && l >= family.minLightness;
+}
+
+/**
+ * The set number an export is for among the keys of `table` (`canonSetNumber`'s rule, shared by every per-set
+ * table): the label's trailing `(<set>-1)` first, then the provenance's set number, then the first number in the
+ * stem or the label; only a number the table knows is returned.
+ */
+function setNumberIn(table: Readonly<Record<string, unknown>>, label: string | undefined, stem?: string, setNum?: string): string | undefined {
+  const candidates: string[] = [];
+  const trailing = label ? TRAILING_SET.exec(label) : null;
+  if (trailing) candidates.push(trailing[1]!);
+  if (setNum) { const m = /^(\d{4,7})/.exec(setNum); if (m) candidates.push(m[1]!); }
+  for (const text of [stem, label]) {
+    if (!text) continue;
+    const m = ANY_SET.exec(text);
+    if (m) candidates.push(m[1]!);
+  }
+  return candidates.find(c => Object.prototype.hasOwnProperty.call(table, c));
+}
+
+// ─── Crank-train mechanisms (IX-06) ──────────────────────────────────────────
+//
+// A set whose display model MOVES by a crank (11389's ship slides its crew
+// module out, turns it and spins) is described here, in its own table so it
+// never shares an entry with the rest of the canon. The generic model is
+// engine/bedrock-mechanism.ts (`findCrankTrain`): it derives the ring, the
+// axes, the slide distance and the turn's start from the geometry; the entry
+// names the moulds that ARE the mechanism and the envelope of the part that
+// slides, which the source's connections cannot tell apart from the hull it
+// slides through (docs/bedrock-interactivity.md, "Mechanisms (crank trains)").
+
+/**
+ * A box in a mechanism's own frame, LDU, measured from the centre of its turn gear: `slide` along the slide axis
+ * (positive = the way the crew undocks), `axial` along the turn gear's axle (positive = away from the ring), and
+ * `across` along `slide x axial`. A part whose box lies inside one of these boxes slides (and turns) with the crew.
+ */
+export interface MechanismEnvelopeBox {
+  slide: readonly [number, number];
+  across: readonly [number, number];
+  axial: readonly [number, number];
+  /** What it holds turns with the turn gear as well as sliding (the module and its axle); false: it only slides (the carriage on the rack). */
+  turns: boolean;
+}
+
+/** A display model driven by one crank: a ring it spins on, a rack it slides on, a gear the slide turns. */
+export interface CanonCrankTrain {
+  /** The LEGO set number without its `-1` suffix. */
+  setNumber: string;
+  /** The set's name, for the reader. */
+  name: string;
+  /** What the mechanism is called in game (entity name, the action bar). */
+  label: string;
+  /** The ring the whole model spins on: the moulds of its turning half (the top) and of its fixed half (the bottom). */
+  ring: { turning: readonly string[]; fixed: readonly string[] };
+  /** The gear rack the crew slides on (its long axis is the slide axis; the drive gear on the ring's axis sets the travel). */
+  rack: readonly string[];
+  /** The gear the slide turns (its axle is the turn axis) and by how much, degrees. */
+  turnGear: readonly string[];
+  turnDeg: number;
+  /** Seconds per revolution of the spin. */
+  spinPeriodSeconds: number;
+  /** Where the crew is, docked (`MechanismEnvelopeBox`): the module, its axle, and the carriage on the rack. */
+  crew: readonly MechanismEnvelopeBox[];
+}
+
+/**
+ * 11389 Project Hail Mary (LEGO Icons, 2026). The reviews (Brickset, Jay's Brick Blog): a crank on the front of
+ * the stand turns an axle up the back of its arm; a gear on the ring's axis meshes with a Technic gear rack 1 x 13
+ * (64781) carrying the crew module's axle and a 4-knob gear (32072). Turned clockwise, the rack slides the crew
+ * module out from between the three fuel tanks; partway, Technic bushes turn the knob gear a quarter, so the module
+ * turns 90 degrees as it travels; at the rack's end the ring (Technic Turntable 60 Tooth: 88738 top on 18939
+ * bottom) takes the drive and the WHOLE ship spins on the stand. Reversed, the spin stops, the module turns back
+ * and slides in to rest against the engine module. No tethers, no published ratio or speed.
+ *
+ * `spinPeriodSeconds` 10: no speed is published, and a hand-cranked display turns slowly. Ten seconds a turn
+ * (36 degrees a second) moves the radiator tips, about 6 blocks from the axis at 100 percent, at ~3.8 blocks a
+ * second - under a player's walking speed (4.3), so the ship reads as calm up close and still visibly turning
+ * from across the room: the calm end of a 6-10 second band.
+ *
+ * `crew`: measured on the docked DbixConvV3 source (2026-12-18) from the turn gear's centre: the module (the
+ * tiles, plates and bars of the first build step, a bar running through the beam 64871 that holds the tanks), its
+ * axle (axle pin, joiner and axle 2 on the knob gear's line) and the carriage on the rack (hub, connectors, the
+ * L-liftarm to the axle pin). The rack and the knob gear are always in. Boxes, because the source's Technic
+ * connections are not in the joint table and the tanks' round bricks overlap the module's bounding boxes: a
+ * contact flood took the whole ship (the export's `mechanism` report lists what each box took).
+ */
+export const SET_MECHANISMS: Readonly<Record<string, CanonCrankTrain>> = {
+  '11389': {
+    setNumber: '11389', name: 'Project Hail Mary', label: 'Hail Mary',
+    ring: { turning: ['88738', '18938'], fixed: ['18939'] },
+    rack: ['64781'],
+    turnGear: ['32072'],
+    turnDeg: 90,
+    spinPeriodSeconds: 10,
+    crew: [
+      { slide: [-155, 161], across: [-41, 39], axial: [76, 144], turns: true },
+      { slide: [-12, 12], across: [-11, 9], axial: [-33, 92], turns: true },
+      { slide: [-132, 10], across: [-11, 31], axial: [-32, 11], turns: false },
+    ],
+  },
+};
+
+/** The crank-train canon for an export (`SET_MECHANISMS`), or undefined when the set has none. */
+export function mechanismCanonFor(label: string | undefined, stem?: string, setNum?: string): CanonCrankTrain | undefined {
+  const n = setNumberIn(SET_MECHANISMS, label, stem, setNum);
+  return n ? SET_MECHANISMS[n] : undefined;
 }
