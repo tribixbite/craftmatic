@@ -76,9 +76,18 @@ export type ClientMessage =
   | { t: 'input'; inputs: PlayerInput[] }
   | { t: 'ack'; tick: number };
 
+/**
+ * What the host says about the world it serves, beside the save in a welcome: plain data the protocol does not read
+ * (a craftmatic world server sends its placement record - label, anchor, box, size, turn - so a page that joins can
+ * draw the pack in the placement's frame). A client validates what it needs from it.
+ */
+export type WorldInfo = { [key: string]: WorldInfoValue };
+/** One value of `WorldInfo` (JSON data). */
+export type WorldInfoValue = string | number | boolean | null | WorldInfoValue[] | { [key: string]: WorldInfoValue };
+
 /** Server to client. */
 export type ServerMessage =
-  | { t: 'welcome'; protocol: number; playerId: string; save: WorldSave }
+  | { t: 'welcome'; protocol: number; playerId: string; save: WorldSave; info?: WorldInfo }
   /** `digest`: the server's `worldDigest` at `tick`, sent on the ticks a server is asked to (`GameServerOptions.digestEvery`). */
   | { t: 'snap'; tick: number; ackSeq: number; journals: TickJournal[]; views: PlayerView[]; digest?: string }
   | { t: 'resync'; save: WorldSave }

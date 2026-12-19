@@ -2,7 +2,8 @@
  * The first network game server (docs/sim-next-gen.md D16, SIM-07): a Bun process that places a craftmatic pack with
  * its own wand (the same `place` step `scripts/sim.ts` runs), then hosts the world as a `GameServer` over WebSockets
  * at 20 ticks a second. Any page or process that speaks the protocol joins it (`net/websocket.ts`
- * `socketTransport` + `GameClient`); each connection gets its own player, standing where the builder placed from.
+ * `socketTransport` + `GameClient`; the walker page's Join, web/src/ui/addon-sim-remote.ts); each connection gets its
+ * own player, standing where the builder placed from, and a welcome carrying the placement record (`placementInfo`).
  *
  *   bun scripts/world-server.ts <pack.mcaddon> [--port=7070] [--host=127.0.0.1] [--size=100] [--rotation=0] [--digests[=N]]
  *
@@ -18,6 +19,9 @@ import { readFileSync } from 'node:fs';
 import { readAddon } from '../web/src/sim/pack/pack.js';
 import { readCraftmaticPack } from '../web/src/sim/adapters/craftmatic/pack-facts.js';
 import { craftmaticHandlers } from '../web/src/sim/adapters/craftmatic/child-play.js';
+import { PLACED_KEY } from '../web/src/sim/adapters/craftmatic/wand.js';
+import { placementInfo } from '../web/src/sim/adapters/craftmatic/placement-info.js';
+import type { Placed } from '../web/src/sim/adapters/craftmatic/pack-facts.js';
 import { runScenario } from '../web/src/sim/scenario/runner.js';
 import { GameServer } from '../web/src/sim/runtime/server.js';
 import { PushTransport } from '../web/src/sim/net/websocket.js';
@@ -51,8 +55,11 @@ const placed = await runScenario({ name: 'world-server', steps: [{ kind: 'place'
 });
 const failed = placed.steps.find(s => !s.ok);
 if (failed || !sim || !builder) { console.error(`placement failed: ${failed?.error ?? 'no simulation'}`); process.exit(1); }
+const placedRecord = placed.state[PLACED_KEY] as Placed | undefined;
+if (!placedRecord) { console.error('placement failed: the wand left no placement record'); process.exit(1); }
 const world = sim;
-const server = new GameServer(world, { spawnAt: { ...builder.location }, digestEvery });
+// The welcome carries the placement record, so a page that joins (the walker's join mode) draws the pack in its frame.
+const server = new GameServer(world, { spawnAt: { ...builder.location }, digestEvery, info: placementInfo(placedRecord, pack.placement.label) });
 
 // The wall-clock pump: one tick per 50 ms, catching up at most MAX_CATCHUP_TICKS after a stall.
 let clockAt = performance.now(), pumping = false;

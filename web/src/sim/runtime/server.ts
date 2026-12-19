@@ -15,7 +15,7 @@
  * (# TODO(net-forms): a host answers its own player's forms directly, the walker does), resuming a player by token,
  * a wall-clock pump (the caller ticks).
  */
-import { HUD_LINE_KINDS, PROTOCOL, type CameraView, type ClientMessage, type HudLine, type PlayerInput, type PlayerView, type ServerMessage, type Transport } from '../net/protocol.js';
+import { HUD_LINE_KINDS, PROTOCOL, type CameraView, type ClientMessage, type HudLine, type PlayerInput, type PlayerView, type ServerMessage, type Transport, type WorldInfo } from '../net/protocol.js';
 import { applyPlayerInput, type ActionRules } from './actions.js';
 import { recordJournal, type TickJournal } from '../core/journal.js';
 import { saveWorld } from '../core/save.js';
@@ -49,9 +49,10 @@ export const MAX_QUEUED_INPUTS = 8;
  * Server options: where a new player stands, what players may do beyond walking (`ActionRules`), and every how many
  * ticks a snap carries the server's world digest at its tick (a client then proves its replica). A digest is a
  * whole-world hash on BOTH ends - every tick it starved two Node clients of 10261 into a resync spiral (2026-12-18) -
- * so it is a sampled self-check: 0 or absent is off.
+ * so it is a sampled self-check: 0 or absent is off. `info` is sent in every welcome (what the host says about the
+ * world: a craftmatic server's placement record).
  */
-export interface GameServerOptions extends ActionRules { spawnAt?: Vec3; digestEvery?: number }
+export interface GameServerOptions extends ActionRules { spawnAt?: Vec3; digestEvery?: number; info?: WorldInfo }
 
 /** One tick's journal and, once the tick has ended, the client's view of it. */
 interface Pending { j: TickJournal; view: PlayerView | undefined }
@@ -141,7 +142,7 @@ export class GameServer {
     s.saveSends++;
     s.saveKind = kind;
     if (kind === 'welcome') s.welcomed = true;
-    this.send(s, kind === 'welcome' ? { t: 'welcome', protocol: PROTOCOL, playerId: s.player!.id, save } : { t: 'resync', save });
+    this.send(s, kind === 'welcome' ? { t: 'welcome', protocol: PROTOCOL, playerId: s.player!.id, save, ...(this.options.info ? { info: this.options.info } : {}) } : { t: 'resync', save });
   }
 
   private receive(s: Session, m: ClientMessage): void {

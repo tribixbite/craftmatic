@@ -62,7 +62,7 @@ import {
   type AddonEntity, type AddonEntityKind, type AddonPreviewModel, type AddonRoute, type ClientAnimationSet, type LegendKind, type LegendState, type MolangEnv, type ReachSurface,
 } from './addon-preview-data.js';
 import {
-  AddonSimClient, interpolatePose, SIM_TICK_MS, wrapDeg,
+  AddonSimClient, DEFAULT_WORLD_SERVER_URL, interpolatePose, SIM_TICK_MS, wrapDeg,
   type BlockChange, type DrawnView, type EntityPose, type FormEvent, type ReadyInfo, type SimFrame, type SimLine, type WalkerInput,
 } from './addon-sim-client.js';
 import type { ClientProfileName } from '../sim/client/camera.js';
@@ -293,6 +293,19 @@ function lerpView(a: DrawnView | undefined, b: DrawnView, alpha: number): Pick<D
   const unit = (v: DrawnView['eye']): DrawnView['eye'] => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
   return { eye: mix(a.eye, b.eye), dir: unit(mix(a.dir, b.dir)), up: unit(mix(a.up, b.up)) };
 }
+/** The player name the walker joins a world server as. */
+const WALKER_PLAYER_NAME = 'Walker';
+/** Where the walker remembers the last world server address (a per-viewer convenience; the default stands in without it). */
+const JOIN_URL_KEY = 'craftmatic.walker.joinUrl';
+
+function loadJoinUrl(): string {
+  try { return globalThis.localStorage?.getItem(JOIN_URL_KEY) || DEFAULT_WORLD_SERVER_URL; } catch { return DEFAULT_WORLD_SERVER_URL; }
+}
+
+function saveJoinUrl(url: string): void {
+  try { globalThis.localStorage?.setItem(JOIN_URL_KEY, url); } catch { /* storage refused (private window): the field still holds it */ }
+}
+
 class AddonWalk implements AddonPreviewHandle {
   open = false;
   private readonly viewer: LDrawViewer;
@@ -353,6 +366,10 @@ class AddonWalk implements AddonPreviewHandle {
   private simError = '';
   private stepLabel: string | undefined;
   private tickMs = 0;
+  /** The world server address in the Join field, and the join in flight / the reason the last one failed. */
+  private joinUrl = loadJoinUrl();
+  private joining = false;
+  private joinError = '';
   /** Look turns sent and not yet seen in a frame: the drawn look runs ahead of the simulator by them. */
   private pendingLook: Array<{ seq: number; dyaw: number; dpitch: number }> = [];
 
@@ -424,7 +441,10 @@ class AddonWalk implements AddonPreviewHandle {
       onForm: form => { this.form = form; if (document.pointerLockElement) document.exitPointerLock?.(); this.renderForm(); },
       onStatus: (text, kind) => this.note(text, kind === 'error' ? 'script-error' : 'console'),
       onStepDone: () => { this.stepLabel = undefined; },
-      onError: message => { this.simState = 'error'; this.simError = message; this.note(`simulator: ${message}`, 'script-error'); this.renderHud(); },
+      onError: message => {
+        // A join that failed (refused, closed, another pack, no welcome): the Join panel names the reason.
+        if (this.joining) { this.joining = false; this.joinError = message; this.renderJoin(); }
+        this.simState = 'error'; this.simError = message; this.note(`simulator: ${message}`, 'script-error'); this.renderHud(); },
     });
   }
 
@@ -518,11 +538,27 @@ class AddonWalk implements AddonPreviewHandle {
 
   /**
    * Start the simulator at the size and turn (a fresh world, the pack placed
-   * by its own wand), and lay out what is known before the first frame: the
-   * ground, the track, the markers at their placed points, the highlights,
-   * and the reach overlay and verdicts from the shipped collider grid.
+   * by its own wand) after laying out what is known before the first frame
+   * (`layout`). A joined server is left: the simulator Worker is replaced, so
+   * its socket closes and the server drops the walker's player.
    */
   private rebuild(): void {
+    this.joining = false;
+    this.joinError = '';
+    this.layout();
+    this.renderJoin();
+    void this.client.start(this.bytes, this.sizePct, this.rotation as PlacementRotation, this.clientPhone).catch((e: unknown) => {
+      this.simState = 'error'; this.simError = e instanceof Error ? e.message : String(e); this.renderHud();
+    });
+  }
+
+  /**
+   * Lay out what is known before the first frame at the size and turn: the
+   * ground, the track, the markers at their placed points, the highlights,
+   * and the reach overlay and verdicts from the shipped collider grid; the
+   * simulator's drawn state starts over.
+   */
+  private layout(): void {
     const { model, sizePct, rotation } = this;
     const treads = treadBlocksAt(model, sizePct, rotation);
     this.treadCount = treads.length;
@@ -560,9 +596,40 @@ class AddonWalk implements AddonPreviewHandle {
     this.requestVerdicts();
     this.renderHud();
     this.renderForm();
-    void this.client.start(this.bytes, sizePct, rotation as PlacementRotation, this.clientPhone).catch((e: unknown) => {
-      this.simState = 'error'; this.simError = e instanceof Error ? e.message : String(e); this.renderHud();
+  }
+
+  /**
+   * JOIN a world server (`bun scripts/world-server.ts <this pack>`) instead of hosting the world here: the simulator
+   * becomes a client over a WebSocket (addon-sim-remote.ts); the pack is drawn at the size and turn the SERVER
+   * placed it (`onReady`). What only a hosted world has is refused there with a line in the log.
+   */
+  private joinServer(): void {
+    const url = this.joinUrl.trim();
+    if (!url) return;
+    saveJoinUrl(url);
+    this.joining = true;
+    this.joinError = '';
+    this.layout();
+    this.renderJoin();
+    void this.client.join(this.bytes, url, WALKER_PLAYER_NAME, this.clientPhone).catch((e: unknown) => {
+      this.joining = false;
+      this.joinError = e instanceof Error ? e.message : String(e);
+      this.simState = 'error'; this.simError = this.joinError; this.renderHud(); this.renderJoin();
     });
+  }
+
+  /** The Join panel's state line and buttons. */
+  private renderJoin(): void {
+    const state = this.root?.querySelector<HTMLElement>('.ap-join-state');
+    if (!state) return;
+    const joined = this.ready?.joined;
+    state.textContent = this.joining ? 'joining…' : joined ? `joined ${joined.url} as ${joined.name}` : this.joinError ? 'refused' : 'hosted here';
+    state.classList.toggle('ap-join-on', !!joined && !this.joining);
+    const reason = this.root.querySelector<HTMLElement>('.ap-join-reason');
+    if (reason) { reason.textContent = !this.joining && !joined ? this.joinError : ''; reason.style.display = reason.textContent ? '' : 'none'; }
+    const join = this.root.querySelector<HTMLButtonElement>('[data-act="join"]'), leave = this.root.querySelector<HTMLButtonElement>('[data-act="leave"]');
+    if (join) join.disabled = this.joining;
+    if (leave) leave.disabled = !this.joining && !joined;
   }
 
   private buildGround(dims: { width: number; length: number }): void {
@@ -721,6 +788,31 @@ class AddonWalk implements AddonPreviewHandle {
     return holder;
   }
 
+  /**
+   * Another player (a client of the same world server): Bedrock's player box, 0.6 x 1.8 blocks, with a head and a
+   * nose toward its yaw so its facing reads. The root's scale and mirror are undone by building it in sixteenths.
+   */
+  private buildPlayerStandIn(pose: EntityPose): EntityHolder {
+    const root = new THREE.Group();
+    root.name = pose.typeId;
+    const body = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.7 });
+    const head = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.6 });
+    this.disposables.push(body, head);
+    // In the holder's frame: 16 units a block (the root scales by entity scale / 16) and z mirrored (a nose at -z).
+    const torso = new THREE.Mesh(this.unitBox, body);
+    torso.scale.set(9.6, 22.4, 6.4); torso.position.set(0, 11.2, 0);
+    const skull = new THREE.Mesh(this.unitBox, head);
+    skull.scale.set(8, 8, 8); skull.position.set(0, 26.4, 0);
+    const nose = new THREE.Mesh(this.unitBox, body);
+    nose.scale.set(2, 2, 2); nose.position.set(0, 26.4, -5);
+    root.add(torso, skull, nose);
+    this.modelGroup.add(root);
+    return {
+      id: pose.id, typeId: pose.typeId, kind: 'other', legend: null, root, bones: new Map(), anim: null, vars: new Map(),
+      molang: { firstMs: performance.now(), lastEvalMs: performance.now(), prev: null, distance: 0, speed: 0, vy: 0, dir: [0, 0, 0], unknown: new Set() },
+    };
+  }
+
   /** Every bone's local matrix from its bind pose and this frame's animated pose. */
   private poseBones(holder: EntityHolder, poses: ReadonlyMap<string, { rotation: [number, number, number]; position: [number, number, number]; scale: [number, number, number] }>): void {
     const t = new THREE.Matrix4(), s = new THREE.Matrix4(), p = new THREE.Matrix4(), pm = new THREE.Matrix4();
@@ -800,12 +892,22 @@ class AddonWalk implements AddonPreviewHandle {
   // ── Simulator events ────────────────────────────────────────────────────
 
   private onReady(info: ReadyInfo): void {
+    if (info.joined && (info.sizePct !== this.sizePct || info.rotation !== this.rotation)) {
+      // Joined: the SERVER placed the pack; draw it at that size and turn (the walker's own choice is for hosting).
+      if (!this.model.sizes.includes(info.sizePct)) this.note(`The server placed the pack at ${info.sizePct} %, a size this pack's walk preview does not list; drawn there anyway.`, 'script-error');
+      this.sizePct = info.sizePct; this.rotation = info.rotation as QuarterTurn;
+      this.layout();
+    }
+    this.joining = false;
     this.ready = info;
     this.anchor = { ...info.anchor };
     this.simState = 'live';
     this.rebuildColliderMeshes();
     this.renderHud();
-    this.note(`Placed at ${info.sizePct} % turn ${info.rotation} (anchor ${info.anchor.x}, ${info.anchor.y}, ${info.anchor.z}); simulator ${info.inline ? 'inline on the page' : 'in a Worker'}.`, 'console');
+    this.note(info.joined
+      ? `Joined ${info.joined.url} as ${info.joined.name}: placed by the server at ${info.sizePct} % turn ${info.rotation} (anchor ${info.anchor.x}, ${info.anchor.y}, ${info.anchor.z}); client ${info.inline ? 'inline on the page' : 'in a Worker'}.`
+      : `Placed at ${info.sizePct} % turn ${info.rotation} (anchor ${info.anchor.x}, ${info.anchor.y}, ${info.anchor.z}); simulator ${info.inline ? 'inline on the page' : 'in a Worker'}.`, 'console');
+    this.renderJoin();
   }
 
   private onFrame(f: SimFrame, prev: SimFrame | undefined): void {
@@ -827,13 +929,15 @@ class AddonWalk implements AddonPreviewHandle {
     this.unmodelled = f.unmodelled;
     // The look the frame carries has seen every input up to `seq`: those predictions are spent.
     this.pendingLook = this.pendingLook.filter(l => l.seq > f.seq);
-    // Molang's motion state is per TICK: distance walked and speed from the pose deltas.
+    // Molang's motion state is per TICK: distance walked and speed from the pose deltas (joined, over the render
+    // time the interpolated poses were drawn at: the replica's own tick advances in bursts as snaps arrive).
+    const ft = f.renderTick ?? f.tick;
     for (const e of f.entities) {
       const h = this.holders.get(e.id);
       if (!h) continue;
       const st = h.molang;
-      if (st.prev && f.tick > st.prev.tick) {
-        const dx = e.x - st.prev.x, dy = e.y - st.prev.y, dz = e.z - st.prev.z, n = f.tick - st.prev.tick;
+      if (st.prev && ft > st.prev.tick) {
+        const dx = e.x - st.prev.x, dy = e.y - st.prev.y, dz = e.z - st.prev.z, n = ft - st.prev.tick;
         const horizontal = Math.hypot(dx, dz);
         st.distance += horizontal;
         st.speed = horizontal / n;
@@ -841,7 +945,7 @@ class AddonWalk implements AddonPreviewHandle {
         const len = Math.hypot(dx, dy, dz);
         st.dir = len > 1e-9 ? [dx / len, dy / len, dz / len] : [0, 0, 0];
       }
-      st.prev = { x: e.x, y: e.y, z: e.z, tick: f.tick };
+      st.prev = { x: e.x, y: e.y, z: e.z, tick: ft };
     }
     if (f.player.sneaking !== (prev?.player.sneaking ?? false)) this.root.querySelector('.ap-tbtn[data-t="sneak"]')?.classList.toggle('on', f.player.sneaking);
     if (f.lines.length || f.violations.length || f.player.riding !== (prev?.player.riding ?? null)) this.renderSimPanel();
@@ -893,7 +997,8 @@ class AddonWalk implements AddonPreviewHandle {
       let h = this.holders.get(e.id);
       if (!h) {
         const kind = this.kindOf(e);
-        const built = this.buildHolder(e, kind);
+        // Another player in the same world (joined): no pack draws it, so a stand-in body.
+        const built = e.typeId === 'minecraft:player' ? this.buildPlayerStandIn(e) : this.buildHolder(e, kind);
         const mk = this.matchMarker(e);
         if (mk && built) mk.hasRealGeometry = true;
         if (!built) continue;
@@ -1433,6 +1538,15 @@ class AddonWalk implements AddonPreviewHandle {
       <div class="ap-hud">
         <div class="ap-panel ap-legend"></div>
         <div class="ap-panel ap-size"></div>
+        <div class="ap-panel ap-join">
+          <div class="ap-title">World server <span class="ap-dim ap-join-state"></span></div>
+          <div class="ap-row ap-join-row">
+            <input class="ap-join-url" type="url" inputmode="url" spellcheck="false" autocomplete="off" aria-label="World server address (ws://)" placeholder="${DEFAULT_WORLD_SERVER_URL}">
+            <button type="button" class="ap-tog" data-act="join" title="Join this world server (bun scripts/world-server.ts &lt;this pack&gt;) instead of hosting the world here">Join</button>
+            <button type="button" class="ap-tog" data-act="leave" title="Leave the server and host the world here again">Leave</button>
+          </div>
+          <div class="ap-notes ap-join-reason" style="display:none"></div>
+        </div>
         <div class="ap-panel ap-reach"></div>
         <div class="ap-panel ap-targets"></div>
       </div>
@@ -1481,7 +1595,12 @@ class AddonWalk implements AddonPreviewHandle {
     this.formEl = root.querySelector('.ap-form')!;
     this.bannerEl = root.querySelector('.ap-banner')!;
     this.hintEl = root.querySelector('.ap-hint')!;
+    const url = root.querySelector<HTMLInputElement>('.ap-join-url')!;
+    url.value = this.joinUrl;
+    this.on(url, 'input', () => { this.joinUrl = url.value; });
+    this.on(url, 'keydown', (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.joinServer(); } });
     this.wireInput();
+    this.renderJoin();
     this.resizeObs = new ResizeObserver(() => this.onResize());
     this.resizeObs.observe(container);
     this.onResize();
@@ -1586,6 +1705,8 @@ class AddonWalk implements AddonPreviewHandle {
       else if (act === 'autojump') { this.autoJump = !this.autoJump; this.renderSimPanel(); }
       else if (act === 'form') { const i = Number(btn.dataset['i']); this.answerForm(i < 0 ? { cancel: true } : { button: i }); }
       else if (act === 'client-phone') { this.clientPhone = this.clientPhone === 'pixel' ? 'saga' : 'pixel'; this.rebuild(); }
+      else if (act === 'join') this.joinServer();
+      else if (act === 'leave') this.rebuild();
       else if (act === 'clear-violations') { this.violations.length = 0; this.violationCounts.clear(); this.renderSimPanel(); }
     });
 
@@ -1707,6 +1828,7 @@ class AddonWalk implements AddonPreviewHandle {
     const f = this.client.frame;
     const state = this.simState === 'live' ? `live · tick ${f?.tick ?? 0} · ${this.tickMs.toFixed(1)} ms/tick${info?.inline ? ' · inline' : ' · Worker'}` : this.simState;
     this.simEl.innerHTML = `<div class="ap-title">Simulator <span class="ap-dim">${esc(state)}</span></div>
+      ${info?.joined ? `<div class="ap-row ap-join-on">joined ${esc(info.joined.url)} as ${esc(info.joined.name)} · other entities drawn behind the server · host-only actions refused</div>` : ''}
       <div class="ap-row ap-inds">
         ${ind(hooks?.clientCamera, `camera: ${info?.client.name ?? this.clientPhone} client (lag ${info?.client.entityLagTicks ?? '?'} ticks, ease ${info?.client.easeFactor ? 'played' : 'not played'}${info?.client.basis === 'derived' ? ', derived' : ''})`, 'camera: raw')}
         <button type="button" class="ap-tog" data-act="client-phone" title="Draw as the other phone's client (package B profiles: the Pixel measured, the Saga derived); reloads the simulator">as ${this.clientPhone === 'pixel' ? 'Saga' : 'Pixel'}</button>
@@ -1849,6 +1971,12 @@ function ensureStyles(): void {
 .ap-vcount{padding:1px 6px;border-radius:10px;background:rgba(220,38,38,.3);font-size:10px}
 .ap-violation{margin:3px 0;padding:4px 6px;border-radius:4px;background:rgba(220,38,38,.18);font-size:11px}
 .ap-top{position:absolute;right:8px;top:58px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ap-join-row{display:flex;gap:6px;align-items:center;flex-wrap:nowrap}
+.ap-join-url{flex:1;min-width:0;min-height:30px;padding:2px 8px;border-radius:4px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);color:#e4e4ef;font:inherit}
+.ap-join-url:focus{outline:2px solid #7c3aed;outline-offset:1px}
+.ap-join .ap-tog{min-height:30px}
+.ap-join .ap-tog:disabled{opacity:.4;cursor:default}
+.ap-join-on{color:#86efac}
 .ap-btn{min-height:30px;padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(10,12,22,.85);color:#e4e4ef;cursor:pointer;font:inherit}
 .ap-btn.on{background:#7c3aed;border-color:transparent}
 .ap-exit{border-color:#f04747;color:#fca5a5}

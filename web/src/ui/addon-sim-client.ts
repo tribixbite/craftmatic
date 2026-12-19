@@ -92,6 +92,16 @@ export interface RunStepMessage { type: 'runStep'; id: number; step: Record<stri
 /** Advance `ticks` as fast as the thread allows, posting a frame every `every` ticks (figures living five minutes). */
 export interface FastForwardMessage { type: 'fastForward'; ticks: number; every: number }
 
+/**
+ * JOIN a remote world server (`scripts/world-server.ts`) instead of hosting a world: the session becomes a client
+ * over a WebSocket. The pack bytes are the SAME pack the server placed (the replica is built from them; a different
+ * pack is refused by name). `name` is the player's name on the server.
+ */
+export interface JoinMessage { type: 'join'; bytes: ArrayBuffer; url: string; name: string; client?: ClientProfileName }
+
+/** The ws:// address the walker's Join field starts with: `scripts/world-server.ts`'s default port on this machine. */
+export const DEFAULT_WORLD_SERVER_URL = 'ws://localhost:7070';
+
 export type PageToWorker =
   | LoadMessage
   | { type: 'input'; input: WalkerInput }
@@ -100,7 +110,9 @@ export type PageToWorker =
   | FormAnswerMessage
   | RunStepMessage
   | FastForwardMessage
-  | { type: 'pause'; on: boolean };
+  | { type: 'pause'; on: boolean }
+  | JoinMessage
+  | { type: 'leave' };
 
 // ─── Worker → page ───────────────────────────────────────────────────────────
 
@@ -188,6 +200,12 @@ export interface SimFrame {
   blocks?: BlockChange[];
   /** A scenario step is running (`runStep`): its label. */
   step?: string;
+  /**
+   * Join mode: the replica tick (fractional) the other entities are drawn at - `INTERP_DELAY_TICKS` behind the newest
+   * snap, on the client's render clock (sim/runtime/interp.ts). Motion read from pose deltas divides by this, not by
+   * `tick` (the replica's own tick advances in bursts as snaps arrive).
+   */
+  renderTick?: number;
 }
 
 /** What the worker knows once the pack is placed. */
@@ -209,6 +227,8 @@ export interface ReadyInfo {
   client: ClientProfile;
   /** Which thread runs the simulator. */
   inline: boolean;
+  /** Join mode: the server this page is a client of, and the player's name there (absent: the world is hosted here). */
+  joined?: { url: string; name: string };
 }
 
 /** Which client-side sim modules the session consumes; the HUD shows what is standing in. */
@@ -347,6 +367,23 @@ export class AddonSimClient {
     this.port?.post({ type: 'input', input: { ...input, seq } });
     return seq;
   }
+
+  /**
+   * Join a remote world server with the same pack (join mode): the frames then come from this page's client of that
+   * world. `start` (or `leave` followed by `start`) hosts a world again.
+   */
+  async join(bytes: ArrayBuffer, url: string, name: string, client: ClientProfileName = 'pixel'): Promise<void> {
+    this.close();
+    this.disposed = false;
+    this.frame = this.prevFrame = undefined;
+    this.props.clear();
+    this.info = undefined;
+    this.port = await this.openPort();
+    this.port.post({ type: 'join', bytes: bytes.slice(0), url, name, client });
+  }
+
+  /** Leave the joined server (the session then holds no world until the next `start`). */
+  leave(): void { this.port?.post({ type: 'leave' }); }
 
   teleport(to: Omit<TeleportMessage, 'type'>): void { this.port?.post({ type: 'teleport', ...to }); }
   respawn(): void { this.port?.post({ type: 'respawn' }); }
