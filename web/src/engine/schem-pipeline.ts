@@ -519,6 +519,8 @@ export async function runSchemPipeline(
     let interactives: { items: import('./bedrock-interactives.js').SceneInteractive[]; frame: NonNullable<typeof sourceOrigin> } | undefined;
     /** Every interactivity candidate and its verdict (engine/interactivity-stage.ts), for the diagnostics. */
     let interactivityReport: import('./interactivity-stage.js').InteractivityReport | undefined;
+    /** A crank-train mechanism (bedrock-mechanism.ts, set canon `SET_MECHANISMS`): one moving entity on the shell's frame; its fixed half stays in the shell. */
+    let mechanism: { train: import('./bedrock-mechanism.js').CrankTrain; frame: NonNullable<typeof sourceOrigin> } | undefined;
     const entityDoors = (input.buildingFidelity ?? 'bricks') === 'bricks';
     // Cells the door pass opens; the shell's colliders keep them open (bedrock-building-shell.ts `keepClear`).
     const doorClearedCells = new Set<number>();
@@ -794,6 +796,22 @@ export async function runSchemPipeline(
             for (const miss of search.missing) mountsMissing.push({ style: miss.canon.style, label: miss.canon.label ?? miss.canon.style, reason: miss.reason });
             warnings.push(`Mounts (set canon ${canon.setNumber}): ${[...search.mounts.map(m => `${m.canon.label ?? m.canon.style} found (${m.bricks.length} parts, ${Math.round(m.colourShare * 100)} percent ${m.canon.style} colours, figure at ${m.figure.centreLdu.map(Math.round).join(',')} LDU)`), ...search.missing.map(m => `${m.canon.label ?? m.canon.style} NOT found: ${m.reason}`)].join('; ')}.`);
           }
+          // A crank-train MECHANISM (set canon `SET_MECHANISMS`, bedrock-mechanism.ts, IX-06): 11389's ship spins on
+          // its stand's ring and slides its crew module out on a rack. What moves leaves the shell as one entity; the
+          // stand stays. A canon mechanism the model does not have is reported, never silent; the export goes on.
+          const { mechanismCanonFor } = await import('./set-canon.js');
+          const mechanismCanon = heuristics ? mechanismCanonFor(label, input.packStem, input.sourceProvenance?.setNum) : undefined;
+          if (mechanismCanon && entityDoors) {
+            const { crankTrainSummary, findCrankTrain } = await import('./bedrock-mechanism.js');
+            const candidates = source.bricks.filter(b => !movable.has(b) && !scene.figureBricks.has(b));
+            const found = findCrankTrain(candidates, scene.meshes, mechanismCanon, { sourceIndex: new Map(source.bricks.map((b, i) => [b, i])) });
+            if (found.ok) {
+              mechanism = { train: found.train, frame };
+              for (const b of found.train.bricks) movable.add(b);
+              census.owners.push({ label: mechanismCanon.label, use: 'none', bricks: new Set(found.train.bricks), reason: `the moving half of the ${mechanismCanon.label} mechanism (set canon ${mechanismCanon.setNumber})` });
+              warnings.push(crankTrainSummary(found.train));
+            } else warnings.push(`${mechanismCanon.label} mechanism (set canon ${mechanismCanon.setNumber}) NOT built: ${found.reason}; the model stays still.`);
+          }
           // A playground slide rides its chute; a dollhouse lift carries its car
           // between floors (bedrock-rides.ts). A lift's car leaves the shell and
           // moves as its own entity; a slide stays in the shell and is ridden.
@@ -927,6 +945,11 @@ export async function runSchemPipeline(
             for (const f of scene.figures) for (const brick of f.bricks) if (movable.has(brick) && !owned.has(brick)) owned.set(brick, 'part of a figure');
             if (pinball) for (const brick of pinball.plan.moved) if (!owned.has(brick)) owned.set(brick, 'part of the pinball table');
             for (const m of mounts?.items ?? []) for (const brick of m.bricks) if (!owned.has(brick)) owned.set(brick, `part of the ${m.canon.label ?? m.canon.style} a figure rides`);
+            // The mechanism's parts are its own, both halves: a gear, a wheel or a turntable in it is no turnable of its own.
+            if (mechanism) {
+              for (const brick of mechanism.train.bricks) if (!owned.has(brick)) owned.set(brick, `part of the ${mechanism.train.label} mechanism (it moves)`);
+              for (const brick of mechanism.train.fixed) if (!owned.has(brick)) owned.set(brick, `part of the ${mechanism.train.label} mechanism's stand (it stays in the shell)`);
+            }
             for (const brick of movable) if (!owned.has(brick)) owned.set(brick, 'part of a ride car or its riders');
             // B03: a creator's "doors" hint limits which moving parts (doors, windows, hatches, levers, turnables) may move.
             if (byom && byom.doors.mode !== 'detect') {
@@ -1041,6 +1064,7 @@ export async function runSchemPipeline(
       ...(mountsMissing.length ? { mountsMissing } : {}),
       // Doors, levers and the way in.
       ...(interactives && shell ? { interactives } : {}),
+      ...(mechanism && shell ? { mechanism } : {}),
       ...(interactivityReport ? { interactivityReport } : {}),
       ...(leafActors.length ? { leafActors: leafActors.map(({ door: _door, ...leaf }) => leaf) } : {}),
       ...(interactionNote ? { interactionNote } : {}),

@@ -481,6 +481,20 @@ function offGridYawDeg(rot: readonly number[] | undefined): number {
   return Math.min(deg, 90 - deg);
 }
 
+/** How far (sine) a part's local axis may lean off vertical or horizontal and still be square to the ground: ~3 degrees. */
+const SLANT_TOLERANCE = 0.05;
+
+/**
+ * Whether a placement stands on a SLANT: one of its local axes is neither vertical nor horizontal (a part turned
+ * about the vertical only, or laid on its side by quarter turns, is not). Furniture is built square to its floor;
+ * a part leaning at 38 degrees is a brace, a ramp or a liftarm up a stand's arm.
+ */
+export function slanted(rot: readonly number[] | undefined): boolean {
+  const m = rot ?? IDENTITY;
+  // Row 1 of the matrix holds the world-Y component of each local axis.
+  return [m[3]!, m[4]!, m[5]!].some(y => Math.abs(y) > SLANT_TOLERANCE && Math.abs(y) < 1 - SLANT_TOLERANCE);
+}
+
 type Box = { min: Vec3; max: Vec3 };
 
 /**
@@ -691,6 +705,9 @@ export function brickBuiltFurniture(bricks: readonly ParsedBrick[], sourceMeshes
         // A turned seat is a turned piece of furniture: its backrest is turned with it, and a wall or a
         // flag on the grid beside a turned tile is not one (41703, 76269).
         if (turned && Math.abs(offGridYawDeg(bricks[j]!.rot) - yaw) > 2) continue;
+        // A part set on a slant (a brace, a liftarm up a display stand's arm) is no back, arm, headboard or wall:
+        // 11389's stand read as two chairs on a 5 x 3 triangle liftarm tilted 38 degrees (IX-06, 2026-12-18).
+        if (slanted(bricks[j]!.rot)) continue;
         // A single part rising 20-60 LDU along a long side is the original backrest rule and stays as it was
         // (10261's park bench has an L-shaped panel for a back). Every newer reading - a stack, a square
         // seat's other axis, a turned seat - also needs the part to be one stud thick: a 2 x 3 brick or a

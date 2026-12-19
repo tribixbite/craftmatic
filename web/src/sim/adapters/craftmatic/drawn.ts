@@ -133,8 +133,12 @@ export function entityDrawn(appearance: AddonAppearance, e: SimEntity): DrawnBox
   return drawnBoxes(entry, e.location, e.rotation.y, e.scale(), 'near', poses?.size ? poses : undefined);
 }
 
-/** A moving part's bones (bedrock-interactives.ts): the root its size and turn scale, the leaf its angle swings. */
-const IX_BONE = /^ix_/;
+/**
+ * A moving part's bones (bedrock-interactives.ts): the root its size and turn scale, the leaf its angle swings; and a
+ * crank-train mechanism's (bedrock-mechanism.ts `mx_root`, `mx<k>`): its root likewise, its stages posed at the phase
+ * its properties hold (the spin at rest).
+ */
+const IX_BONE = /^(ix_|mx_root$|mx\d+$)/;
 
 /**
  * The share of forward view rays from `eye` that leave `boxes` without

@@ -1219,6 +1219,25 @@ describe('furniture seats', () => {
     expect(d.map(s2 => s2.part)).toEqual(['bed']);
   });
 
+  it('takes no part set on a slant for a backrest: a Technic liftarm bracing a display stand beside a tile is no chair (11389)', async () => {
+    // 11389's stand: a 1 x 2 tile 32 LDU over the base read as a chair because a 5 x 3 triangle liftarm,
+    // tilted 38 degrees up the stand's arm, rose 20-60 LDU beside it (IX-06, 2026-12-18).
+    const { brickBuiltFurniture } = await import('../web/src/engine/bedrock-scene-actors.js');
+    const meshes = new Map<string, LdrawPartMesh>([
+      ['floor.dat', mesh('floor', 'Plate 16 x 16', [-160, 0, -160], [160, 8, 160])],
+      ['2431.dat', mesh('2431', 'Tile  1 x  4 with Groove', [-40, 0, -10], [40, 8, 10])],
+      ['3010.dat', mesh('3010', 'Brick  1 x  4', [-40, 0, -10], [40, 24, 10])],
+    ]);
+    const floor = brick('floor.dat', 0, 0, 0);
+    const seat = [brick('2431.dat', 0, -32, 0), brick('3010.dat', 0, -24, 0)];
+    // Upright, the 1 x 4 brick along the seat's +Z side is its backrest: a chair.
+    expect(brickBuiltFurniture([floor, ...seat, brick('3010.dat', 0, -56, 20)], meshes, new Set()).map(s => s.part)).toEqual(['chair', 'chair']);
+    // The same brick turned 38 degrees about X (a brace on a slant), still rising 20-60 LDU beside the seat: not a back.
+    const c = Math.cos(38 * Math.PI / 180), s = Math.sin(38 * Math.PI / 180);
+    const slant = brick('3010.dat', 0, -56, 18, [1, 0, 0, 0, c, -s, 0, s, c]);
+    expect(brickBuiltFurniture([floor, ...seat, slant], meshes, new Set())).toHaveLength(0);
+  });
+
   it('reads a backrest built as a stack (910032 sofas) and a headboard-less mattress with a pillow (42663), and not a bare raised tile', async () => {
     const { brickBuiltFurniture } = await import('../web/src/engine/bedrock-scene-actors.js');
     const meshes = new Map<string, LdrawPartMesh>([
