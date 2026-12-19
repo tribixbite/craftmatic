@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipParallelepiped, isAxisAligned, parallelepipedFromCorners, rayParallelepiped } from '../web/src/engine/oriented-box.js';
+import { clipParallelepiped, isAxisAligned, parallelepiped, parallelepipedFromCorners, parallelepipedPenetration, rayParallelepiped } from '../web/src/engine/oriented-box.js';
 import { drawnReaches, drawnTopOver, forwardViewWorld, type DrawnBox } from '../web/src/sim/adapters/craftmatic/drawn.js';
 
 /** The eight corners of a cube turned `deg` about +Y around its centre, in `cubeCorners` order (bit 0 x, bit 1 y, bit 2 z). */
@@ -70,3 +70,21 @@ describe('a line of sight past a turned cube reads the cube, not its corner box 
   });
 });
 
+
+describe('parallelepipedPenetration (SAT)', () => {
+  const box = (o: [number, number, number], s: [number, number, number]) => parallelepiped(o, [[s[0], 0, 0], [0, s[1], 0], [0, 0, s[2]]])!;
+  it('is the least overlap for axis-aligned boxes, and <= 0 for touching or apart ones', () => {
+    expect(parallelepipedPenetration(box([0, 0, 0], [10, 10, 10]), box([7, 2, 2], [10, 4, 4]))).toBeCloseTo(3, 9);
+    expect(parallelepipedPenetration(box([0, 0, 0], [10, 10, 10]), box([10, 0, 0], [5, 5, 5]))).toBeLessThanOrEqual(0);
+    expect(parallelepipedPenetration(box([0, 0, 0], [10, 10, 10]), box([20, 0, 0], [5, 5, 5]))).toBeLessThan(0);
+  });
+  it('a box turned 45 degrees beside a corner does not overlap where its corner box would', () => {
+    // A 10 x 10 square turned 45 degrees about y, centred at (15, 15): its corner box (15 +- 7.07) reaches 2.07 into
+    // the 0..10 box, the square itself stops at x + z = 22.9, clear of the box's corner at x + z = 20.
+    const h = 10 / Math.SQRT2;
+    const turned = parallelepiped([15, 0, 15 - h], [[h, 0, h], [0, 10, 0], [-h, 0, h]])!;
+    expect(15 - h).toBeLessThan(10);
+    expect(parallelepipedPenetration(box([0, 0, 0], [10, 10, 10]), turned)).toBeLessThan(0);
+    expect(parallelepipedPenetration(box([0, 0, 0], [10, 10, 10]), parallelepiped([15, 0, 15 - h - 4], [[h, 0, h], [0, 10, 0], [-h, 0, h]])!)).toBeGreaterThan(0);
+  });
+});

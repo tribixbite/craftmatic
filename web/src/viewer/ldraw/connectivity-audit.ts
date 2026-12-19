@@ -45,9 +45,10 @@
  */
 
 import { getCachedPartGeom, normId } from './parts';
+import { SNAP_TABLE_PARTS, SNAP_TABLE_CONNECTORS } from './attachment-snaps';
 import {
-  ATTACHMENT_SNAPS, SNAP_TABLE_PARTS, SNAP_TABLE_CONNECTORS, type SnapPoint,
-} from './attachment-snaps';
+  SNAP_CELL_LDU as SNAP_CELL, SNAP_TOL_LDU as SNAP_TOL, placeSnap, snapsCompatible, snapsForPart, type WorldSnap,
+} from './connector-match';
 import type { ParsedBrick } from '../../engine/ldraw-parser';
 import type { Triangle } from './types';
 
@@ -174,81 +175,9 @@ function partLocalPoints(partId: string, R: number): Float32Array {
 
 // ─── Attachment metadata (evidence source B) ─────────────────────────────────
 
-const NO_SNAPS: readonly SnapPoint[] = [];
-const snapCache = new Map<string, readonly SnapPoint[]>();
-
-/**
- * Attachment points for a part id, falling back to its base mould.
- *
- * Printed/decorated variants share their base part's connectors, and the table
- * generator drops any variant whose snaps are identical to the base — so
- * `3626bpb01` must resolve through `3626b` and then `3626`. Mirrors
- * `base_candidates()` in scripts/ldcad_connectivity.py.
- */
-export function snapsForPart(partId: string): readonly SnapPoint[] {
-  const key = partId.toLowerCase();
-  const hit = snapCache.get(key);
-  if (hit) return hit;
-  let out: readonly SnapPoint[] = NO_SNAPS;
-  for (const cand of snapNameCandidates(key)) {
-    const t = ATTACHMENT_SNAPS[cand];
-    if (t) { out = t; break; }
-  }
-  snapCache.set(key, out);
-  return out;
-}
-
-function snapNameCandidates(id: string): string[] {
-  const bare = id.replace(/\.dat$/, '');
-  const out = [bare];
-  const stripped = bare.startsWith('bl_') ? bare.slice(3) : bare;
-  if (stripped !== bare) out.push(stripped);
-  const m = /^(\d+)([a-z])?/.exec(stripped);
-  if (m) {
-    if (m[2]) out.push(m[1]! + m[2]);
-    out.push(m[1]!);
-  }
-  return [...new Set(out)];
-}
-
-/** Thresholds inherited from the validated snap engine (ldcad_connectivity.py). */
-const SNAP_CELL = 20;        // spatial-hash cell, LDU
-const SNAP_TOL = 8;          // coincidence tolerance, LDU
-const SNAP_PARALLEL = 0.95;  // |cos| between connector axes
-const SNAP_RADIUS_TOL = 1.5; // male/female nominal radius slack, LDU
-/**
- * A clip grips a MALE cylinder no fatter than a technic axle. The reference
- * engine matched a clip against any cylinder of any gender; that is tightened
- * here because a false union HIDES a real floater, which is the failure
- * direction that matters for this report.
- */
-const CLIP_MAX_RADIUS = 6.5;
-
-interface WorldSnap {
-  piece: number;
-  x: number; y: number; z: number;
-  ax: number; ay: number; az: number;
-  k: SnapPoint['k']; g: SnapPoint['g']; r: number;
-}
-
-function parallelAxes(a: WorldSnap, b: WorldSnap): boolean {
-  return Math.abs(a.ax * b.ax + a.ay * b.ay + a.az * b.az) > SNAP_PARALLEL;
-}
-
-function snapsCompatible(a: WorldSnap, b: WorldSnap): boolean {
-  if (a.k === 'gen' || b.k === 'gen') return false;  // needs group ids we don't carry
-  if (a.k === 'cyl' && b.k === 'cyl') {
-    return a.g !== b.g && a.g !== 'X' && b.g !== 'X'
-      && Math.abs(a.r - b.r) <= SNAP_RADIUS_TOL && parallelAxes(a, b);
-  }
-  if (a.k === 'clp' && b.k === 'clp') return parallelAxes(a, b);
-  if (a.k === 'fgr' && b.k === 'fgr') return parallelAxes(a, b);
-  if ((a.k === 'clp' && b.k === 'cyl') || (a.k === 'cyl' && b.k === 'clp')) {
-    const cyl = a.k === 'cyl' ? a : b;
-    return cyl.g === 'M' && cyl.r <= CLIP_MAX_RADIUS && parallelAxes(a, b);
-  }
-  return false;
-}
+// The connector rule (table lookup, compatibility, thresholds) is shared with the simulator's snap judge:
+// `connector-match.ts`. Re-exported so existing callers keep their import.
+export { snapsForPart };
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
@@ -301,20 +230,7 @@ export function auditConnectivity(bricks: ParsedBrick[], R = 4): ConnectivityRep
     const snaps = snapsForPart(id);
     if (snaps.length > 0) {
       piecesWithSnaps++;
-      for (const s of snaps) {
-        const [lx, ly, lz] = s.p;
-        const [axl, ayl, azl] = s.a;
-        worldSnaps.push({
-          piece: i,
-          x: r[0]! * lx + r[1]! * ly + r[2]! * lz + tx,
-          y: r[3]! * lx + r[4]! * ly + r[5]! * lz + ty,
-          z: r[6]! * lx + r[7]! * ly + r[8]! * lz + tz,
-          ax: r[0]! * axl + r[1]! * ayl + r[2]! * azl,
-          ay: r[3]! * axl + r[4]! * ayl + r[5]! * azl,
-          az: r[6]! * axl + r[7]! * ayl + r[8]! * azl,
-          k: s.k, g: s.g, r: s.r,
-        });
-      }
+      for (const s of snaps) worldSnaps.push(placeSnap(i, s, r, [tx, ty, tz]));
     }
   }
 

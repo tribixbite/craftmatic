@@ -156,3 +156,46 @@ export function clipParallelepiped(p: Parallelepiped, lo: readonly number[], hi:
   for (let k = 0; k < 3; k++) { mn[k] = Math.max(mn[k]!, lo[k]!); mx[k] = Math.min(mx[k]!, hi[k]!); }
   return { min: mn, max: mx };
 }
+
+/** A parallelepiped's eight corners, in `parallelepipedFromCorners` order (bit 0 = e0, bit 1 = e1, bit 2 = e2). */
+export function parallelepipedCorners(p: Parallelepiped): Vec3[] {
+  const { o, e } = p;
+  const out: Vec3[] = [];
+  for (let c = 0; c < 8; c++) {
+    const a = c & 1, b = (c >> 1) & 1, g = (c >> 2) & 1;
+    out.push([o[0] + a * e[0][0] + b * e[1][0] + g * e[2][0], o[1] + a * e[0][1] + b * e[1][1] + g * e[2][1], o[2] + a * e[0][2] + b * e[1][2] + g * e[2][2]]);
+  }
+  return out;
+}
+
+const cross = (a: readonly number[], b: readonly number[]): Vec3 => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+
+/**
+ * How deep two parallelepipeds interpenetrate: the separating-axis theorem over both sets of face normals and the
+ * nine edge-pair cross products, the least overlap of their projections on any of those axes (in the corners' units).
+ * Zero or negative means they do not interpenetrate (they touch or are apart); a positive value is the shortest
+ * distance one must move to clear the other. Both are convex, so the test is exact. Used by the snap judge's
+ * overlap rule (sim `piece-snap.ts`), where a turned part's corner box would read air beside it as solid.
+ */
+export function parallelepipedPenetration(a: Parallelepiped, b: Parallelepiped): number {
+  const ca = parallelepipedCorners(a), cb = parallelepipedCorners(b);
+  const axes: Vec3[] = [
+    cross(a.e[1], a.e[2]), cross(a.e[2], a.e[0]), cross(a.e[0], a.e[1]),
+    cross(b.e[1], b.e[2]), cross(b.e[2], b.e[0]), cross(b.e[0], b.e[1]),
+  ];
+  for (const u of a.e) for (const v of b.e) axes.push(cross(u, v));
+  let least = Infinity;
+  for (const axis of axes) {
+    const n = Math.hypot(axis[0], axis[1], axis[2]);
+    // Parallel edges give no axis; the face normals already cover that direction.
+    if (n < 1e-9) continue;
+    const ux = axis[0] / n, uy = axis[1] / n, uz = axis[2] / n;
+    let aLo = Infinity, aHi = -Infinity, bLo = Infinity, bHi = -Infinity;
+    for (const q of ca) { const d = q[0] * ux + q[1] * uy + q[2] * uz; if (d < aLo) aLo = d; if (d > aHi) aHi = d; }
+    for (const q of cb) { const d = q[0] * ux + q[1] * uy + q[2] * uz; if (d < bLo) bLo = d; if (d > bHi) bHi = d; }
+    const overlap = Math.min(aHi - bLo, bHi - aLo);
+    if (overlap < least) least = overlap;
+    if (least <= 0) return least;
+  }
+  return least;
+}
