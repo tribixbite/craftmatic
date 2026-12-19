@@ -38,33 +38,36 @@ Parallel agents append ONE section each at the end of this file.
     80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
     culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.
 
-### 2026-12-18 (evening): 11389 favourite - ship mechanism + Rocky merged; Tumbler driven (18b); walker join mode
+### 2026-12-18 (night): 11389 mechanism + Rocky on main, ship coast fixed (Pixel 18d), Tumbler boarding = reach, SIM-06 incr 10
 The user (2026-12-18): test drive the Tumbler (VEH-23); 11389 Project Hail Mary a favourite (PROC-21); Rocky walks
 realistically on five limbs (FIG-09); the ship spins per its LEGO mechanics with a Dock / Undock button (IX-06).
-- MERGED to main (3ee7874a): `engine/bedrock-mechanism.ts` crank train (stand 274 parts static, 374 spin on the 88738
-  ring, 10 s a turn; crew 7 slide 193 LDU on the 64781 rack + 43 turn 90 deg from 55 % of the slide; eases 4 s; starts
-  UNDOCKED; tap or the "Dock"/"Undock" interact button toggles; state persists; canon `SET_MECHANISMS['11389']`;
-  report `bun scripts/_mechanism_report.ts <ldr> --label=`). `engine/creature-rig.ts` brick-built creatures (canon
-  `SET_CANON['11389'].creatures`: Rocky, 13 parts, 5 limbs, two misplaced 93609 put back from the LXFML pose; wave
-  gait duty 0.75, stride 0.44 blocks, distance-driven; figure walker with his own 0.47 step). Walker join mode
-  (`ui/addon-sim-remote.ts`, `sim/runtime/interp.ts` 2-tick interpolation; docs/sim-next-gen.md increment 9).
-- Pack `output/fav-11389-1092c6fa/11389-project-hail-mary.mcaddon` (sha b610c1bb), sim 6/6 pass. Saga 18c
-  (`output/device-round-2026-12-18c/saga/notes.md`): IX-06 DONE-DEVICE - the ship spins ~10 s a turn on its ring, the
-  button reads Dock/Undock and runs stop -> turn back -> slide in (and back), a tap toggles, docked survives a reload.
-  FIG-09: Rocky steps (limb poses change, no glide) but the footage is top-down: NEXT a side-on pass at ~3 blocks to
-  judge foot planting and turning. Left on the Saga: 11389 dev packs + `/data/local/tmp/craftmatic-deploy-20261218-202901-249228`.
-- Saga 18b (`output/device-round-2026-12-18b/saga/notes.md`): camprobe on 1.26.70.3 E 3.05 (3.02-3.08) - the lag is
-  unchanged, so the 18a grazing is NOT the draw lag: next `TODO(body-lag-2662)` (unridden cars' property lead) and a
-  phase-H probe with the train running. Tumbler: drives nose first, 43 mph, turns, step, shift, free look, dismount
-  PASS; OPEN: fresh-placement boarding in Survival failed at 4 spots (reach to a 4-block-high hull vs the moved-first
-  quirk - not isolated), slot-9 cockpit eye low in the hull (dark panels, a horizon band), boost unmeasured (shots 3 s
-  apart; runtime guard passes), a 2-high wall met at 27 deg slides.
-- Pixel 8 Pro (Android 17): not locked now but Aurora Store was in the foreground (the user's, probably reinstalling
-  Minecraft) -> round stopped untouched; rerun `output/device-round-2026-12-18b/brief-pixel.md` when the user says.
-- Suite at 1092c6fa: 330 files passed after fixes; `bedrock-collider-scale` 31141 re-lay takes 435 s alone, timed
-  out at 600 s under the full suite once (`TODO(slow-31141)`: split or speed it).
-- Left on the Saga: `/data/local/tmp/craftmatic-deploy-20261218-185949-272972` (~9 MB staging), dev packs 76240 +
-  camprobe; world 925 bindings name old uuids (redeploy before the next round there).
+- On main: `engine/bedrock-mechanism.ts` crank train (canon `SET_MECHANISMS['11389']`, report
+  `bun scripts/_mechanism_report.ts <ldr> --label=`); f5086379 the stopped spin carries on FORWARD and brakes in
+  (`coastStep`, STOP_TICKS 78) - Pixel 18d: slows to rest ~2.1 s after Dock, no dead stop -> IX-06 DONE-DEVICE.
+  `engine/creature-rig.ts` (Rocky, canon `SET_CANON['11389'].creatures`).
+- FIG-09 OPEN item: foot planting STILL unjudged (Saga 18c top-down, Pixel 18d front three-quarter). Next round: a
+  SIDE-ON clip at his height ~3 blocks (`/camera @s set minecraft:free pos ... facing ...`), 10 fps leg crop sheet.
+- VEH-23 (Tumbler): Pixel 18d boarded a FRESH Survival placement with one tap from under the hull (~6 blocks from the
+  root); taps from 9-13 blocks did nothing -> the Saga 18b failure was REACH. Cockpit slot 9 = the hood fills the lower
+  half on both phones and offline (`bun scripts/_cockpit_view.ts <pack> --out=`): the car's shape, not a fault; a
+  "road ahead" eye rule would change every vehicle (not done). Boost unmeasured: needs two touches (Saga sendevent,
+  screenrecord at 30 fps); runtime guard `test/bedrock-vehicle.test.ts :: a boost at top speed` passes. Open too: a
+  2-high wall met at 27 deg slides.
+- COAST-06: 1.26.70 draw lag 3.05 (Saga 18b) = unchanged, so the 18a grazing is NOT lag: next
+  `TODO(body-lag-2662)` and a phase-H probe with the train running.
+- SIM-06 increment 10 merged (128256fb): `sim/adapters/craftmatic/piece-groups.ts`, census
+  `bun scripts/_piece_group_census.ts` (`output/piece-group-census-2026-12-18c/`): 6/45 favourites carry own groups (all
+  MPD); DbixConvV3 drops LXFML sub-builds (clego converter, `TODO(sim-piece-groups-dbix)`). Next: lift/carry/snap on
+  10261's track (D18/D19).
+- `TODO(slow-31141)`: the 31141 re-lay test's export is 438 of 450 s (re-lays 11 s); limit now 20 min (d243aac2).
+- Suite at 128256fb: 334 files / 4,891 tests passed; one vitest "Timeout calling onTaskUpdate" (worker blocked >60 s
+  under load, CLAUDE.md) made the exit 1. CI + deploy green.
+- Pixel 8 Pro (Android 17, Minecraft 1.26.71.1 installed by the user 2026-12-18, Vibrant Visuals): world `cm-1218`
+  (External storage, folder `slrESFPW2wM=`) with 11389 + 76240 (f5086379) bound; a second `cm-1218` sits in
+  Application storage (adb cannot reach it); the agent switched Minecraft storage to External (left so). Reach:
+  `adb connect 192.168.0.210:5555`; `device-share.sh -s 192.168.0.210:5555` (the serial is refused).
+- Left on the Saga: `/data/local/tmp/craftmatic-deploy-20261218-185949-272972` and `...-202901-249228` (staging), dev
+  packs 76240 + camprobe + 11389; world 925 bindings name old uuids (redeploy before the next round there).
 
 ### 2026-12-18: round 18a - Saga done (coaster camera REGRESSED on 1.26.70), Pixel blocked (locked, no Minecraft)
 Briefs `output/device-round-2026-12-18a/brief-{saga,pixel}.md`.
