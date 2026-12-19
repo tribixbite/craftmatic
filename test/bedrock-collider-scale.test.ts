@@ -418,5 +418,9 @@ describe.skipIf(!HAVE_CORPUS)('collider re-lay of a real set (31141)', () => {
       const got = await relay(dims, config.colliders.runs, pct, 0);
       expect(diff(want.hull, got), `31141 at ${pct} %`).toEqual([]);
     }
-  }, 600_000);
+  // Measured 2026-12-18 (alone, this PC): 450 s, of which the export is ~438 s and the seven re-lays ~11 s
+  // (400 % the largest, 6 s). Under the full suite it once passed 600 s, so the limit leaves room for contention.
+  // TODO(slow-31141): the export compiles every entity though only `config.colliders` is read here; an export
+  // option that stops after the collider grid would make this case seconds.
+  }, 1_200_000);
 });
