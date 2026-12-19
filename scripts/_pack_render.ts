@@ -38,6 +38,7 @@
  *          [--uvfloor=v] [--hatch] [--lod] [--views=N] [--walk-away=a..b[:step]]
  *          [--parked]   coaster cars where the runtime parks them, a lift car at each stop (`atRest`)
  *          [--lift=<typeId regex>:<dy>[:<yawDeg>]]   carry matching actors up dy blocks (and turn them): a ride's pose (BIZ-20)
+ *          [--pose=<typeId substring>:<prop>=<v>[,...]]   pose property-driven bones at those properties (IX-06: a mechanism undocked)
  *   `--size=` is the WAND size in percent (100); `--image=WxH` the picture (a bare `WxH` in --size is
  *   taken as the image too, as before).
  */
@@ -51,6 +52,7 @@ import { type UvFloorModel } from '../web/src/engine/figure-holes.ts';
 import { boundingRadius, boundsOfActors, centreOf, lookEye, orbitEye, placeActors, sphereFitDistance } from '../web/src/release/media-framing.ts';
 import { decodeFaceAtlases } from '../web/src/release/media-render.ts';
 import { packRestingPoses } from './pack-resting-poses.ts';
+import { animatedPoses } from '../web/src/sim/adapters/craftmatic/drawn.ts';
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => args.find(a => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -99,6 +101,28 @@ for (const spec of args.filter(a => a.startsWith('--lift=')).map(a => a.slice('-
   for (const p of placedActors) {
     if (!re.test(p.actor.typeId)) continue;
     p.actor = { ...p.actor, at: { ...p.actor.at, y: p.actor.at.y + Number(dy ?? 0) }, ...(yaw !== undefined ? { yawDeg: p.actor.yawDeg + Number(yaw) } : {}) };
+  }
+}
+
+// `--pose=<typeId substring>:<property>=<value>[,<property>=<value>...]`: draw the matching actors' property-driven bones
+// as the client poses them at those actor properties, the others at the behaviour's defaults (a crank-train mechanism
+// undocked: `--pose=mechanism:craftmatic:mx_phase=1`; bedrock-mechanism.ts). Repeatable.
+for (const spec of args.filter(a => a.startsWith('--pose=')).map(a => a.slice('--pose='.length))) {
+  const cut = spec.indexOf(':');
+  const pattern = spec.slice(0, cut), assigned = spec.slice(cut + 1).split(',').filter(Boolean);
+  for (const p of placedActors) {
+    if (!p.actor.typeId.includes(pattern)) continue;
+    // The behaviour's property defaults first (`description.properties.<name>.default`).
+    const props: Record<string, number | boolean | string> = {};
+    for (const [path, text] of files.behaviorEntitySources ?? []) {
+      if (!/\.json$/.test(path)) continue;
+      const desc = (JSON.parse(text) as { 'minecraft:entity'?: { description?: { identifier?: string; properties?: Record<string, { default?: number | boolean | string }> } } })['minecraft:entity']?.description;
+      if (desc?.identifier !== p.actor.typeId) continue;
+      for (const [name, prop] of Object.entries(desc.properties ?? {})) if (prop.default !== undefined) props[name] = prop.default;
+    }
+    for (const a of assigned) { const eq = a.lastIndexOf('='); props[a.slice(0, eq)] = Number(a.slice(eq + 1)); }
+    const poses = animatedPoses(model.animations?.get(p.actor.typeId), props);
+    if (poses) p.actor = { ...p.actor, poses };
   }
 }
 
