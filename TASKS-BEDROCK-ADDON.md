@@ -48,8 +48,11 @@ realistically on five limbs (FIG-09); the ship spins per its LEGO mechanics with
   `SET_CANON['11389'].creatures`: Rocky, 13 parts, 5 limbs, two misplaced 93609 put back from the LXFML pose; wave
   gait duty 0.75, stride 0.44 blocks, distance-driven; figure walker with his own 0.47 step). Walker join mode
   (`ui/addon-sim-remote.ts`, `sim/runtime/interp.ts` 2-tick interpolation; docs/sim-next-gen.md increment 9).
-- Pack `output/fav-11389-1092c6fa/11389-project-hail-mary.mcaddon` (sha b610c1bb), sim 6/6 pass. Device round 18c
-  (Saga, brief `output/device-round-2026-12-18c/brief-saga.md`) checks M (spin/dock/button) and R (Rocky's legs).
+- Pack `output/fav-11389-1092c6fa/11389-project-hail-mary.mcaddon` (sha b610c1bb), sim 6/6 pass. Saga 18c
+  (`output/device-round-2026-12-18c/saga/notes.md`): IX-06 DONE-DEVICE - the ship spins ~10 s a turn on its ring, the
+  button reads Dock/Undock and runs stop -> turn back -> slide in (and back), a tap toggles, docked survives a reload.
+  FIG-09: Rocky steps (limb poses change, no glide) but the footage is top-down: NEXT a side-on pass at ~3 blocks to
+  judge foot planting and turning. Left on the Saga: 11389 dev packs + `/data/local/tmp/craftmatic-deploy-20261218-202901-249228`.
 - Saga 18b (`output/device-round-2026-12-18b/saga/notes.md`): camprobe on 1.26.70.3 E 3.05 (3.02-3.08) - the lag is
   unchanged, so the 18a grazing is NOT the draw lag: next `TODO(body-lag-2662)` (unridden cars' property lead) and a
   phase-H probe with the train running. Tumbler: drives nose first, 43 mph, turns, step, shift, free look, dismount
