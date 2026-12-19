@@ -347,9 +347,9 @@ export function rigidConnections(bricks: readonly ParsedBrick[], boxes: readonly
       const ox = overlapOn(box, o, 0), oy = overlapOn(box, o, 1), oz = overlapOn(box, o, 2);
       // 2b. Stacked square: one part's top face meets the other's bottom face over
       // a stud's footprint, and the lower part has studs there. The mesh lists
-      // the studs a part draws with `stud*.dat`; one whose studs are a `stug`
-      // stud-group primitive (3010, 3958) lists none, so for it the description
-      // decides (a tile or a stud-less brick holds nothing on top).
+      // the studs a part draws with `stud*.dat` or a `stug` stud-group
+      // primitive (3010, 3958; FID-07); one with none is judged by its
+      // description (a tile or a stud-less brick holds nothing on top).
       const stacked = (lo: number, hi: number): boolean => {
         const lm = meshes[lo];
         if (!lm || Math.abs(boxes[lo]!.min[1] - boxes[hi]!.max[1]) > 1.2 || ox < 6 || oz < 6 || !aligned(lo, hi)) return false;

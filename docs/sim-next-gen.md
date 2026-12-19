@@ -1250,8 +1250,9 @@ every placement as the shell input, balanced shell quality, track grain pinned a
   `cannot-judge` (nothing met and a part at the contact has no connector).
 - The connector rule is ONE module with the viewer's audit (`viewer/ldraw/connector-match.ts`, factored out of
   `connectivity-audit.ts`). A part's connectors: the LDCad table (413 parts), its mesh's studs, the studs its
-  stud-GROUP primitives place (new `LdrawPartMesh.groupStuds`: `stug-2x1` is "Stud Group 2 x 1", which the geometry
-  provider had skipped as an "anti-stud" - 26559's only studs are two stud groups), and an anti-stud DERIVED under
+  stud-GROUP primitives place (`stug-2x1` is "Stud Group 2 x 1", which the geometry provider had skipped as an
+  "anti-stud" - 26559's only studs are two stud groups; recorded apart as `groupStuds` here, folded into
+  `LdrawPartMesh.studs` by FID-07, so the packs draw them too), and an anti-stud DERIVED under
   every vertical stud at the part's bottom face (the table has none for a plain brick). On 10261: 5,960 table, 9,127
   stud, 9,490 derived connectors; 798 of 4,209 parts carry none.
 - Overlap is by volume, not by box: each mould compiled once to prototype cuboids at 2 LDU (`compilePartPrototype`),
@@ -1279,8 +1280,7 @@ no-connectors / occupied studs, the home rule, the carry journal, the MPD round 
 
 Not done: the per-chunk shell re-compile and any re-draw after a lift (above); lifting again after a snap (part
 indices are the source's, `TODO(sim-piece-groups-lift-after-snap)`); anti-studs read from the part (tubes, `stug3-`/
-`stug4-` underside groups) instead of derived; whether the compiler should DRAW stud-group studs (`TODO(stud-groups)`:
-every pack's cuboid count changes, so it needs its own measured round); oriented volumes are exact but a part with no
+`stug4-` underside groups) instead of derived; oriented volumes are exact but a part with no
 geometry is still its box; the play client's build loop (P4).
 
 ## 8. Open questions for the user

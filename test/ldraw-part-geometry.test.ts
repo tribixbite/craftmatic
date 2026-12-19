@@ -42,6 +42,26 @@ const LIBRARY: Record<string, string> = {
   'cyc_b': '0 B\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 cyc_a.dat',
   // Holes: a reference that resolves nowhere.
   'holey': '0 Holey\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 box6.dat\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 nothere.dat',
+  // Stud GROUPS as LDraw writes them (p/stug-*.dat): arrays of top studs, nested groups, and an underside group of
+  // tubes (stug4-*) that must stay undrawn. `grouped` and `plainstuds` are the same 2 x 2 top, written both ways.
+  'stug-1x2': '0 Stud Group  1 x  2\n1 16 0 0 10 1 0 0 0 1 0 0 0 1 stud.dat\n1 16 0 0 -10 1 0 0 0 1 0 0 0 1 stud.dat',
+  'stug-2x2': '0 Stud Group  2 x  2\n1 16 10 0 0 1 0 0 0 1 0 0 0 1 stug-1x2.dat\n1 16 -10 0 0 1 0 0 0 1 0 0 0 1 stug-1x2.dat',
+  'stug4-1x2': '0 Stud Tube Open Group  1 x  2\n1 16 0 0 10 1 0 0 0 1 0 0 0 1 stud4.dat\n1 16 0 0 -10 1 0 0 0 1 0 0 0 1 stud4.dat',
+  'stugp01-1x2': '0 Stud with Dot Pattern Group  1 x  2\n1 16 0 0 10 1 0 0 0 1 0 0 0 1 studp01.dat\n1 16 0 0 -10 1 0 0 0 1 0 0 0 1 studp01.dat',
+  'grouped': [
+    '0 Brick 2 x 2 (studs as a group)',
+    '1 16 0 0 0 2 0 0 0 1 0 0 0 2 box6.dat',
+    '1 16 0 -24 0 1 0 0 0 1 0 0 0 1 stug-2x2.dat',
+    '1 16 0 0 0 1 0 0 0 1 0 0 0 1 stug4-1x2.dat',
+  ].join('\n'),
+  'plainstuds': [
+    '0 Brick 2 x 2 (studs one by one)',
+    '1 16 0 0 0 2 0 0 0 1 0 0 0 2 box6.dat',
+    ...[[10, 10], [10, -10], [-10, 10], [-10, -10]].map(([x, z]) => `1 16 ${x} -24 ${z} 1 0 0 0 1 0 0 0 1 stud.dat`),
+    '1 16 0 0 10 1 0 0 0 1 0 0 0 1 stud4.dat',
+    '1 16 0 0 -10 1 0 0 0 1 0 0 0 1 stud4.dat',
+  ].join('\n'),
+  'dotgrouped': '0 Plate 1 x 2 with dot studs\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 box6.dat\n1 16 0 -24 0 1 0 0 0 1 0 0 0 1 stugp01-1x2.dat',
   // TEXMAP fallback geometry must count as geometry.
   'texmapped': [
     '0 Texmapped',
@@ -93,6 +113,23 @@ describe('createPartGeometryProvider', () => {
     expect(nested!.bounds.max[0]).toBeCloseTo(50);
     expect(nested!.studs[0]!.center[0]).toBeCloseTo(40);
     expect(nested!.studs[0]!.up).toEqual([0, -1, 0]);
+  });
+
+  it('draws a stud GROUP\'s top studs as the part\'s studs, exactly as the same studs written one by one (FID-07)', async () => {
+    // 3958 (Plate 6 x 6) and 3010 (Brick 1 x 4) place their studs only through `stug-*` groups: the compiler reads
+    // `studs`, so a group whose studs are kept apart ships the part bald (1,083 official parts, FID-07).
+    const provider = createPartGeometryProvider({ fetchPartText });
+    const grouped = (await provider.getPartMesh('grouped'))!;
+    const plain = (await provider.getPartMesh('plainstuds'))!;
+    const key = (s: { center: number[] }) => s.center.map(v => Math.round(v)).join(',');
+    expect(grouped.studs.map(key).sort()).toEqual(plain.studs.map(key).sort());
+    expect(grouped.studs).toHaveLength(4);
+    expect(grouped.studs.every(s => s.up[1] === -1 && s.radius === 6 && s.height === 4)).toBe(true);
+    // The underside group (stud4 tubes) is a cavity: nothing drawn, no stud, no triangle, no hole.
+    expect(grouped.triangles).toHaveLength(plain.triangles.length);
+    expect(grouped.unresolvedRefs).toEqual([]);
+    // A patterned-stud group (`stugp01-*`, studp01) is a stud group too.
+    expect((await provider.getPartMesh('dotgrouped'))!.studs.map(key)).toEqual(['0,-24,10', '0,-24,-10']);
   });
 
   it('keeps explicit colours and applies a reference colour to its children', async () => {

@@ -53,15 +53,13 @@ export interface LdrawPartMesh {
   /** Normalised id whose text was used; differs from `partId` on a print fallback. */
   resolvedAs: string;
   triangles: LdrawTriangle[];
-  studs: LdrawStud[];
   /**
-   * Top studs placed through a stud-GROUP primitive (`stug-2x1`, `stug2-1x4`: "Stud Group A x B", an array of
-   * `stud` / `stud2` / `stud10` references). Recorded for connectors only (the snap judge, `piece-snap.ts`); the
-   * compiler reads `studs`, which skips stud groups (`SKIP_PRIMITIVE`), so a part modelled with them ships without
-   * its studs - 26559's two end studs, for one. TODO(stud-groups): decide whether the compiler should draw these
-   * (it changes every pack's cuboid count, so it needs its own measured round). Absent when there are none.
+   * Every top stud the part shows, whether written one by one (`stud.dat`) or through a stud-GROUP primitive
+   * (`stug-6x6`, `stug2-1x4`: "Stud Group A x B"). The compiler draws these and the snap judge reads them as
+   * connectors (`piece-snap.ts`), so a group's studs are not kept apart (FID-07: until 2026-12-19 they were, and
+   * 1,083 official parts - Plate 6 x 6 `3958`, Brick 1 x 4 `3010`, every baseplate - shipped bald).
    */
-  groupStuds?: LdrawStud[];
+  studs: LdrawStud[];
   /** Over `triangles` only (studs excluded). Zero-size when there are none. */
   bounds: { min: Vec3; max: Vec3 };
   /** Sub-file references that resolved nowhere — a real hole in the part. */
@@ -136,16 +134,22 @@ const stemOf = (id: string): string => id.slice(id.lastIndexOf('/') + 1);
  * LDU): `stud` solid, `stud2`/`stud2a` open, `stud10` for round 2×2 tops,
  * `stud15`/`stud17a`/`stud18a` round-part variants, `studp01` the logo stud.
  * Underside tubes (`stud3`, `stud4*`, `stud6*`) are cavities a solid part
- * does not show; they are skipped entirely. `stug*` primitives are stud
- * GROUPS ("Stud Group 2 x 1": arrays of `stud` / `stud2` / ... references, or
- * of underside tubes for `stug3-` / `stug4-`), not anti-studs: they are not
- * drawn either, and their top studs are recorded as `groupStuds` for
- * connectors only (TODO(stud-groups)).
+ * does not show; they are skipped entirely.
+ *
+ * TODO(stud-variants): Duplo (`stud20`, `stud7`), Scala (`stud5`, `stud19`),
+ * logo-less (`stud26`) and electric (`studel`) studs are skipped too, so a part
+ * built from them still draws no studs; a Duplo stud is not this shape.
  */
 const TOP_STUD = /^stud(2a?|10|15|17a|18a|p01)?$/;
-const SKIP_PRIMITIVE = /^(stud[0-9a-z]*|stug[0-9a-z-]*)$/;
-/** A stud-group primitive (`stug-2x1`, `stug2-1x4`, `stug10-2x2`): "Stud Group A x B" (`LdrawPartMesh.groupStuds`). */
-const STUD_GROUP = /^stug[0-9]*-[0-9]+x[0-9]+$/;
+const SKIP_PRIMITIVE = /^stud[0-9a-z]*$/;
+/**
+ * A stud-GROUP primitive: `stug-6x6`, `stug2-1x4`, `stug10-2x2`, `stugp01-1x4`, and the moved aliases `stug2` ->
+ * `stug-2x2` ("Stud Group A x B" - not anti-studs, as an older comment here said). A group is an array of stud
+ * primitives (or of nested groups), so its TOP studs are the part's own `studs`, placed by the reference; an
+ * underside group (`stug3-*`, `stug4-*`: tubes) resolves to none. Only the studs are taken: a group draws no
+ * triangles of its own, and one the library lacks is not a hole in the part (it was skipped outright until FID-07).
+ */
+const STUD_GROUP = /^stug[0-9a-z-]*$/;
 const STUD_RADIUS = 6;
 const STUD_HEIGHT = 4;
 
@@ -192,8 +196,6 @@ function normalize(v: Vec3): Vec3 {
 interface RawMesh {
   triangles: LdrawTriangle[];
   studs: LdrawStud[];
-  /** Top studs placed through stud-group primitives (`LdrawPartMesh.groupStuds`). */
-  groupStuds: LdrawStud[];
   unresolvedRefs: string[];
   /** First line of the `.dat` (the LDraw description), `0 ` prefix stripped. */
   description: string;
@@ -300,7 +302,7 @@ export function createPartGeometryProvider(options: PartGeometryProviderOptions 
    */
   function resolveRaw(id: string, depth: number, ancestors: ReadonlySet<string> | null): Promise<RawMesh | null> {
     const key = normPartId(id);
-    if (depth > MAX_DEPTH) return Promise.resolve({ triangles: [], studs: [], groupStuds: [], unresolvedRefs: [], description: '' });
+    if (depth > MAX_DEPTH) return Promise.resolve({ triangles: [], studs: [], unresolvedRefs: [], description: '' });
     const pending = inFlight.get(key);
     if (pending) {
       if (ancestors?.has(key)) return Promise.resolve(rawCache.get(key) ?? null);
@@ -315,7 +317,7 @@ export function createPartGeometryProvider(options: PartGeometryProviderOptions 
     const promise = (async (): Promise<RawMesh | null> => {
       const text = await textFor(key);
       if (text === null) return null;
-      const mesh: RawMesh = { triangles: [], studs: [], groupStuds: [], unresolvedRefs: [], description: await describedAs(key, text) };
+      const mesh: RawMesh = { triangles: [], studs: [], unresolvedRefs: [], description: await describedAs(key, text) };
       rawCache.set(key, mesh); // early, so a cycle sees a (partial) mesh instead of recursing forever
       const subPromises: Promise<void>[] = [];
 
@@ -352,11 +354,11 @@ export function createPartGeometryProvider(options: PartGeometryProviderOptions 
             mesh.studs.push(placeStud({ center: [0, 0, 0], up: [0, -1, 0], radius: STUD_RADIUS, height: STUD_HEIGHT }, R, T));
             continue;
           }
-          // A stud GROUP: its top studs are recorded for connectors (`groupStuds`), never drawn (TODO(stud-groups)).
-          // An underside group (`stug3-*`, `stug4-*`: tubes) resolves to no top stud and adds nothing.
+          // A stud GROUP: its top studs are the part's studs (FID-07); its triangles (none in the library) and a
+          // missing group file add nothing. An underside group (`stug3-*`, `stug4-*`: tubes) resolves to no stud.
           if (STUD_GROUP.test(subStem)) {
             subPromises.push(resolveRaw(subId, depth + 1, childAncestors).then(sub => {
-              for (const s of sub ? [...sub.studs, ...sub.groupStuds] : []) mesh.groupStuds.push(placeStud(s, R, T));
+              for (const s of sub?.studs ?? []) mesh.studs.push(placeStud(s, R, T));
             }));
             continue;
           }
@@ -372,7 +374,6 @@ export function createPartGeometryProvider(options: PartGeometryProviderOptions 
                 });
               }
               for (const s of sub.studs) mesh.studs.push(placeStud(s, R, T));
-              for (const s of sub.groupStuds) mesh.groupStuds.push(placeStud(s, R, T));
               for (const u of sub.unresolvedRefs) mesh.unresolvedRefs.push(u);
             }),
           );
@@ -416,7 +417,6 @@ export function createPartGeometryProvider(options: PartGeometryProviderOptions 
       resolvedAs,
       triangles: raw.triangles,
       studs: raw.studs,
-      ...(raw.groupStuds.length ? { groupStuds: raw.groupStuds } : {}),
       bounds: boundsOf(raw.triangles),
       unresolvedRefs: [...new Set(raw.unresolvedRefs)],
       description: raw.description,
