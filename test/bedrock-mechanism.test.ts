@@ -215,11 +215,45 @@ describe('the client animation (Molang)', () => {
     const a0 = env.vars.get('mx_spin')!;
     for (let i = 0; i < 20; i++) frame();
     expect(env.vars.get('mx_spin')! - a0).toBeCloseTo(360 / train.report.spinPeriodSeconds, 6);
-    // Stop: it returns to its rest angle (0) within 180 / RETURN_DEG_PER_SECOND seconds, and the phase holds.
+    // Stop: it coasts on to its rest angle (0) within STOP_TICKS, and the phase holds.
     props[MX_SPIN_PROPERTY] = 0;
-    for (let i = 0; i < Math.ceil(180 / MECHANISM.RETURN_DEG_PER_SECOND / dt) + 1; i++) frame();
+    for (let i = 0; i < MECHANISM.STOP_TICKS; i++) frame();
     expect(env.vars.get('mx_spin')).toBe(0);
     expect(frame().get(slideBone)!.position[1]).toBeGreaterThan(0);
+  });
+
+  it('a stopped spin carries on FORWARD to rest and eases in, never reversing or stopping dead (IX-06, Saga 18c snap)', () => {
+    const train = toyTrain();
+    const set = clientSet(train);
+    const dt = 0.05;
+    // Every start angle the ship may be at when Dock is pressed, a few degrees past rest the worst.
+    for (const start of [3, 45, 100, 179, 181, 270, 357]) {
+      const props: Record<string, number> = { [MX_PHASE_PROPERTY]: 1, [MX_SPIN_PROPERTY]: 1, [INTERACTIVE_TURN_PROPERTY]: 0, [INTERACTIVE_SIZE_PROPERTY]: 1 };
+      const env: MolangEnv = { property: n => props[n], query: n => (n === 'delta_time' ? dt : undefined), vars: new Map() };
+      initializeClientAnimations(set, env);
+      for (let i = 0; i < 2 * MECHANISM.PHASE_TICKS; i++) evaluateClientAnimations(set, env);
+      env.vars.set('mx_spin', start);
+      evaluateClientAnimations(set, env);
+      props[MX_SPIN_PROPERTY] = 0;
+      let prev = env.vars.get('mx_spin')!, prevStep = 360 / train.report.spinPeriodSeconds * dt, lastStep = Infinity;
+      let ticks = 0;
+      while (env.vars.get('mx_spin')! !== 0 && ticks < 400) {
+        evaluateClientAnimations(set, env);
+        ticks++;
+        const now = env.vars.get('mx_spin')!;
+        const step = now === 0 ? 360 - prev : now - prev;
+        expect(step, `start ${start}: never backwards`).toBeGreaterThanOrEqual(0);
+        // The speed changes by at most the brake or the push a tick: no jump.
+        expect(Math.abs(step - prevStep), `start ${start} tick ${ticks}`).toBeLessThanOrEqual(MECHANISM.RETURN_BRAKE_DEG_S2 * dt * dt + 1e-9 + (now === 0 ? prevStep : 0));
+        prevStep = step; lastStep = step; prev = now;
+      }
+      expect(ticks, `start ${start}: at rest within STOP_TICKS`).toBeLessThanOrEqual(MECHANISM.STOP_TICKS - 5);
+      // It arrives slowly: the last step is the braked tail, not the cruise (the 18c coast stopped dead at 90 a second).
+      expect(lastStep / dt, `start ${start}: arrives slowly`).toBeLessThanOrEqual(MECHANISM.RETURN_MAX_DEG_S / 5);
+      // And stays.
+      for (let i = 0; i < 20; i++) evaluateClientAnimations(set, env);
+      expect(env.vars.get('mx_spin')).toBe(0);
+    }
   });
 
   it('draws the crew moved by the travel along the slide axis at phase 1, turned a quarter about the knob gear\'s axle, the stand untouched', async () => {

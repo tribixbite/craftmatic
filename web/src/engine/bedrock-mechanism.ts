@@ -51,19 +51,55 @@ declare const system: any;
 const TICKS_PER_SECOND = 20;
 /** Seconds the client takes over the whole dock phase (slide and turn): the rack's ~10 studs at a calm hand crank. */
 const PHASE_SECONDS = 4;
-/** Degrees a second a stopped spin coasts back to its rest angle at, by the shorter way: at most 2 s for half a turn. */
-const RETURN_DEG_PER_SECOND = 90;
+/**
+ * A stopped spin carries on FORWARD to its rest angle, as a hand-cranked ring spins down, and never reverses: it may
+ * speed up to `RETURN_MAX_DEG_S` (pushed at `RETURN_PUSH_DEG_S2`), brakes on the curve that brings it in at
+ * `RETURN_BRAKE_DEG_S2`, and creeps the last degrees at `RETURN_CREEP_DEG_S`. Until 2026-12-18 it coasted back by the
+ * shorter way at a flat 90 degrees a second: on the Saga (round 18c) it reversed out of the spin and stopped dead,
+ * which read as a snap.
+ */
+const RETURN_MAX_DEG_S = 150;
+const RETURN_PUSH_DEG_S2 = 90;
+const RETURN_BRAKE_DEG_S2 = 120;
+const RETURN_CREEP_DEG_S = 8;
+
+/**
+ * One client frame of the stopped spin's coast (the TS twin of the Molang in `mechanismAnimation`, which the tests
+ * hold to it): the new angle and rate from the angle (degrees, [0, 360)) and rate (degrees a second) now.
+ */
+export function coastStep(spinDeg: number, rateDegS: number, dt: number): { spin: number; rate: number } {
+  const left = spinDeg <= 0 ? 0 : 360 - spinDeg;
+  if (left <= 0) return { spin: 0, rate: 0 };
+  const target = Math.min(RETURN_MAX_DEG_S, Math.max(RETURN_CREEP_DEG_S, Math.sqrt(2 * RETURN_BRAKE_DEG_S2 * left)));
+  const rate = rateDegS + Math.max(-dt * RETURN_BRAKE_DEG_S2, Math.min(dt * RETURN_PUSH_DEG_S2, target - rateDegS));
+  return dt * rate >= left ? { spin: 0, rate } : { spin: spinDeg + dt * rate, rate };
+}
+
+/** The most ticks the coast takes from any start angle, spinning at `startRateDegS` when stopped (degree steps). */
+export function longestCoastTicks(startRateDegS: number): number {
+  let worst = 0;
+  for (let a = 0.25; a < 360; a += 1) {
+    let st = { spin: a, rate: startRateDegS }, n = 0;
+    while (st.spin !== 0 && n < 10_000) { st = coastStep(st.spin, st.rate, 1 / TICKS_PER_SECOND); n++; }
+    worst = Math.max(worst, n);
+  }
+  return worst;
+}
 
 export const MECHANISM = {
   PHASE_SECONDS,
   /** The server's copy of the phase ease: `PHASE_SECONDS` in ticks. */
   PHASE_TICKS: PHASE_SECONDS * TICKS_PER_SECOND,
-  RETURN_DEG_PER_SECOND,
+  RETURN_MAX_DEG_S,
+  RETURN_PUSH_DEG_S2,
+  RETURN_BRAKE_DEG_S2,
+  RETURN_CREEP_DEG_S,
   /**
    * Ticks the runtime waits after stopping the spin before the module turns back: the longest coast to the rest
-   * angle (180 degrees at `RETURN_DEG_PER_SECOND`, 40 ticks) and a quarter second the client may be behind the server.
+   * angle (from just past it, at the slowest spin a canon may ask for, `longestCoastTicks`) and a quarter second the
+   * client may be behind the server.
    */
-  STOP_TICKS: Math.ceil(180 / RETURN_DEG_PER_SECOND * TICKS_PER_SECOND) + 5,
+  STOP_TICKS: longestCoastTicks(0) + 5,
   /** The turn starts no earlier than this share of the slide and no later than `TURN_START_MAX` ("partway"). */
   TURN_START_MIN: 0.25,
   TURN_START_MAX: 0.75,
@@ -453,7 +489,7 @@ const windowed = ([a, b]: [number, number]): string => (a <= 0 && b >= 1 ? 'math
 /**
  * The client animation. `pre_animation` eases `v.mx_phase` toward the phase property over `PHASE_SECONDS` and
  * advances `v.mx_spin` at 360 / period degrees a second while the spin property is on AND the phase has arrived;
- * with the spin off it coasts back to 0 by the shorter way at `RETURN_DEG_PER_SECOND` and stops there. The root
+ * with the spin off it carries on forward to 0, braking in (`coastStep`), and stops there. The root
  * bone carries the placement's turn and size (as `interactiveAnimation`'s does); each stage's moving bone follows
  * its stage: a spin or a turn about the bone's Y (negated: the geometry writer's convention, so a positive angle
  * is right-handed about the stage's axis), a slide along the bone's Y in geometry units.
@@ -465,7 +501,6 @@ export function mechanismAnimation(typeId: string, train: CrankTrain, unitsPerLd
   const spin = train.stages.find((s): s is SpinStage => s.kind === 'spin');
   const phaseRate = r4(1 / MECHANISM.PHASE_SECONDS);
   const spinRate = r4(360 / (spin?.periodSeconds ?? 1));
-  const back = MECHANISM.RETURN_DEG_PER_SECOND;
   const bones: Record<string, unknown> = {
     [MX_ROOT_BONE]: { rotation: [0, `q.property('${INTERACTIVE_TURN_PROPERTY}')`, 0], scale: [size, size, size] },
   };
@@ -478,11 +513,15 @@ export function mechanismAnimation(typeId: string, train: CrankTrain, unitsPerLd
   return {
     id,
     file: { format_version: '1.8.0', animations: { [id]: { loop: true, bones } } },
-    initialize: [`v.mx_phase = ${phase};`, 'v.mx_spin = 0;'],
+    initialize: [`v.mx_phase = ${phase};`, 'v.mx_spin = 0;', 'v.mx_rate = 0;'],
     preAnimation: [
       `v.mx_phase = v.mx_phase + math.clamp(${phase} - v.mx_phase, -q.delta_time * ${phaseRate}, q.delta_time * ${phaseRate});`,
-      // Spinning: forward, wrapped. Stopped: back to 0 by the shorter way, then still (Molang ternaries nest in brackets).
-      `v.mx_spin = (${spinOn} > 0.5 && v.mx_phase >= 0.999) ? math.mod(v.mx_spin + q.delta_time * ${spinRate}, 360) : ((v.mx_spin < 180) ? math.max(0, v.mx_spin - q.delta_time * ${back}) : ((v.mx_spin + q.delta_time * ${back} >= 360) ? 0 : v.mx_spin + q.delta_time * ${back}));`,
+      // Spinning: forward at the canon's rate, wrapped. Stopped: `coastStep` - on forward to 0, braking in, then still
+      // (Molang ternaries nest in brackets; `v.mx_left` is the way still to go, 0 at rest).
+      `v.mx_run = (${spinOn} > 0.5 && v.mx_phase >= 0.999) ? 1 : 0;`,
+      `v.mx_left = (v.mx_run > 0.5 || v.mx_spin <= 0) ? 0 : 360 - v.mx_spin;`,
+      `v.mx_rate = (v.mx_run > 0.5) ? ${spinRate} : ((v.mx_left <= 0) ? 0 : v.mx_rate + math.clamp(math.clamp(math.sqrt(${r4(2 * MECHANISM.RETURN_BRAKE_DEG_S2)} * v.mx_left), ${MECHANISM.RETURN_CREEP_DEG_S}, ${MECHANISM.RETURN_MAX_DEG_S}) - v.mx_rate, -q.delta_time * ${MECHANISM.RETURN_BRAKE_DEG_S2}, q.delta_time * ${MECHANISM.RETURN_PUSH_DEG_S2}));`,
+      `v.mx_spin = (v.mx_run > 0.5) ? math.mod(v.mx_spin + q.delta_time * v.mx_rate, 360) : ((v.mx_left <= 0 || q.delta_time * v.mx_rate >= v.mx_left) ? 0 : v.mx_spin + q.delta_time * v.mx_rate);`,
     ],
   };
 }
