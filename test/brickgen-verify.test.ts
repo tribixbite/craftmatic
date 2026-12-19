@@ -299,6 +299,14 @@ describe('brickgen-verify', () => {
       }, 60_000);
     }
 
+    it('a shaped part costs its measured compiled body, not its mask cover (FID-07: slopes read 5x low)', async () => {
+      const base = GOLDENS[0]![1]();
+      const p: BrickPlan = { ...base, elements: [{ part: '3039.dat', colour: 4, at: [0, 0, 0], turn: 0, group: 'walls' }] };
+      const estimate = verifyPlanDetailed(p).detail.budget;
+      const real = await compiledCuboids(p);
+      expect(estimate.cuboidsEstimate).toBe(real);
+    }, 60_000);
+
     it('square-peg studs (studFacets 1) cost a quarter of the stud cuboids', () => {
       const p = GOLDENS[0]![1]();
       const round = verifyPlanDetailed(p).detail.budget;

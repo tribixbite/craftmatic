@@ -4,7 +4,8 @@
  *
  *   bun scripts/_vendor_ldraw_vocab.ts            copy parts + every reached subfile/primitive from the
  *                                                  official library into test/fixtures/ldraw-vocab/, write
- *                                                  LICENSE.md and web/src/brickgen/vocab/vocabulary.generated.ts
+ *                                                  LICENSE.md, web/src/brickgen/vocab/vocabulary.generated.ts and
+ *                                                  body-cost.generated.ts (each shaped part's compiled body cuboids)
  *   bun scripts/_vendor_ldraw_vocab.ts --check    verify the fixtures hold every reached file, LICENSE.md
  *                                                  lists each, and the generated data equals a rebuild; exit 1 if not
  *   --library <dir>                                official library root (default C:/git/clego/ldraw_ref/official)
@@ -19,10 +20,12 @@ import { fileURLToPath } from 'node:url';
 import { READ_SPECS, MOVED_PARTS } from '../web/src/brickgen/vocab/elements.ts';
 import { buildVocabulary } from '../web/src/brickgen/vocab/index.ts';
 import { readHeader, reachableFiles, type PartSource } from '../web/src/brickgen/vocab/occupancy.ts';
+import { bodyCostModule, measureBodyCosts } from '../web/src/brickgen/vocab/body-cost.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURES = path.join(ROOT, 'test/fixtures/ldraw-vocab');
 const GENERATED = path.join(ROOT, 'web/src/brickgen/vocab/vocabulary.generated.ts');
+const BODY_COST = path.join(ROOT, 'web/src/brickgen/vocab/body-cost.generated.ts');
 const argv = process.argv.slice(2);
 const CHECK = argv.includes('--check');
 const libIdx = argv.indexOf('--library');
@@ -143,6 +146,7 @@ if (!CHECK) {
   }
   writeFileSync(path.join(FIXTURES, 'LICENSE.md'), licenceMarkdown(files));
   writeFileSync(GENERATED, generatedTs());
+  writeFileSync(BODY_COST, bodyCostModule(await measureBodyCosts(sourceOf(FIXTURES))));
   console.log(`vendored ${files.length} files for ${READ_SPECS.length} elements`);
 } else {
   let bad = 0;
@@ -156,6 +160,7 @@ if (!CHECK) {
   const license = readFileSync(path.join(FIXTURES, 'LICENSE.md'), 'utf8');
   for (const f of files) if (!license.includes(f.rel)) { bad++; console.error(`LICENSE.md lacks ${f.rel}`); }
   if (readFileSync(GENERATED, 'utf8') !== generatedTs()) { bad++; console.error('vocabulary.generated.ts is stale'); }
+  if (!existsSync(BODY_COST) || readFileSync(BODY_COST, 'utf8') !== bodyCostModule(await measureBodyCosts(src))) { bad++; console.error('body-cost.generated.ts is stale'); }
   if (bad) process.exit(1);
   console.log(`ok: ${files.length} vendored files, every reached subfile present, generated data current`);
 }

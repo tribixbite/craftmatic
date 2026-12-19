@@ -10,9 +10,17 @@
  *    counted apart because the compiler budgets them separately
  *    (`maxStudCubes`). A stud is hidden when the cell above it lies inside
  *    another element's bounding box.
- * Not modelled: the finer lattice a slanted face is cut into (a slope costs
- * more than its mask cover), so slope-heavy plans read low.
+ * A SHAPED part (a slope, an arch: occupancy not a full cuboid) costs what the
+ * compiler spends on it alone (`VOCAB_BODY_CUBOIDS`, measured by
+ * `vocab/body-cost.ts`): the compiler cuts its slanted or curved face into a
+ * finer lattice than the mask, 5-25 times the mask's boxes (13965: 2 vs 49).
+ * Its mask boxes still occupy cells for the hidden-cuboid cull of its
+ * neighbours, but never merge with them and are not counted themselves.
+ * Not modelled: a shaped part's own faces hidden by a neighbour (it reads high
+ * there), and a shaped part outside the measured vocabulary (its mask cover,
+ * which reads low).
  */
+import { VOCAB_BODY_CUBOIDS } from '../vocab/body-cost.generated.js';
 import { cellKey, type WorldElement } from './world.js';
 
 /** Cuboids the compiler fans per exposed stud by default (`LEGO_ENTITY_QUALITY.*.studFacets`). */
@@ -33,7 +41,16 @@ export interface BudgetEstimate {
 }
 
 /** An axis-aligned box of lattice cells, half open: `min` inclusive, `max` exclusive, as [x, plate, z]. */
-interface Box { min: [number, number, number]; max: [number, number, number]; colour: number }
+interface Box {
+  min: [number, number, number]; max: [number, number, number]; colour: number;
+  /** A shaped part's mask box with a measured cost: occupies cells, never merges, never counted. */
+  measured?: true;
+}
+
+/** The measured compiled body cost of an element's part, when it is a shaped vocabulary part. */
+function measuredBody(e: WorldElement): number | undefined {
+  return e.part.element.occupancy ? VOCAB_BODY_CUBOIDS[e.part.element.part] : undefined;
+}
 
 /**
  * Greedy box cover of one element's occupancy mask (cells `body`): scan in
@@ -71,6 +88,15 @@ function elementBoxes(e: WorldElement): Box[] {
  * the same cross-section that touch along an axis become one; repeated per axis
  * until nothing merges.
  */
+let measuredSerial = 0;
+const measuredIds = new WeakMap<Box, number>();
+/** A unique key per measured box object, so the merge's grouping never joins two of them. */
+function measuredKey(b: Box): number {
+  let id = measuredIds.get(b);
+  if (id === undefined) { id = ++measuredSerial; measuredIds.set(b, id); }
+  return id;
+}
+
 function mergeBoxes(input: Box[]): Box[] {
   let current = input;
   for (let pass = 0; pass < 8; pass++) {
@@ -79,7 +105,8 @@ function mergeBoxes(input: Box[]): Box[] {
       const o1 = (axis + 1) % 3, o2 = (axis + 2) % 3;
       const groups = new Map<string, Box[]>();
       for (const b of current) {
-        const k = `${b.colour}|${b.min[o1]}|${b.max[o1]}|${b.min[o2]}|${b.max[o2]}`;
+        // A measured box keys apart (it never merges); each keeps its own group by identity.
+        const k = b.measured ? `m|${measuredKey(b)}` : `${b.colour}|${b.min[o1]}|${b.max[o1]}|${b.min[o2]}|${b.max[o2]}`;
         const g = groups.get(k);
         if (g) g.push(b); else groups.set(k, [b]);
       }
@@ -125,7 +152,12 @@ function cullHidden(boxes: readonly Box[]): Box[] {
  */
 export function estimateBudget(world: readonly WorldElement[], options: BudgetOptions = {}): BudgetEstimate {
   const facets = options.studFacets ?? DEFAULT_STUD_FACETS;
-  const boxes = cullHidden(mergeBoxes(world.flatMap(elementBoxes)));
+  const boxes = cullHidden(mergeBoxes(world.flatMap(e => {
+    const shaped = measuredBody(e) !== undefined;
+    return elementBoxes(e).map(b => (shaped ? { ...b, measured: true as const } : b));
+  })));
+  const shapedBody = world.reduce((n, e) => n + (measuredBody(e) ?? 0), 0);
+  const bodyCuboids = boxes.filter(b => !b.measured).length + shapedBody;
   const boxCells = new Map<number, Set<number>>(); // cell -> world positions whose bounding box holds it
   world.forEach((e, i) => {
     const xs = e.body.map(c => c[0]), zs = e.body.map(c => c[2]);
@@ -144,5 +176,5 @@ export function estimateBudget(world: readonly WorldElement[], options: BudgetOp
       if (!holders || (holders.size === 1 && holders.has(i))) studs++;
     }
   });
-  return { bodyCuboids: boxes.length, studCuboids: studs * facets, cuboidsEstimate: boxes.length + studs * facets };
+  return { bodyCuboids, studCuboids: studs * facets, cuboidsEstimate: bodyCuboids + studs * facets };
 }

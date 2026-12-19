@@ -11,6 +11,8 @@ import { describe, expect, it } from 'vitest';
 import { BRICK_VOCABULARY, buildVocabulary, elementFor, frameFor } from '../web/src/brickgen/vocab/index.js';
 import { ELEMENT_SPECS, READ_SPECS } from '../web/src/brickgen/vocab/elements.js';
 import { analysePart, flattenPart, occupancyIndex, reachableFiles, type PartSource } from '../web/src/brickgen/vocab/occupancy.js';
+import { measureBodyCosts } from '../web/src/brickgen/vocab/body-cost.js';
+import { VOCAB_BODY_CUBOIDS } from '../web/src/brickgen/vocab/body-cost.generated.js';
 
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/ldraw-vocab');
 
@@ -127,4 +129,12 @@ describe('brickgen-vocab', () => {
       for (const k of ['centreX', 'centreZ', 'topY', 'bottomY'] as const) expect(f[k], `${r.element.part} ${k}`).toBeCloseTo(r.frame[k], 3);
     }
   });
+
+  it('the committed shaped-part body costs equal a rebuild with the real compiler (budget estimate, FID-07)', async () => {
+    const rebuilt = await measureBodyCosts(fixtureSource);
+    expect(rebuilt).toEqual(VOCAB_BODY_CUBOIDS);
+    // A slanted or curved face costs the compiler far more than its mask cover: the 1 x 6 arch, the 2 x 2 slope.
+    expect(VOCAB_BODY_CUBOIDS['13965.dat']).toBeGreaterThan(20);
+    expect(VOCAB_BODY_CUBOIDS['3039.dat']).toBeGreaterThan(4);
+  }, 300_000);
 });
