@@ -38,36 +38,36 @@ Parallel agents append ONE section each at the end of this file.
     80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
     culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.
 
-### 2026-12-18 (night): 11389 mechanism + Rocky on main, ship coast fixed (Pixel 18d), Tumbler boarding = reach, SIM-06 incr 10
-The user (2026-12-18): test drive the Tumbler (VEH-23); 11389 Project Hail Mary a favourite (PROC-21); Rocky walks
-realistically on five limbs (FIG-09); the ship spins per its LEGO mechanics with a Dock / Undock button (IX-06).
-- On main: `engine/bedrock-mechanism.ts` crank train (canon `SET_MECHANISMS['11389']`, report
-  `bun scripts/_mechanism_report.ts <ldr> --label=`); f5086379 the stopped spin carries on FORWARD and brakes in
-  (`coastStep`, STOP_TICKS 78) - Pixel 18d: slows to rest ~2.1 s after Dock, no dead stop -> IX-06 DONE-DEVICE.
-  `engine/creature-rig.ts` (Rocky, canon `SET_CANON['11389'].creatures`).
-- FIG-09 OPEN item: foot planting STILL unjudged (Saga 18c top-down, Pixel 18d front three-quarter). Next round: a
-  SIDE-ON clip at his height ~3 blocks (`/camera @s set minecraft:free pos ... facing ...`), 10 fps leg crop sheet.
-- VEH-23 (Tumbler): Pixel 18d boarded a FRESH Survival placement with one tap from under the hull (~6 blocks from the
-  root); taps from 9-13 blocks did nothing -> the Saga 18b failure was REACH. Cockpit slot 9 = the hood fills the lower
-  half on both phones and offline (`bun scripts/_cockpit_view.ts <pack> --out=`): the car's shape, not a fault; a
-  "road ahead" eye rule would change every vehicle (not done). Boost unmeasured: needs two touches (Saga sendevent,
-  screenrecord at 30 fps); runtime guard `test/bedrock-vehicle.test.ts :: a boost at top speed` passes. Open too: a
-  2-high wall met at 27 deg slides.
+### 2026-12-19: 11389 + Tumbler closed on devices (IX-06, FIG-09, VEH-23 DONE-DEVICE), SIM-06 incr 11 merged, stud groups in flight
+- 11389: `engine/bedrock-mechanism.ts` crank train (canon `SET_MECHANISMS['11389']`, report
+  `bun scripts/_mechanism_report.ts <ldr> --label=`), forward coast `coastStep` (Pixel 18d PASS); Rocky
+  `engine/creature-rig.ts` - FIG-09 accepted by the user 2026-12-19 ("Rocky looks good"; foot planting never
+  measured on a device).
+- VEH-23 (Tumbler) DONE-DEVICE: Saga 19a boost 43 -> 58 mph, held ~1 s, back by ~2.1 s
+  (`output/device-round-2026-12-19a/saga/boost-b1.csv`); boarding = reach (Pixel 18d); cockpit = the hood. The 27 deg
+  2-high wall slide is the designed slide-before-climb (`TODO(car-oblique-kerb)`, open design choice).
+- SIM-06 increment 11 merged (82bf1f98): `sim/adapters/craftmatic/piece-snap.ts` (D19 snap judge, lift / carry /
+  cancel on a build site, `creationMpd`), connector rule shared in `viewer/ldraw/connector-match.ts`; lift cost
+  `bun scripts/_piece_group_lift_cost.ts` = a whole shell re-compile today (10261 ~50-67 s, every chunk re-cubed).
+  Next: `TODO(sim-piece-groups-lift-chunks)` (keep the first compile's grain plan + per-cube part ids),
+  `TODO(sim-piece-groups-carry)` (intents on the game protocol), `TODO(sim-piece-groups-lift-after-snap)`.
+- IN FLIGHT: stud groups (`TODO(stud-groups)`): the geometry provider skips top stud-group primitives
+  (`stug-6x6.dat` ...), so 1,083 official parts (3958 Plate 6x6, 4186 baseplate) ship WITHOUT studs. A worktree
+  agent fixes it and measures cuboids/bytes on the most affected favourites before merge.
 - COAST-06: 1.26.70 draw lag 3.05 (Saga 18b) = unchanged, so the 18a grazing is NOT lag: next
   `TODO(body-lag-2662)` and a phase-H probe with the train running.
-- SIM-06 increment 10 merged (128256fb): `sim/adapters/craftmatic/piece-groups.ts`, census
-  `bun scripts/_piece_group_census.ts` (`output/piece-group-census-2026-12-18c/`): 6/45 favourites carry own groups (all
-  MPD); DbixConvV3 drops LXFML sub-builds (clego converter, `TODO(sim-piece-groups-dbix)`). Next: lift/carry/snap on
-  10261's track (D18/D19).
-- `TODO(slow-31141)`: the 31141 re-lay test's export is 438 of 450 s (re-lays 11 s); limit now 20 min (d243aac2).
-- Suite at 128256fb: 334 files / 4,891 tests passed; one vitest "Timeout calling onTaskUpdate" (worker blocked >60 s
-  under load, CLAUDE.md) made the exit 1. CI + deploy green.
-- Pixel 8 Pro (Android 17, Minecraft 1.26.71.1 installed by the user 2026-12-18, Vibrant Visuals): world `cm-1218`
-  (External storage, folder `slrESFPW2wM=`) with 11389 + 76240 (f5086379) bound; a second `cm-1218` sits in
-  Application storage (adb cannot reach it); the agent switched Minecraft storage to External (left so). Reach:
-  `adb connect 192.168.0.210:5555`; `device-share.sh -s 192.168.0.210:5555` (the serial is refused).
-- Left on the Saga: `/data/local/tmp/craftmatic-deploy-20261218-185949-272972` and `...-202901-249228` (staging), dev
-  packs 76240 + camprobe + 11389; world 925 bindings name old uuids (redeploy before the next round there).
+- `TODO(slow-31141)`: the 31141 re-lay test's export is 438 of 450 s (re-lays 11 s); limit 20 min.
+- Suite at 82bf1f98: 335 files / 4,906 tests passed; the exit 1 is vitest's "Timeout calling onTaskUpdate"
+  (CLAUDE.md), not a test.
+- Pixel 8 Pro (Android 17, Minecraft 1.26.71.1, Vibrant Visuals): world `cm-1218` (External storage, folder
+  `slrESFPW2wM=`) with 11389 + 76240 (f5086379) bound; a duplicate `cm-1218` in Application storage (adb cannot reach
+  it); Minecraft storage switched to External by the 18d agent (left so). Reach: `adb connect 192.168.0.210:5555`;
+  `device-share.sh -s 192.168.0.210:5555`.
+- Saga O1N1XT412200373 (192.168.0.83:5555, Minecraft 1.26.70.3): ALL 84 old `/data/local/tmp/craftmatic-*` staging
+  dirs deleted file by file 2026-12-19 (user-approved; 493,694 files, ~15 GB; lists in
+  `output/device-round-2026-12-19a/saga/staging-before/`). Dev packs 76240 + camprobe + 11389 stay; world 925 bindings
+  restored to the pre-round file, which names old uuids (redeploy before the next round there). Deleting per file by
+  a device loop runs ~46 files/s: use `xargs -n 200 rm -f --` over the saved list.
 
 ### 2026-12-18: round 18a - Saga done (coaster camera REGRESSED on 1.26.70), Pixel blocked (locked, no Minecraft)
 Briefs `output/device-round-2026-12-18a/brief-{saga,pixel}.md`.
