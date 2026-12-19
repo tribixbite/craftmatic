@@ -37,6 +37,8 @@ import type { ParsedBrick } from './ldraw-parser.js';
 import { classifiedDescription, createPartGeometryProvider, withClassifiedDescriptions, type LdrawPartMesh, type PartGeometryProvider, type Vec3 } from './ldraw-part-geometry.js';
 import { figureRole, groupFigures, isSeat, cleanPartId } from './ldraw-entity-compiler.js';
 import { assembleMinifig, figureAnchor, SEAT_BELOW_TORSO_LDU, seatedFigure } from './minifig-rig.js';
+import { assembleCreature, classifyCreature, creatureMembers, type AssembledCreature } from './creature-rig.js';
+import type { CanonCreature } from './set-canon.js';
 import type { BlockGrid } from '@craft/schem/types.js';
 import { LDU_PER_BLOCK, PLAYER_HEIGHT_BLOCKS } from './lego-scale.js';
 import { toBedrockBlock } from './bedrock-blocks.js';
@@ -60,6 +62,17 @@ export interface SceneFigure {
   seated: boolean;
   /** Index into `seats` of the seat it sits on: it spawns riding that seat's entity. */
   seatIndex?: number;
+  /**
+   * A brick-built creature the set canon names (FIG-09): planted and rigged in its own frame (creature-rig.ts). Its
+   * `centreLdu` is then the body's axis and `floorLdu` the ground it stands on, in the source.
+   */
+  creature?: AssembledCreature;
+}
+
+/** What `discoverSceneActors` is told beyond the placements. */
+export interface SceneActorOptions {
+  /** Brick-built creatures the set canon names (set-canon.ts `creatures`): each becomes a walking figure. */
+  creatures?: readonly CanonCreature[];
 }
 
 /**
@@ -822,7 +835,7 @@ export function isDoorLeafDescription(description: string): boolean {
   return /^Door\b/i.test(d) && !/\b(Frame|Glass|Sticker|Sliding|Revolving)\b/i.test(d);
 }
 
-export async function discoverSceneActors(bricks: ParsedBrick[], provider: PartGeometryProvider = createPartGeometryProvider()): Promise<SceneActors> {
+export async function discoverSceneActors(bricks: ParsedBrick[], provider: PartGeometryProvider = createPartGeometryProvider(), options: SceneActorOptions = {}): Promise<SceneActors> {
   const meshes = new Map<string, LdrawPartMesh | null>();
   await Promise.all([...new Set(bricks.map(b => b.part))].map(async part => { meshes.set(part, await provider.getPartMesh(part)); }));
   // Seats, doors and furniture classify a retired mould by the part it moved to; figures keep the stub (`mouldFamilyId`).
@@ -868,6 +881,24 @@ export async function discoverSceneActors(bricks: ParsedBrick[], provider: PartG
     }
     figures.push({ bricks: parts, centreLdu, floorLdu, facingLdu: facing, tiltDeg, seated: false });
   }
+  // Brick-built creatures the canon names (FIG-09): found by `creatureMembers` at the canon's point, then judged by
+  // the general rule (`classifyCreature`: a body and three or more limbs). One that fails the rule stays bricks,
+  // said out loud.
+  for (const c of options.creatures ?? []) {
+    const members = creatureMembers(bricks, meshes, c).filter(i => !figureBricks.has(bricks[i]!));
+    if (!members.length) { warnings.push(`Creature ${c.name}: nothing stands at the set canon's point (${c.at.join(', ')} LDU) in this source; not exported as a creature.`); continue; }
+    const parts = members.map(i => bricks[i]!);
+    const judged = classifyCreature(parts, meshes);
+    if (!judged.ok) { warnings.push(`Creature ${c.name}: ${parts.length} parts at the set canon's point are not a creature by the rig's rule (${judged.reason}); they stay in the model.`); continue; }
+    const creature = assembleCreature(c.name, parts, meshes, judged.anatomy);
+    const kept = new Set(judged.anatomy.body.concat(judged.anatomy.limbs.flatMap(l => [l.root, ...l.lower])));
+    const own = parts.filter((_, k) => kept.has(k));
+    for (const b of own) figureBricks.add(b);
+    const o = creature.originLdu;
+    figures.push({ bricks: own, centreLdu: [o[0], o[1] - creature.heightLdu / 2, o[2]], floorLdu: o[1], facingLdu: creature.facingLdu, tiltDeg: 0, seated: false, creature });
+    const short = creature.legs.filter(l => l.shortLdu > 1.5);
+    warnings.push(`Creature ${c.name}: ${own.length} parts, ${creature.legs.length} limbs (${creature.legs.map(l => l.parts.join('+')).join(', ')}) walk on a wave gait${creature.legs.some(l => l.plantDeg) ? `; ${creature.legs.filter(l => l.plantDeg).length} limb${creature.legs.filter(l => l.plantDeg).length === 1 ? '' : 's'} the source held up planted on the ground` : ''}${short.length ? `; ${short.length} cannot reach it (up to ${Math.max(...short.map(l => l.shortLdu))} LDU short)` : ''}${creature.dropped.length ? `; ${creature.dropped.length} part${creature.dropped.length === 1 ? '' : 's'} joined to neither body nor limb stay in the model (${creature.dropped.join(', ')})` : ''}.`);
+  }
   if (posedFigures.length) {
     const tilts = posedFigures.map(p => `${p.tiltDeg}°`).join(', ');
     warnings.push(`${posedFigures.length} figure${posedFigures.length === 1 ? '' : 's'} the source posed off upright (torso tilt ${tilts}, over ${FIGURE_UPRIGHT_MAX_TILT_DEG}°) stay${posedFigures.length === 1 ? 's' : ''} in the build's geometry at the exact source pose instead of walking: a Bedrock entity stands upright (yaw only, no roll), so a pitched or lying rider cannot be an NPC.`);
@@ -912,7 +943,7 @@ export async function discoverSceneActors(bricks: ParsedBrick[], provider: PartG
   // and gives it up to a player (bedrock-figure-life.ts). No such figure, no
   // seat: this adds nothing on geometry nobody sat on.
   for (const f of figures) {
-    if (f.seatIndex !== undefined) continue;
+    if (f.seatIndex !== undefined || f.creature) continue;
     const seated = seatedFigure(f.bricks, meshes);
     if (!seated) continue;
     const surface = local(seated.torso, [0, SEAT_BELOW_TORSO_LDU[seated.system], 0]);

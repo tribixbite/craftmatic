@@ -100,14 +100,18 @@ export interface StrayReport {
 /**
  * `bricks` without the stray pieces (`findStrayFragments`), with what was left out. Returns the SAME array when
  * nothing is dropped, so callers keyed on the brick list keep their identity (as `withoutBuildTools` does).
+ * `figureLike` names further placements (indices into `bricks`) that are a figure's and so always stay.
  */
-export async function withoutStrayFragments<T extends ParsedBrick>(bricks: T[], provider: PartGeometryProvider): Promise<{ bricks: T[]; report: StrayReport }> {
+export async function withoutStrayFragments<T extends ParsedBrick>(bricks: T[], provider: PartGeometryProvider,
+  figureLike?: (bricks: readonly T[], meshes: ReadonlyMap<string, Awaited<ReturnType<PartGeometryProvider['getPartMesh']>>>) => Iterable<number>): Promise<{ bricks: T[]; report: StrayReport }> {
   const meshes = new Map<string, Awaited<ReturnType<PartGeometryProvider['getPartMesh']>>>();
   await Promise.all([...new Set(bricks.map(b => b.part))].map(async part => { meshes.set(part, await provider.getPartMesh(part)); }));
   const boxes = bricks.map(b => placementWorldBox(b, meshes.get(b.part)));
   // Figures by the export's own grouping (every torso group, posed and statue ones too: they stay in the shell).
   const member = new Array<boolean>(bricks.length).fill(false);
   for (const g of groupFigures(bricks, meshes)) for (const i of g.parts) member[i] = true;
+  // And what the caller names a figure without a torso: a set canon's brick-built creature (FIG-09, creature-rig.ts).
+  if (figureLike) for (const i of figureLike(bricks, meshes)) if (i >= 0 && i < member.length) member[i] = true;
   const { dropped } = findStrayFragments(boxes, member);
   if (!dropped.length) return { bricks, report: { parts: 0, pieces: [] } };
   const out = new Set<number>(dropped.flatMap(d => d.indices));

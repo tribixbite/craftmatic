@@ -24,7 +24,11 @@
  *                          player needed a floor, or drawn geometry where it hit
  *                          its head) or the pack's (colliders that disagree with
  *                          what the model draws);
- *   figures-stay           a figure stays inside the model's box.
+ *   figures-stay           a figure stays inside the model's box;
+ *   creature-walks         a brick-built creature (FIG-09, family `craftmatic_creature`) walks: it covers ground
+ *                          over the figures' life, not a stand-in that never moves;
+ *   creature-grounded      and it walks ON something: at every sample its collision box is clear of every solid
+ *                          and a floor lies under its feet (within a step), never inside a wall or over a drop.
  */
 
 import type { AnyStep, StepContext, StepHandler } from '../../scenario/types.js';
@@ -47,9 +51,13 @@ import { COLLIDER_KIT } from '../../../engine/collider-form.js';
 import { PLACED_KEY } from './wand.js';
 import { treadBlocksFor } from '../../../engine/bedrock-placement-pack.js';
 import { relayRounding, type QuarterTurn } from '../../../engine/bedrock-collider-scale.js';
+import { CREATURE_FAMILY } from '../../../engine/creature-rig.js';
 
 const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 const pt = (p: Vec3): Vec3 => ({ x: r3(p.x), y: r3(p.y), z: r3(p.z) });
+
+/** `figuresLive` judges a creature's walk over at least this many ticks (a minute), and wants at least a block of it. */
+const CREATURE_WALK_MIN_TICKS = 1200, CREATURE_WALK_MIN_BLOCKS = 1;
 
 /** Ticks a child waits for a moving target (a flyer's companion on its orbit) to come within reach: two minutes. */
 const REACH_WAIT_TICKS = 2400;
@@ -699,8 +707,24 @@ export function playHandlers(pack: CraftmaticPack, appearance: AddonAppearance):
       teleport(ctx.sim.host, ctx.player, { x: placed.from.x - 6.5, y: placed.from.y, z: placed.from.z - 6.5 });
       const figs = [...ctx.sim.engine.entities.values()].filter(e => e.valid && /_fig\d+$/.test(e.typeId));
       const out = new Set<string>();
+      // A creature's walk (FIG-09): the ground it covered, and every sample where it stood in a solid or over nothing.
+      const creatures = figs.filter(fg => fg.families().includes(CREATURE_FAMILY));
+      const walked = new Map<string, { path: number; last: Vec3; samples: number; off: Array<{ at: Vec3; why: string }> }>(creatures.map(fg => [fg.id, { path: 0, last: { ...fg.location }, samples: 0, off: [] }]));
       for (let t = 0; t < ticks; t += 20) {
         await ctx.run(20);
+        for (const fg of creatures) {
+          const w = walked.get(fg.id)!;
+          if (!fg.valid || fg.ridingOn) continue;
+          const l = fg.location;
+          w.path += Math.hypot(l.x - w.last.x, l.z - w.last.z);
+          w.last = { ...l };
+          w.samples++;
+          const box = fg.components['minecraft:collision_box'] as { width?: number; height?: number } | undefined;
+          const half = (box?.width ?? 0.6) * fg.scale() / 2, height = (box?.height ?? 1) * fg.scale();
+          const dim = ctx.sim.engine.dimension(fg.dimension);
+          if (dim.overlapping({ x0: l.x - half, y0: l.y + 0.01, z0: l.z - half, x1: l.x + half, y1: l.y + height, z1: l.z + half }, 0.01)) w.off.push({ at: pt(l), why: 'inside a solid' });
+          else if (!dim.overlapping({ x0: l.x - half, y0: l.y - STEP_HEIGHT, z0: l.z - half, x1: l.x + half, y1: l.y - 0.001, z1: l.z + half }, 0.0005)) w.off.push({ at: pt(l), why: `nothing within ${STEP_HEIGHT} under its feet` });
+        }
         for (const fg of figs) {
           // A figure on a mount is where its mount takes it: the flyer companion's orbit runs outside the model on purpose.
           if (!fg.valid || out.has(fg.id) || fg.ridingOn) continue;
@@ -712,6 +736,14 @@ export function playHandlers(pack: CraftmaticPack, appearance: AddonAppearance):
         }
       }
       ctx.note(`figures lived ${ticks} ticks: ${figs.length} figures, ${figs.filter(fg => fg.ridingOn).length} seated at the end`);
+      for (const fg of creatures) {
+        const w = walked.get(fg.id)!;
+        ctx.note(`creature ${fg.typeId}: walked ${r3(w.path)} blocks over ${w.samples} samples; ${w.off.length} off the walkable ground`);
+        // A creature that roams covers at least a block in its life (a stroll is 2-6 cells; idles last 3-9 s).
+        if (ticks >= CREATURE_WALK_MIN_TICKS && w.path < CREATURE_WALK_MIN_BLOCKS) ctx.violate({ invariant: 'creature-walks', message: `${fg.typeId} walked only ${r3(w.path)} blocks in ${ticks} ticks`, evidence: { at: pt(fg.location), path: r3(w.path) } });
+        // One sample in a solid or over a drop could be a step in progress; more than a tenth is walking off the ground.
+        if (w.off.length > Math.max(1, w.samples * 0.1)) ctx.violate({ invariant: 'creature-grounded', message: `${fg.typeId} stood off the walkable ground in ${w.off.length} of ${w.samples} samples`, evidence: { first: w.off.slice(0, 5) } });
+      }
     },
   };
 }

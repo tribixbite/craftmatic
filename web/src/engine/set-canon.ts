@@ -69,7 +69,97 @@ export interface SetCanon {
    * is named per set here, never inferred from a title.
    */
   landmark?: true;
+  /** Brick-built creatures of the set that walk as figures (FIG-09; `CanonCreature`, creature-rig.ts). */
+  creatures?: CanonCreature[];
 }
+
+// ─── Creatures (FIG-09) ──────────────────────────────────────────────────────
+// A brick-built creature (no minifig torso: 11389's Rocky is a steering-wheel
+// body with five clipped-on limbs) is found and segmented by a GENERAL rule
+// (creature-rig.ts `classifyCreature`: a body on an axis, three or more limbs
+// reaching out from it to the ground). The canon only CONFIRMS one: it names
+// the creature and says where in the source it stands, so nothing in an
+// unnamed set (a plant, a lamp, a chair) is ever taken for an animal.
+
+/**
+ * A source placement the converter put in the wrong place, and where it goes. `part` is the part stem
+ * (`partStem`), `at` where the faulty source puts its origin (LDU, matched within `CREATURE_CORRECTION_TOLERANCE_LDU`),
+ * `to` the placement's corrected origin and row-major rotation. A correction that matches nothing (another source of
+ * the set, already right) is skipped and reported, never forced.
+ */
+export interface CreatureCorrection { part: string; at: readonly [number, number, number]; to: { position: readonly [number, number, number]; rotation: readonly number[] }; why: string }
+
+/** A brick-built creature the set's canon names (FIG-09). */
+export interface CanonCreature {
+  /** Its name in the pack (entity label, warnings). */
+  name: string;
+  /** A point on its body in the source, LDU: the creature is the connected cluster of small parts nearest it. */
+  at: readonly [number, number, number];
+  /** How far (LDU, horizontally) from `at` its parts may lie; default `CREATURE_REACH_LDU` (creature-rig.ts). */
+  reachLdu?: number;
+  /** Source placements to put right before anything reads the creature. */
+  corrections?: readonly CreatureCorrection[];
+}
+
+/** How close (LDU) a source placement must be to a correction's `at` to be the one it means. */
+export const CREATURE_CORRECTION_TOLERANCE_LDU = 3;
+
+/** A placement pose: origin (LDU) and row-major rotation. */
+interface CanonPose { position: readonly [number, number, number]; rotation: readonly number[] }
+
+const mul3 = (a: readonly number[], b: readonly number[]): number[] => [0, 1, 2].flatMap(i => [0, 1, 2].map(j => a[i * 3]! * b[j]! + a[i * 3 + 1]! * b[3 + j]! + a[i * 3 + 2]! * b[6 + j]!));
+const app3 = (m: readonly number[], v: readonly number[]): [number, number, number] => [0, 1, 2].map(i => m[i * 3]! * v[0]! + m[i * 3 + 1]! * v[1]! + m[i * 3 + 2]! * v[2]!) as [number, number, number];
+const r6 = (v: number): number => { const r = Math.round(v * 1e6) / 1e6; return r === 0 ? 0 : r; };
+const tidy = (p: CanonPose): { position: [number, number, number]; rotation: number[] } => ({ position: p.position.map(r6) as [number, number, number], rotation: p.rotation.map(r6) });
+
+/**
+ * A pose from a source in a frame mirrored in Z (the clego `DbixConvV2` / `LDR` conversions of an LXFML) as the
+ * fixed converter writes it: the origin's z negated and the rotation conjugated by the mirror, `S·M·S`. Measured on
+ * 11389: the Rocky placements V3's solver left alone (the 3070b tile's rotation, the wheel, the plates) obey it.
+ */
+function unmirroredZ(p: CanonPose): CanonPose {
+  const m = p.rotation;
+  return { position: [p.position[0], p.position[1], -p.position[2]], rotation: [m[0]!, m[1]!, -m[2]!, m[3]!, m[4]!, -m[5]!, -m[6]!, -m[7]!, m[8]!] };
+}
+
+/** `pose` turned `deg` about the vertical line through `centre` (x, z), LDU: +X turns toward +Z (the bearing `atan2(z, x)` grows). */
+function turnedPose(pose: CanonPose, centre: readonly [number, number], deg: number): CanonPose {
+  const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180);
+  const R = [c, 0, -s, 0, 1, 0, s, 0, c];
+  const d = app3(R, [pose.position[0] - centre[0], 0, pose.position[2] - centre[1]]);
+  return { position: [centre[0] + d[0], pose.position[1], centre[1] + d[2]], rotation: mul3(R, pose.rotation) };
+}
+
+/**
+ * 11389 Rocky's two `93609` limbs, from the set's LXFML.
+ *
+ * Evidence (2026-12-18, FIG-09). `DbixConvV2/11389.ldr` (and `LDR/11389.ldr`) is the LXFML `DBIX_LXFML/11389.lxfml`
+ * converted in a frame mirrored in Z against `DbixConvV3/11389.ldr`, the index's first pick (`unmirroredZ`). Rocky's
+ * body is a small steering wheel (`bl_7610`, rim radius 22.3 LDU at y -35.4, centre x 270, z 70 in V3). In the LXFML
+ * four limbs clip onto its rim at one radius (20 LDU) and one height (y -35.25), at bearings that in V3's frame are
+ * 18 (`bl_3171` claw), 162 and 306 (`76116` arms) and 234 (`93609`) degrees: a regular pentagon with the slot at 90
+ * empty. The second `93609` lies 35 LDU out along exactly that 90-degree bearing, unclipped (an instruction step's
+ * "attach here" offset). V3 keeps the claw and both arms on the rim at those bearings (within 10 degrees, rim gaps
+ * 1.2-1.4 LDU) but moved both `93609`s off it: one onto the dish top (10.9 LDU off the rim), the other to
+ * (225.3, -54.25, 8.5), 75 LDU out, which the export's loose-part pass then left out. So the slot-234 `93609` goes
+ * back to its LXFML pose and the other clips into the empty slot as that pose turned 216 degrees about the wheel's
+ * axis (234 + 216 = 90). Nothing else of Rocky is moved. The 1 x 1 trans-clear tile (`3070b`) V3 moved along with
+ * the far limb is left as the source has it: in the LXFML its box meets that limb's only at a corner (0.3-0.8 LDU
+ * apart, 36 LDU from the limb's tip), so nothing shows Rocky holds it, and the loose-part pass leaves it out.
+ */
+const ROCKY_HUB: readonly [number, number] = [270, 70];
+/** `DbixConvV2/11389.ldr` line 129, the slot-234 `93609`, in V2's own frame. */
+const ROCKY_ARM_V2: CanonPose = { position: [258.232, -35.25, -53.8024], rotation: [-0.6077, -0.0186, -0.7939, -0.0135, 0.9998, -0.0132, 0.7941, 0.0027, -0.6078] };
+const ROCKY_ARM_234 = unmirroredZ(ROCKY_ARM_V2);
+const ROCKY: CanonCreature = {
+  name: 'Rocky',
+  at: [270, -35, 70],
+  corrections: [
+    { part: '93609', at: [225.316, -54.25, 8.4974], to: tidy(ROCKY_ARM_234), why: 'an arm skeleton 75 LDU off the body in DbixConvV3, back on the wheel rim at bearing 234 (the LXFML pose)' },
+    { part: '93609', at: [270, -47.9552, 60.3069], to: tidy(turnedPose(ROCKY_ARM_234, ROCKY_HUB, 216)), why: 'the second arm skeleton, off the rim on the dish top in DbixConvV3, clipped into the empty rim slot at bearing 90' },
+  ],
+};
+// ─── end Creatures ───────────────────────────────────────────────────────────
 
 /**
  * The table. One entry per set that needs a hint; keep it small and say why.
@@ -90,6 +180,8 @@ export const SET_CANON: Readonly<Record<string, SetCanon>> = {
     // dragon's left coil (x -340..-262, y -364..-313, z 84..180); Goku stands apart at x -500 (output/new-11390-1214b/clusters.png).
     mounts: [{ style: 'cloud', motion: 'flyer', companion: 'orbit', label: 'Nimbus', hud: 'NIMBUS', at: [-305, -340, 135] }],
   },
+  // 11389 Project Hail Mary (FIG-09): Rocky, the Eridian, walks on his five limbs (`ROCKY` above, the Creatures block).
+  '11389': { setNumber: '11389', name: 'Project Hail Mary', creatures: [ROCKY] },
   '21061': { setNumber: '21061', name: 'Notre-Dame de Paris', landmark: true },
   '21063': { setNumber: '21063', name: 'Neuschwanstein Castle', landmark: true },
   '21065': { setNumber: '21065', name: 'Sagrada Familia', landmark: true },

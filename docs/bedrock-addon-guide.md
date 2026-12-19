@@ -3903,6 +3903,60 @@ Evidence: `output/pb0924f/device/r3-*` in the pinball worktree.
   one tick (host test: the drawn path meets the next update within 1.5 LDU;
   before, the ball jumped the whole 40 LDU stroke in one frame).
 
+## Brick-built creatures walk on their own rig (FIG-09, 2026-12-18)
+
+11389 Project Hail Mary's Rocky (the Eridian: a small steering wheel for a body, a dish on it, five dark tan limbs
+clipped round the wheel's rim) has no minifig torso, so until FIG-09 the loose-part pass left him out as a stray
+piece. `engine/creature-rig.ts` is the creature's own rig; the minifig, mini-doll and big-fig rigs are untouched.
+
+- **The canon confirms, a general rule decides.** `set-canon.ts` names the creature and a point on its body
+  (`creatures: [{ name: 'Rocky', at }]`, in its own clearly marked block). `creatureMembers` takes the box-connected
+  cluster of small parts there (a base plate under its feet is never one), and `classifyCreature` must accept it:
+  the BODY is what stands on the cluster's vertical axis (the median of the part centres) plus what touches it
+  without reaching out; a LIMB is a part that touches the body (sampled surfaces within 4 LDU) and reaches at least
+  8 LDU past it; what hangs on a limb (a held item, a lower segment) is its chain; the HIP is the centre of the
+  limb's contact with the body; an ELBOW is where two placements of one limb meet. A single bent moulding (`93609`)
+  is one rigid piece and gets no elbow. Fewer than three limbs is not a creature, and the parts stay in the model,
+  said in the export's warnings. Nothing in an unnamed set is ever taken for an animal: a corpus census would have
+  to come before turning the rule on without canon (`TODO(creature-census)`).
+- **Source corrections run first.** `CreatureCorrection` rows move a placement the canon proves misplaced
+  (`applyCreatureCorrections`, before the stray pass). Rocky's two `93609` arm skeletons are off his wheel rim in
+  `DbixConvV3` (one 75 LDU away, which the loose-part pass dropped); the set's LXFML (`DbixConvV2`, mirrored in Z)
+  clips four limbs at one radius and height in a regular pentagon with the slot at bearing 90 empty and the fifth
+  limb lying 35 LDU out along it. The evidence and the derivation are in `set-canon.ts` beside `ROCKY`. A trans-clear
+  tile V3 moved with the far limb is NOT moved back: nothing shows Rocky holds it.
+- **Planted and turned.** `assembleCreature` turns every limb about its lift axis until its lowest point stands on
+  the ground the source stood him on (Rocky's claw, held level in the set, is lowered 74 degrees; Rocky walks on all
+  five limbs, as an Eridian does in the film), then turns the whole creature so it walks where no leg points along
+  the walk: a rigid limb turned about a fixed hip moves its foot on a sphere, level only across its own plan line.
+- **Bones.** `body`, then per limb two hinge chains at the hip (`hinge-rig.ts`, the tilt -> spin -> untilt chain the
+  doors and the pinball flipper prove on the device): `leg<k>` swings the foot along the walk (axis r x d), its child
+  `leg<k>_lift` raises it (horizontal, square to the leg), and `leg<k>_knee` bends a lower segment. The compiler builds
+  the creature in its own frame with its origin on the ground under the body's axis (`originLdu: [0, 0, 0]`).
+- **The gait** (`planCreatureGait`, `creatureGaitPose`, `creatureClientAnimations`): a wave gait, leg k's phase
+  offset k/N in bearing order, duty factor 0.75 (each foot planted three quarters of a cycle; with offsets 1/5 apart
+  at most two of five feet are up, so at least three are down at every moment). The cycle is the longest stride
+  every leg can take within 22 degrees of swing and within 1.5 LDU of the ground at its stride ends
+  (`STANCE_DRIFT_MAX_LDU`): Rocky's is 0.44 blocks, so 1.9 steps of each leg a second at the walker's realised
+  0.84 blocks/s (2.7 at the 1.2 it asks for). In stance each foot's swing is solved, to first order, so the foot
+  travels back at exactly the body's speed and the lift hinge holds it level; the phase is the distance walked
+  (`query.modified_distance_moved` / 3.88, the Pixel-measured units per block), so the feet hold still on the
+  ground at any speed. A turn on the spot adds the arc the feet would sweep (`v.cr_turn`), so a turning creature
+  shuffles. The body dips 0.6 LDU at each footfall and sways 1.5 degrees once a cycle; standing still, the amount
+  fades and every foot settles on the ground.
+- **Walking.** The figure walker (`scripts/figures.js`) drives a creature like any figure, with its type's own
+  tuning (`typeTuning`, `creatureFigureTuning`): a step up or down of at most 0.8 of its hip height (Rocky: 0.47
+  blocks against a minifig's 0.6) and no chairs. The behaviour carries the family `craftmatic_creature`.
+- **Checked offline.** `test/creature-rig.test.ts` (the rule, the plant, the schedule, a planted foot's slip under
+  5 percent of the stance through the bones' own composition, the Molang against the TypeScript pose, the canon
+  correction, the walker's step limit) and `test/creature-11389.test.ts` (corpus: the exported pack's five limb bones,
+  the shipped walk posed through `boneTransforms`, and the simulator's `figuresLive` with the `creature-walks` and
+  `creature-grounded` invariants: Rocky walked 90 blocks in 5 minutes, never in a solid or over a drop).
+- **Not proven:** how the device draws it. The hinge chains and `query.modified_distance_moved` are device-proven
+  elsewhere; Rocky's walk, its cadence, the turn shuffle (`query.body_y_rotation`, `query.delta_time` in
+  `pre_animation`) and the planted claw have never been seen on a phone. At wand sizes under 100 % the gait slips in
+  proportion, as the minifig's does (the walk is planned at the compiled scale; `TODO(creature-size-gait)`).
+
 ## Rail vehicles on the coaster engine (2026-09-25)
 
 A train is the coaster with a driver. There is ONE ride engine:
