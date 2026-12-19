@@ -1032,6 +1032,22 @@ describe('the vehicle runtime against blocks (scripts/vehicles.js on the simulat
     expect(scans).toBeGreaterThanOrEqual(2);
     expect(host.poses.length - before).toBeGreaterThanOrEqual(55);
   });
+  it('a boost at top speed lifts the car past MAX_SPEED in the pack runtime (VEH-23: Saga 18b read 43 mph through a boost)', () => {
+    const host = vehicleHost({ type: car, at: { x: 0.5, y: 64, z: 0.5 } });
+    host.set(0, 1);
+    host.run(100);
+    const cruise = host.entity.location.x;
+    host.run(10);
+    const atTop = (host.entity.location.x - cruise) / 0.5;
+    host.set(0, 1, true);
+    host.run(2);
+    host.set(0, 1);
+    const start = host.entity.location.x;
+    host.run(20);
+    const boosted = (host.entity.location.x - start) / 1;
+    expect(atTop).toBeGreaterThan(CAR.MAX_SPEED - 0.5);
+    expect(boosted).toBeGreaterThan(CAR.MAX_SPEED + 2);
+  });
   it('brakes an empty car to a stop instead of letting it coast off (an empty time machine coasted 200 blocks)', () => {
     const host = vehicleHost({ type: car, at: { x: 0.5, y: 64, z: 0.5 } });
     host.set(0, 1);

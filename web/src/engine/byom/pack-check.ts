@@ -450,6 +450,8 @@ function checkDev(a: Archive): Findings {
   // Actor identifiers Bedrock will accept (a leading digit is rejected and the entity never exists).
   let nServer = 0;
   const rideables: string[] = [];
+  /** Every interact button text the entities declare (a set, as the Python check keeps it). */
+  const interactTexts = new Set<string>();
   for (const n of names.filter((x) => x.includes('/entities/') && x.endsWith('.json'))) {
     const d = a.json(n);
     const ident = get(orElse(get(orElse(get(d, 'minecraft:entity'), {}), 'description'), {}), 'identifier');
@@ -467,6 +469,14 @@ function checkDev(a: Archive): Findings {
         if (pyIn(dropped, comps)) problems.push(`${n}: ${where} uses ${pyRepr(dropped)}, which format 1.26.30 dropped (the entity fails to load)`);
       }
       if (pyIn('minecraft:rideable', comps) && !rideables.includes(ident as string)) rideables.push(ident as string);
+      // The touch interact button's words (`minecraft:interact` interact_text, e.g. a mechanism's Undock / Dock,
+      // IX-06): Bedrock shows the raw key when no .lang names it.
+      const inter = get(comps, 'minecraft:interact');
+      if (isDict(inter)) {
+        for (const it of iter(orElse(get(inter, 'interactions'), []))) {
+          if (isDict(it) && typeof it.interact_text === 'string') interactTexts.add(it.interact_text);
+        }
+      }
       // A tap / interact box: a square width x height about a 3-number pivot.
       const hit = get(comps, 'minecraft:custom_hit_test');
       if (hit !== null) {
@@ -508,7 +518,13 @@ function checkDev(a: Archive): Findings {
         `${lf}: no action.hint.exit line for ${missing.length} rideable entit${missing.length === 1 ? 'y' : 'ies'} (${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ', ...' : ''}): the raw key shows while riding`,
       );
     }
+    const unnamed = [...interactTexts].filter((t) => !keys.has(t)).sort();
+    if (unnamed.length) {
+      problems.push(`${lf}: no line for interact button text ${unnamed.slice(0, 4).join(', ')}${unnamed.length > 4 ? ', ...' : ''}: the raw key shows on the button`);
+    }
   }
+  if (interactTexts.size && !langs.length) problems.push(`${interactTexts.size} interact button texts but no texts/*.lang (each shows its raw key)`);
+  if (interactTexts.size) notes.push(`${interactTexts.size} interact button texts checked in ${langs.length} language file(s)`);
   if (rideables.length) notes.push(`${rideables.length} rideable entities, dismount hints checked in ${langs.length} language file(s)`);
 
   // Any entity moved through the air makes the client log a 'fly' sound line unless the RP silences it.
