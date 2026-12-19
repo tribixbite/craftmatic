@@ -51,13 +51,17 @@ Parallel agents append ONE section each at the end of this file.
   `bun scripts/_piece_group_lift_cost.ts` = a whole shell re-compile today (10261 ~50-67 s, every chunk re-cubed).
   Next: `TODO(sim-piece-groups-lift-chunks)` (keep the first compile's grain plan + per-cube part ids),
   `TODO(sim-piece-groups-carry)` (intents on the game protocol), `TODO(sim-piece-groups-lift-after-snap)`.
-- IN FLIGHT: stud groups (`TODO(stud-groups)`): the geometry provider skips top stud-group primitives
-  (`stug-6x6.dat` ...), so 1,083 official parts (3958 Plate 6x6, 4186 baseplate) ship WITHOUT studs. A worktree
-  agent fixes it and measures cuboids/bytes on the most affected favourites before merge.
+- FID-07 merged (7ab544cc + 4957028c): top stud-group primitives (`stug-*`) are drawn studs now; 79,616 studs the
+  favourites lacked (3010 / 3622 bricks, 3958, baseplates; table `output/stud-groups-2026-12-19/impact.md` in the
+  agent worktree). Measured on 60380 / 76269 / 21065 / 11377: no budget crossed; sets at their budget pay in detail
+  (studs 4 -> 3 facets, +75-183 coarsened placements). Already failing BEFORE it: every pack's block permutations
+  14,080 / 10,000 and 76269's resident cuboids (66,908 / 60,000) in `_marketplace_budget.ts --static-only`. Not yet:
+  `TODO(stud-variants)` (Duplo, Scala, stud26, electric), 10303 / 11388 not rebuilt, no phone look. The brickgen
+  budget estimate now costs a slope / arch at its measured compiled body (`vocab/body-cost.ts`): it had read 4x low.
 - COAST-06: 1.26.70 draw lag 3.05 (Saga 18b) = unchanged, so the 18a grazing is NOT lag: next
   `TODO(body-lag-2662)` and a phase-H probe with the train running.
 - `TODO(slow-31141)`: the 31141 re-lay test's export is 438 of 450 s (re-lays 11 s); limit 20 min.
-- Suite at 82bf1f98: 335 files / 4,906 tests passed; the exit 1 is vitest's "Timeout calling onTaskUpdate"
+- Suite at 4957028c: 335 files passed; the exit 1 is vitest's "Timeout calling onTaskUpdate"
   (CLAUDE.md), not a test.
 - Pixel 8 Pro (Android 17, Minecraft 1.26.71.1, Vibrant Visuals): world `cm-1218` (External storage, folder
   `slrESFPW2wM=`) with 11389 + 76240 (f5086379) bound; a duplicate `cm-1218` in Application storage (adb cannot reach
