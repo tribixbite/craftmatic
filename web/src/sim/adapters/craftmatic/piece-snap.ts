@@ -149,8 +149,8 @@ export function connectorsOf(b: ParsedBrick, mesh: LdrawPartMesh | null | undefi
   const t: [number, number, number] = [b.x, b.y, b.z];
   const local: Array<{ s: SnapPoint; basis: ConnectorBasis }> = snapsForPart(partStem(b.part)).map(s => ({ s, basis: 'table' }));
   const has = (g: SnapPoint['g'], p: readonly number[]): boolean => local.some(({ s }) => s.k === 'cyl' && s.g === g && near(s.p, p));
-  // The mesh's drawn studs and the ones its stud-group primitives place (`groupStuds`, never drawn).
-  const studs = [...(mesh?.studs ?? []), ...(mesh?.groupStuds ?? [])];
+  // The mesh's top studs, those its stud-group primitives place included (`LdrawPartMesh.studs`, FID-07).
+  const studs = mesh?.studs ?? [];
   for (const st of studs) {
     if (!has('M', st.center)) local.push({ s: { k: 'cyl', g: 'M', r: st.radius, p: st.center, a: st.up }, basis: 'mesh-stud' });
   }

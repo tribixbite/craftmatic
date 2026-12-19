@@ -52,7 +52,7 @@ describe('piece snap: connectors of a placed part', () => {
     expect(c.filter(s => s.g === 'F' && s.basis === 'derived-antistud').map(s => s.y)).toEqual(Array(8).fill(0));
   });
 
-  it('a stud GROUP primitive (stug-2x1) is recorded as the part\'s groupStuds, its connectors, never as drawn studs', async () => {
+  it('a stud GROUP primitive (stug-2x1) places the part\'s studs, drawn and connectors, each once (FID-07)', async () => {
     // A track-like end: one drawn stud and a 2 x 1 stud group turned a quarter about y, both on the part's top.
     const doc = parseLDrawDocument([
       '0 FILE main.ldr', ref('end.dat'),
@@ -61,8 +61,7 @@ describe('piece snap: connectors of a placed part', () => {
       '0 FILE stug-2x1.dat', '0 Stud Group  2 x  1', '0 !LDRAW_ORG Unofficial_Part', `1 16 0 0 10 ${I} stud.dat`, `1 16 0 0 -10 ${I} stud.dat`,
     ].join('\n'));
     const m = (await createPartGeometryProvider({ document: doc }).getPartMesh('end.dat'))!;
-    expect(m.studs.map(s => s.center)).toEqual([[0, 0, 0]]);
-    expect(m.groupStuds?.map(s => s.center.map(v => Math.round(v)))).toEqual([[50, 0, 0], [30, 0, 0]]);
+    expect(m.studs.map(s => s.center.map(v => Math.round(v)))).toEqual([[0, 0, 0], [50, 0, 0], [30, 0, 0]]);
     const c = connectorsOf(doc.bricks[0]!, m, 0);
     expect(c.filter(s => s.g === 'M').map(s => s.x)).toEqual([0, 50, 30]);
   });

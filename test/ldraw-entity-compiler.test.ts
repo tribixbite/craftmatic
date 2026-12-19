@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { analyseOrphans, BEDROCK_UNITS_PER_LDU, compileLdrawEntityGeometry, cullHiddenCuboids, cullHiddenCuboidsWithinBudget, CULL_CELL_LADDER, CULL_GRID_CELL_BUDGET, detachedClusters, eulerZYX, ldrawToRenderRotation, levelModel, mergeAlignedCuboids, snapSignedPermutation } from '../web/src/engine/ldraw-entity-compiler.js';
 import { createPartGeometryProvider } from '../web/src/engine/ldraw-part-geometry.js';
@@ -6,6 +7,9 @@ import { interactiveRig } from '../web/src/engine/bedrock-interactives.js';
 import type { CompiledMesh } from '../web/src/engine/ldraw-entity-compiler.js';
 import { drawnCubeBox } from '../web/src/engine/bedrock-geometry-faces.js';
 import type { ParsedBrick } from '../web/src/engine/ldraw-parser.js';
+
+/** clego's local copy of the prod part mirror (vitest.config.ts sets CRAFTMATIC_LDRAW_REF when it exists). */
+const LDRAW_REF = process.env.CRAFTMATIC_LDRAW_REF ?? 'C:/git/clego/ldraw_ref';
 
 // ─── A tiny synthetic library ─────────────────────────────────────────────────
 
@@ -176,6 +180,24 @@ describe('compileLdrawEntityGeometry', () => {
     expect(studs).toHaveLength(8);
     expect([...new Set(studs.map(s => colorOf(r, s)))].sort()).toEqual([1, 14]);
   });
+
+  // FID-07 (was TODO(stud-groups)): 1,083 official parts place their top studs through `stug-*` stud-group primitives,
+  // and the compiler shipped every one of them bald. The real library, so the test reads the moulds users export.
+  it.skipIf(!existsSync(`${LDRAW_REF}/official/parts/3958.dat`))('draws the studs of a part modelled with stud groups as a plain-stud part draws them (3958, 3010 vs 3710)', async () => {
+    const { setLDrawMirror, setLDrawRoot } = await import('../web/src/engine/ldraw-geometry.js');
+    setLDrawRoot('C:/git/clego/extracted/studio_release/app/ldraw');
+    setLDrawMirror(null); // every part here is in ldraw_ref/ (vitest.config.ts): no network
+    const studsOf = async (part: string): Promise<number> => {
+      const r = await compileLdrawEntityGeometry('t', 'car', [{ part, color: 4, x: 0, y: 0, z: 0 }], { partGeometry: createPartGeometryProvider(), facing: '+z' });
+      expect(r.diagnostics.unresolvedParts).toEqual([]);
+      return r.diagnostics.studCubeCount / r.diagnostics.studFacets;
+    };
+    // Plate 6 x 6: stug-6x6 = four stug-3x3 = 36 studs, every one exposed on a lone plate.
+    expect(await studsOf('3958.dat')).toBe(36);
+    // Brick 1 x 4 (stug-1x4) against Plate 1 x 4 (four stud.dat lines): the same four studs.
+    expect(await studsOf('3010.dat')).toBe(4);
+    expect(await studsOf('3710.dat')).toBe(4);
+  }, 60_000);
 
   it('fans each exposed stud into rotated facets whose corners lie on the stud circle', async () => {
     const bricks: ParsedBrick[] = [{ part: '3005.dat', color: 4, x: 0, y: 0, z: 0 }];
