@@ -1113,6 +1113,52 @@ packs from elsewhere (`TODO(sim-isolation)`, the user's security condition for t
 Next: the walker's "join a server" mode (the page's `GameClient` over `socketTransport`), with interpolation; then
 `TODO(sim-piece-groups)` (SIM-06).
 
+### Increment 9 - the walker joins a remote world server, with interpolation (D13, D14, SIM-07)
+
+**DONE 2026-12-18.** The LEGO tab's Walk add-on view has a **World server** panel (a ws:// field, default
+`ws://localhost:7070`, remembered per browser; Join / Leave; on phones it sits in the HUD with the size panel). Join
+sends the page's pack bytes and the URL to the simulator Worker; `AddonSimSession` (addon-sim-worker.ts) drops its own
+world and routes every message to a `RemoteSimSession` (addon-sim-remote.ts): a `GameClient` over
+`socketTransport(new WebSocket(url))`. The page's input is sampled into one `PlayerInput` a tick by the SAME
+`InputSampler`, and frames are built with the same `FrameTracker` (addon-sim-frame.ts; both sessions share them). The
+frame's own player is the client's PREDICTED position; the look is the server's, the page's unseen drags on top (a
+frame's `seq` is the last page input the server acknowledged). The sneak latch runs on the client (`ControlState`
+over the inputs sent, the server's own logic). The welcome now carries a `WorldInfo` record (`GameServerOptions.info`;
+`world-server.ts` sends the placement - label, anchor, box, size, turn - through `adapters/craftmatic/placement-info.ts`),
+so the page draws the pack at the size and turn the SERVER placed it; a server without one, another pack (the save
+names a pack uuid not supplied: `GameClient.failed`), a refusal, a closed socket or no welcome in 30 s fail the join
+with the reason in the panel. The HUD says "joined <url> as <name>". Other players are drawn as a 0.6 x 1.8 stand-in.
+Refused in join mode, each with a status line (never silently): teleport, respawn, scenario steps (`stepDone` not ok),
+fast-forward, pause, free-fly (stripped from the input), form answers; the invariants do not run (`violations` stays
+empty), the unmodelled ranking is not replicated, and the phone client model (`ClientView`) is absent (`hooks.clientCamera`
+false, frames carry no `drawn`; the page draws the script camera as asked).
+Interpolation (`sim/runtime/interp.ts`, `GameClientOptions.interpolate`): the client records each replica tick's
+entity poses (`PoseHistory`, 40 ticks, unchanged poses shared) and `drawnEntities(renderTick)` draws every entity but
+the own player between the two ticks around the render time. `RenderClock` runs that time on the wall clock at the
+game's rate, warping at most 20 % toward `INTERP_DELAY_TICKS` = 2 behind the newest snap (one late or lost snap is
+ridden over: the next carries both journals; Bedrock's own client draws entities ~3 ticks behind), never past the
+newest snap (a stall freezes, it does not run backwards), and starts over past 6 ticks off. Yaw goes the short way;
+a move faster than `SNAP_BLOCKS_PER_TICK` = 8 (twice the 3.92 terminal fall speed) or a change of dimension is a cut,
+drawn at the old pose until the render time reaches the new snap; a spawn appears at its own pose at its tick, a
+removal stays until then. `SimFrame.renderTick` carries the render time; the page's Molang motion divides by it.
+Tests: `test/sim-interp.test.ts` (between two snaps, yaw across 180, a teleport and a dimension change cut, spawn and
+removal, the history, the clock: delay, bursts of two every 100 ms at a steady 0.8-1.2x rate, a stall held, a resync
+restarted); `test/sim-ws.test.ts` "the walker joins a world server": the world server as a Bun process on 10261, the
+walker session joins over Node's WebSocket, walks 2 s and stands 2 s; its player moved, every page input was
+acknowledged, every sampled digest matches (4 or more checked), one welcome; a second plain client is in every frame as `minecraft:player`
+and between consecutive frames never moves more than 0.6 blocks per render tick passed; teleport and a scenario step
+are refused; Leave removes the walker's player from the other client's replica (~9 s). Checked in Chrome on a dev
+server: two pages (1280 x 800 and 412 x 860) joined one server, each drew the other and the server's builder.
+Measured: over localhost the render time ran 1.8-2.8 ticks behind the newest tick; a NEW client's welcome stalls the
+server ~0.5 s (the whole-world save of 10261), every other client's drawing freezes at its newest snap and then cuts
+forward (the clock restarts) - a cost of whole-world welcomes until interest management (`net-interest`).
+Not yet: the phone client model on the client side (`net-client-view`), forms over the wire (`net-forms`), a page
+joining a host on another machine (only localhost was run; the server binds 127.0.0.1 unless `--host=`), a browser
+world server (D16's Worker host for single-player is the hosted mode, not a server others join), vehicles driven
+over the network (D13's felt-latency measurement), interest management, accounts.
+
+Next: `TODO(sim-piece-groups)` (SIM-06) - disassemble a set into piece groups for bigger builds.
+
 ## 8. Open questions for the user
 
 **Answered 2026-12-14 (the user):**
