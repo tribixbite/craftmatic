@@ -3951,7 +3951,7 @@ piece. `engine/creature-rig.ts` is the creature's own rig; the minifig, mini-dol
   5 percent of the stance through the bones' own composition, the Molang against the TypeScript pose, the canon
   correction, the walker's step limit) and `test/creature-11389.test.ts` (corpus: the exported pack's five limb bones,
   the shipped walk posed through `boneTransforms`, and the simulator's `figuresLive` with the `creature-walks` and
-  `creature-grounded` invariants: Rocky walked 90 blocks in 5 minutes, never in a solid or over a drop).
+  `creature-grounded` invariants: Rocky walked 115 blocks in 5 minutes on pack 1f76bacc, never in a solid or over a drop).
 - **Not proven:** how the device draws it. The hinge chains and `query.modified_distance_moved` are device-proven
   elsewhere; Rocky's walk, its cadence, the turn shuffle (`query.body_y_rotation`, `query.delta_time` in
   `pre_animation`) and the planted claw have never been seen on a phone. At wand sizes under 100 % the gait slips in
