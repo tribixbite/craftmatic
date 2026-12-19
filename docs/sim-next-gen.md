@@ -728,10 +728,12 @@ snapped into a new build. Decisions:
 - **D20: a built creation is a new source.** Its parts list is written as an LDraw MPD (each group a section),
   so the exporter, the viewer, the Bedrock pack and the judge all read it as they read any set.
 
-Measure first: lifting a group re-compiles shell chunks - the cost per lift on a 10k-part set is a P0-style
-number before D18 is final. The group index per set is built (increment 10). # TODO(sim-piece-groups): the lift /
-carry / snap prototype on 10261's track; the DBIX converter keeps the LXFML sub-builds as MPD sections
-(`TODO(sim-piece-groups-dbix)`, increment 10's census).
+Measured (increment 11): there is no per-chunk path today. A lift is a WHOLE shell re-compile - 49-67 s on
+10261's 4,209 parts - and it re-cubes every lattice chunk, not the ones the group touched, because the grain plan is
+global (removing one track piece took the coarsened moulds from 162 to 159). D18's per-chunk re-compile needs the
+first compile's grain plan pinned (`TODO(sim-piece-groups-lift-chunks)`); re-laying the colliders is cheap (0.5 s).
+The group index (increment 10), the snap judge, the carry intents and the creation MPD (increment 11) are built;
+the DBIX converter keeps the LXFML sub-builds as MPD sections (`TODO(sim-piece-groups-dbix)`, increment 10's census).
 
 ## 4. Phased plan
 
@@ -1209,9 +1211,77 @@ Not yet: lift / carry / snap (D18, D19), the LXFML `<MultiBuild>` (a repeated su
 `TODO(sim-piece-groups-multibuild)`), splitting a flat model's main body (it is one connected piece by design; only
 the source can say where its sub-assemblies are).
 
-Next: the lift / carry / snap prototype on 10261's track (`TODO(sim-piece-groups)`): lift one track piece or
-`coasterend` group out of the placed shell (D18's re-compile cost per lift is the number to measure first), carry it,
-and snap it on the stud lattice against the connector table (D19).
+Next: increment 11 (below).
+
+### Increment 11 - lift / carry / snap on 10261 (SIM-06)
+
+**DONE 2026-12-19 (the judge, the intents and the creation file; not the world).**
+
+**The lift cost (D18's open number), measured** (`bun scripts/_piece_group_lift_cost.ts`, 10261's first-pick MPD,
+every placement as the shell input, balanced shell quality, track grain pinned at 2 LDU; `output/piece-group-lift-
+2026-12-19b/lift-cost.json`, run on this PC with other load, so read the seconds as +-15 %):
+
+| | shell compile | lattice split | colliders | chunks changed (of 16) | cubes | collider cells |
+|---|---|---|---|---|---|---|
+| whole set | 63.4 s | 1.9 s | 0.48 s | - | 78,108 | 3,933 |
+| lift 26559 (1 track piece, spans 2 cells) | 67.0 s | 2.4 s | 0.55 s | 16 re-cubed in place, 0 moved | -956 | -10 |
+| lift coasterend2 (1,929 parts, spans 18 cells) | 48.8 s | 1.5 s | 0.47 s | 14 re-cubed, 2 removed | -19,409 | -1,687 |
+
+- No per-chunk path exists: the shell is compiled whole (grain plan, hidden-face cull, merge across parts) and only
+  then split (`splitStaticShell`), so a cube is not one part's and a chunk cannot be re-made alone. A whole re-compile
+  re-cubes EVERY chunk, even for one part: the budget-driven grain plan re-plans (coarsened moulds 162 -> 159 for the
+  track piece, 162 -> 69 for the coaster end). No chunk root moved (roots follow the floor plane and the lattice,
+  not the origin).
+- A local re-compile is no cheaper: the bricks within one lattice cell (13 blocks) of the group are 2,271 / 1,935 of
+  the 4,209 and took 57.9 s / 47.5 s - 10261's lattice cells are large against the model, and the compile cost is
+  per part. So a per-chunk D18 needs (a) the first compile's grain plan PINNED for the re-compile (else neighbours
+  change grain) and (b) a per-part cube provenance through the cull and merge, so a chunk is re-made from its own
+  parts. `TODO(sim-piece-groups-lift-chunks)`. Re-laying colliders over the rest is already cheap (0.5 s).
+- The simulator side is cheap: a build site over 10261 (24,577 connectors, 15,091 already taken) builds in 0.2 s; a
+  lift 0.1-0.2 s; a snap judgement 3-100 ms warm, up to 0.4 s the first time a mould's volume is compiled.
+
+**The snap judge (D19)**, `web/src/sim/adapters/craftmatic/piece-snap.ts` (L3), pure and typed:
+- A pose is `{ turns: 0-3, cell: [i, j, k] }`: the group turns a quarter `turns` times about the vertical through
+  its PIVOT (its first vertical connector) and the pivot goes to `anchor + cell * (20, 8, 20)` LDU, the anchor being a
+  stud of the build (`poseNear` rounds a drop point to the nearest cell).
+- ACCEPT where at least one group connector meets a FREE build connector (`snapsMeet`: within 8 LDU, |cos| > 0.95,
+  compatible kinds; free = not already met by another build part) and no part's VOLUME overlaps; refusals are
+  `overlap` (naming both parts), `no-connector-met`, `no-connectors` (the group carries none: cannot be judged) and
+  `cannot-judge` (nothing met and a part at the contact has no connector).
+- The connector rule is ONE module with the viewer's audit (`viewer/ldraw/connector-match.ts`, factored out of
+  `connectivity-audit.ts`). A part's connectors: the LDCad table (413 parts), its mesh's studs, the studs its
+  stud-GROUP primitives place (new `LdrawPartMesh.groupStuds`: `stug-2x1` is "Stud Group 2 x 1", which the geometry
+  provider had skipped as an "anti-stud" - 26559's only studs are two stud groups), and an anti-stud DERIVED under
+  every vertical stud at the part's bottom face (the table has none for a plain brick). On 10261: 5,960 table, 9,127
+  stud, 9,490 derived connectors; 798 of 4,209 parts carry none.
+- Overlap is by volume, not by box: each mould compiled once to prototype cuboids at 2 LDU (`compilePartPrototype`),
+  turned cuboids as parallelepipeds (`parallelepipedPenetration`, SAT, new in `oriented-box.ts`), slack 4 LDU. Both
+  were forced by 10261: by whole-part boxes the S-ramp 26559 could not be put back home (its box swallows the clip
+  plates under its slope); by the boxes round turned cuboids it hit the lift chain's links; at 4 LDU grain 22 pairs
+  of the coaster end read deeper than 4 LDU at home, at 2 LDU one (the 61254 tyre 6.4 LDU into its 26021 car base).
+  A group lifted from the site's source and put back exactly HOME is not re-judged against the source's own parts
+  (the set's builder placed them so); its joints are still required.
+- 10261: the 26559 track piece (1 joint) and coasterend2 (8 joints) snap back home; a plate higher and in the middle
+  of the set they are refused (`overlap`).
+
+**Carry**: a `BuildSite` is plain data - the standing parts, the index, the carried group, the placed groups and a
+journal - with `liftGroup` / `snapCarried` / `cancelCarry` as pure steps (a refused snap keeps the group in hand).
+Not on the game protocol yet: `TODO(sim-piece-groups-carry)` (lift = a hold on a group's part, pose from the look ray,
+snap = a tap, applied in the server's input phase, the parts a placed set's state slot (D10) once P4 places sets).
+
+**A creation is a new source (D20)**: `creationMpd` writes the placed groups as an MPD (a main file placing one
+section per group); the parser reads the same parts back (positions to 1e-4 LDU, direct colours kept) and the
+piece-group index finds the sections as groups.
+
+Tests: `test/sim-piece-snap.test.ts` (connectors incl. stud groups, the lattice, accept / overlap / mid-air /
+no-connectors / occupied studs, the home rule, the carry journal, the MPD round trip, 10261), `test/oriented-box.test.ts`
+(SAT), `test/connectivity-audit.test.ts` unchanged and passing.
+
+Not done: the per-chunk shell re-compile and any re-draw after a lift (above); lifting again after a snap (part
+indices are the source's, `TODO(sim-piece-groups-lift-after-snap)`); anti-studs read from the part (tubes, `stug3-`/
+`stug4-` underside groups) instead of derived; whether the compiler should DRAW stud-group studs (`TODO(stud-groups)`:
+every pack's cuboid count changes, so it needs its own measured round); oriented volumes are exact but a part with no
+geometry is still its box; the play client's build loop (P4).
 
 ## 8. Open questions for the user
 
