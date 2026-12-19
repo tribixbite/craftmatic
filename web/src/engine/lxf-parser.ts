@@ -321,6 +321,11 @@ export interface LxfPartRecord {
    * part carries no print.
    */
   decorationId?: string;
+  /**
+   * The enclosing `<Brick>`'s identity: its `refID`, else its `uuid` (DBIX files identify bricks by `uuid` alone).
+   * Carried onto the placement as `ParsedBrick.sourceRef`, so a sub-build's `<In brickRef>` can name it.
+   */
+  brickRef?: string;
 }
 
 /**
@@ -1046,7 +1051,10 @@ export function buildLxfPlacements(
     if (shells) {
       dualMaterialSplit++;
       for (const [k, shell] of shells.entries()) {
-        bricks.push({ color: k === 0 ? firstColour : secondColour!, rot: placement.rot, x: placement.x, y: placement.y, z: placement.z, part: shell });
+        bricks.push({
+          color: k === 0 ? firstColour : secondColour!, rot: placement.rot, x: placement.x, y: placement.y, z: placement.z, part: shell,
+          ...(rec.brickRef !== undefined ? { sourceRef: rec.brickRef } : {}),
+        });
       }
       continue;
     }
@@ -1055,6 +1063,7 @@ export function buildLxfPlacements(
       x: placement.x, y: placement.y, z: placement.z, part: patterned ?? part,
       ...(headPrint ? { headPrint } : {}),
       ...(lddDecoration ? { lddDecoration } : {}),
+      ...(rec.brickRef !== undefined ? { sourceRef: rec.brickRef } : {}),
     });
   }
 
@@ -1195,6 +1204,7 @@ function readLxfParts(doc: XmlDocumentLike): LxfPartRecord[] {
     const itemNos = brick.getAttribute('itemNos') ?? undefined;
     const elementIds = (itemNos ?? '').split(',').map(s => s.trim()).filter(Boolean);
     const partEls: XmlElementLike[] = [...brick.querySelectorAll('Part')];
+    const brickRef = brick.getAttribute('refID') ?? brick.getAttribute('uuid') ?? undefined;
     for (const partEl of partEls) {
       const bones: XmlElementLike[] = [...partEl.querySelectorAll('Bone')];
       out.push({
@@ -1210,6 +1220,7 @@ function readLxfParts(doc: XmlDocumentLike): LxfPartRecord[] {
         // matching prior behaviour, and counted in the diagnostics.)
         transformation: bones[0]?.getAttribute('transformation') ?? '',
         boneCount: bones.length,
+        ...(brickRef !== undefined ? { brickRef } : {}),
       });
     }
   }
@@ -1255,6 +1266,34 @@ export async function parseLxfWithDiagnostics(
   buffer: ArrayBuffer,
   options: LxfParseOptions = {},
 ): Promise<{ bricks: ParsedBrick[]; diagnostics: LxfDiagnostics }> {
+  const xmlText = await lxfmlTextOf(buffer);
+
+  const parseXml = options.parseXml ?? (typeof DOMParser !== 'undefined' ? domXmlParser : portableXmlParser);
+  const doc = parseXml(xmlText);
+  const load = options.loaders ?? {};
+
+  // The part tables in parallel — Studio's ldraw.xml columns are primary (and
+  // the LDraw filename source), the measured correction is the fallback. The
+  // print table is optional: when it is missing every head draws plain.
+  const [table, measured, printMap] = await Promise.all([
+    (load.partMap ?? loadPartMap)(), (load.measured ?? loadMeasuredAlign)(),
+    (load.printMap ?? loadPrintMap)().catch(() => undefined),
+  ]);
+  const records = readLxfParts(doc);
+  // The element table only when some part can use it; a failed fetch leaves
+  // those parts as `<designID>.dat`, exactly as before the fallback existed.
+  const elements = needsElementTable(records, table, measured) ? await (load.elementMap ?? loadElementMap)() : undefined;
+  const result = buildLxfPlacements(records, table, measured, { elements, printMap });
+  if (result.bricks.length === 0) throw new Error('No brick placements found in LXFML');
+  return result;
+}
+
+/**
+ * The LXFML text of an `.lxf` (a ZIP wrapping `IMAGE100.LXFML`, else its first `.lxfml` entry) or of a bare
+ * `.lxfml`, which DBIX interactive-instruction dumps ship unwrapped. The ZIP magic is sniffed rather than the
+ * extension trusted. Shared by the placement parse and the piece-group index (`sim/build/piece-groups.ts`).
+ */
+export async function lxfmlTextOf(buffer: ArrayBuffer): Promise<string> {
   // .lxf is a ZIP wrapping IMAGE100.LXFML; a bare .lxfml is the same XML
   // unwrapped (DBIX interactive-instruction dumps ship as .lxfml). Sniff the
   // ZIP magic instead of trusting the extension.
@@ -1277,26 +1316,7 @@ export async function parseLxfWithDiagnostics(
   } else {
     xmlBytes = new Uint8Array(buffer);
   }
-  const xmlText = new TextDecoder('utf-8').decode(xmlBytes);
-
-  const parseXml = options.parseXml ?? (typeof DOMParser !== 'undefined' ? domXmlParser : portableXmlParser);
-  const doc = parseXml(xmlText);
-  const load = options.loaders ?? {};
-
-  // The part tables in parallel — Studio's ldraw.xml columns are primary (and
-  // the LDraw filename source), the measured correction is the fallback. The
-  // print table is optional: when it is missing every head draws plain.
-  const [table, measured, printMap] = await Promise.all([
-    (load.partMap ?? loadPartMap)(), (load.measured ?? loadMeasuredAlign)(),
-    (load.printMap ?? loadPrintMap)().catch(() => undefined),
-  ]);
-  const records = readLxfParts(doc);
-  // The element table only when some part can use it; a failed fetch leaves
-  // those parts as `<designID>.dat`, exactly as before the fallback existed.
-  const elements = needsElementTable(records, table, measured) ? await (load.elementMap ?? loadElementMap)() : undefined;
-  const result = buildLxfPlacements(records, table, measured, { elements, printMap });
-  if (result.bricks.length === 0) throw new Error('No brick placements found in LXFML');
-  return result;
+  return new TextDecoder('utf-8').decode(xmlBytes);
 }
 
 /** `.lxf` → placements. Diagnostics-free wrapper for callers that don't need them. */

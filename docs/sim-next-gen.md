@@ -711,7 +711,9 @@ snapped into a new build. Decisions:
 - **D17: a group is the SOURCE's own sub-model**, never a geometric cut: an MPD section, an LXFML `<Group>` or
   sub-build, a coaster's track piece (`coaster-track.ts` already names each). The source's builder chose those
   boundaries, so a group is something a child recognises (a tower, a wall, a car). A model with no sub-models
-  offers its connectivity components (`auditConnectivity`) as the fallback, flagged as guessed.
+  offers its connectivity components as the fallback, flagged as guessed: the export's own `connectedClusters`
+  (part boxes within 4 LDU, the rule `stray-fragments.ts` drops debris by), after its figures (`groupFigures`) are
+  split out - not the viewer's `auditConnectivity`, whose part cache only the browser fills (increment 10).
 - **D18: a group carries its parts, not voxels.** `{ id, source: {set, path}, parts: PartRef[], connectors }`, its
   geometry compiled by the same entity compiler as the shell (`ldraw-entity-compiler.ts`), so a lifted tower draws
   exactly as it did in the set. Disassembly removes the group's parts from the placed shell (a re-compile of the
@@ -727,8 +729,9 @@ snapped into a new build. Decisions:
   so the exporter, the viewer, the Bedrock pack and the judge all read it as they read any set.
 
 Measure first: lifting a group re-compiles shell chunks - the cost per lift on a 10k-part set is a P0-style
-number before D18 is final. # TODO(sim-piece-groups): the group index per set (which of the 21k sources carry
-sub-models, and how many parts a typical group has), then the lift / carry / snap prototype on 10261's track.
+number before D18 is final. The group index per set is built (increment 10). # TODO(sim-piece-groups): the lift /
+carry / snap prototype on 10261's track; the DBIX converter keeps the LXFML sub-builds as MPD sections
+(`TODO(sim-piece-groups-dbix)`, increment 10's census).
 
 ## 4. Phased plan
 
@@ -1158,6 +1161,57 @@ world server (D16's Worker host for single-player is the hosted mode, not a serv
 over the network (D13's felt-latency measurement), interest management, accounts.
 
 Next: `TODO(sim-piece-groups)` (SIM-06) - disassemble a set into piece groups for bigger builds.
+
+### Increment 10 - the piece-group index (SIM-06)
+
+**DONE 2026-12-18 (the index only; lift / carry / snap is next).** `buildPieceGroupIndex` (sim/adapters/craftmatic/
+piece-groups.ts, L3: it reads the app's source parsers) returns a source's piece groups per D17 as a tree: `{ id,
+label, source: { kind, path }, partIndices, partCount, guessed, role, children }`, a group's `partIndices` being its
+whole subtree. Kinds: `mpd-section` (one group per sub-model INSTANCE, nested as the sections nest), `lxfml-subbuild`
+(the instruction tree's `<SubBuild>`s, each holding the bricks its steps bring `<In>`; a brick named twice is the
+first sub-build's), `lxfml-group` (`<GroupSystems>` groups, only where there is no sub-build), `track-piece` (every
+placement `coaster-track.ts` measures a running line for, as a child of the group holding it), and the guessed
+remainder: `figure` (the export's `groupFigures`) then `connectivity` (`connectedClusters`, part boxes within 4 LDU).
+NOT groups: an MPD's embedded part sections (`isEmbeddedPartSection`, now exported from the parser and used by it), an
+`Unofficial_Shortcut`, a Studio `IsSubModel False` assembly (42172's flexible axle segments, 910047's hips-and-legs:
+the parser expands them, they are still parts) and any section with its own geometry lines. A LONE top-level source
+group is the model's wrapper and is opened (`unwrapped`): 10261's `main.ldr` places one `coaster.ldr`, 76417's LXFML
+one `Path` sub-build. Figures: a figure is a group where the source made it one (a `minifig 1` sub-model, a
+`Figure1` sub-build); every group gets `role: 'figure'` when it holds a torso and at least half its parts are figure
+parts, and in the guessed remainder each figure is split out before the connectivity pass.
+The parser changes are additive: `ParsedBrick.sourceInstance` (which copy of each sub-model in `sourcePath`: 10261
+places `support6.ldr` more than once), set only inside a sub-model so a flat file parses as before, and
+`ParsedBrick.sourceRef` (the LXFML `<Brick>` refID, else uuid) with `lxfmlTextOf` factored out of the LXF parse.
+D17's fallback is the export's `connectedClusters`, not the viewer's `auditConnectivity`: the latter reads a part
+cache only the browser fills.
+Census (`bun scripts/_piece_group_census.ts --all=300`, offline, `output/piece-group-census-2026-12-18c/`):
+- **Favourites (45, first picks):** 6 carry source groups, all MPDs (10261, 10326, 21061, 21063, 21318, 76419);
+  39 are flat. Mean share of parts in non-guessed groups 9.0 %; median of the per-set median source-group size 13
+  parts. 10261: 19 top-level source groups (coasterend2 1,929, coasterend1 1,868, then the chain lift and the
+  track slider), 288 in the tree, 44 track pieces, 99.5 % covered. 21318: 103 top-level, 89.1 %. 5 sets carry track
+  pieces (10261, 10303, 10341, 60380, 76417).
+- **The DBIX originals:** all 23 favourites picked from DbixConvV3 are flat because the CONVERTER drops the
+  instruction tree; their `DBIX_LXFML/<stem>.lxfml` originals all carry sub-builds, covering a mean 84.1 % of the
+  parts (median group 6 parts): 76417 Gringotts 3,030 / Rock_Part 1,557 / Dragon 267 (98.4 %), 42639 Mansion 2,187 /
+  Car 146, 43267 one sub-build per doll, 76435 one per bag (Great hall, Basement, Entrance, Toilet). Many LDD
+  sub-build names are generated (`Subbuild #IW`). `TODO(sim-piece-groups-dbix)`: write the sub-builds as MPD
+  sections in the conversion (clego `reconvert_dbix.py`), or index the LXFML beside the LDraw pick.
+- **Corpus sample (300 of 10,214 indexed sets: every 34th in set-number order, first pick, source groups only):**
+  52 (17 %) carry source groups, every one an MPD - OMR 31 of 32, LDR 14 of 20, Studio `.io` 7 of 8; none from
+  Mecabricks (0 of 68), ReconV3 (0 of 61), DbixConvV3 (0 of 56), Eurobricks / LDD `.lxf` (0 of 32) or IOModel2V2
+  (0 of 11). Median group 18 parts. The flat majority gets only guessed groups, and on a well-built model the
+  connectivity pass gives one main body plus figures and loose pieces (10303: main body 3,441 of 3,808).
+Tests: `test/sim-piece-groups.test.ts` (an MPD with a wrapper, two tower instances with a nested window, a car holding
+an embedded part, a shortcut, a Studio assembly and a track piece; a flat model's guessed pieces and a figure; LXFML
+sub-builds and groups through the real LXF parser, refID and uuid references; 10261's first-pick MPD; 76417's DBIX
+LXFML).
+Not yet: lift / carry / snap (D18, D19), the LXFML `<MultiBuild>` (a repeated sub-build names its bricks once,
+`TODO(sim-piece-groups-multibuild)`), splitting a flat model's main body (it is one connected piece by design; only
+the source can say where its sub-assemblies are).
+
+Next: the lift / carry / snap prototype on 10261's track (`TODO(sim-piece-groups)`): lift one track piece or
+`coasterend` group out of the placed shell (D18's re-compile cost per lift is the number to measure first), carry it,
+and snap it on the stud lattice against the connector table (D19).
 
 ## 8. Open questions for the user
 

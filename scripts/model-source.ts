@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { extractIoModel } from '../web/src/engine/io-extractor.ts';
-import { embeddedPartTexts, parseLDrawDocument, type ParsedBrick } from '../web/src/engine/ldraw-parser.ts';
+import { embeddedPartTexts, parseLDrawDocument, type LDrawDocument, type ParsedBrick } from '../web/src/engine/ldraw-parser.ts';
 import { synthesizeLSynth } from '../web/src/engine/lsynth.ts';
 import { seedDatTexts } from '../web/src/engine/ldraw-geometry.ts';
 
@@ -121,6 +121,10 @@ export function readFaceArtDir(dir: string): Array<[string, { width: number; hei
 /** A loaded model: its placements and how the library was seeded for it. */
 export interface LoadedModel {
   bricks: ParsedBrick[];
+  /** The parsed LDraw document (`.io`, `.mpd`, `.ldr`): its sections name the sub-models (the piece-group index). */
+  document?: LDrawDocument;
+  /** The LXFML text of an `.lxf` / `.lxfml`: its sub-builds name the bricks' `sourceRef`s. */
+  lxfml?: string;
   colorSpace: 'bl' | 'ldraw';
   /** Embedded / custom part texts seeded into the shared cache (they beat the library, as in the viewer). */
   seeded: number;
@@ -136,13 +140,12 @@ export async function loadModelBricks(file: string, sourceBytes: Buffer = readFi
     // only here: the engine is untouched).
     installXmlDomShim();
     installPublicAssetFetch();
-    const { parseLxfWithDiagnostics, describeLxfDiagnostics } = await import('../web/src/engine/lxf-parser.ts');
+    const { parseLxfWithDiagnostics, describeLxfDiagnostics, lxfmlTextOf } = await import('../web/src/engine/lxf-parser.ts');
     const b = sourceBytes;
-    const parsed = await parseLxfWithDiagnostics(
-      b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer,
-    );
+    const buffer = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    const parsed = await parseLxfWithDiagnostics(buffer);
     console.error(`  lxf: ${describeLxfDiagnostics(parsed.diagnostics) ?? 'no alignment notes'}`);
-    return { bricks: parsed.bricks, colorSpace: 'ldraw', seeded: 0 };
+    return { bricks: parsed.bricks, lxfml: await lxfmlTextOf(buffer), colorSpace: 'ldraw', seeded: 0 };
   }
   let text: string;
   let colorSpace: 'bl' | 'ldraw' = 'ldraw';
@@ -159,5 +162,5 @@ export async function loadModelBricks(file: string, sourceBytes: Buffer = readFi
   const doc = parseLDrawDocument(synthesizeLSynth(text).text);
   // Embedded part definitions beat the library, exactly as the viewer seeds the Worker.
   const seeded = seedDatTexts([...embeddedPartTexts(doc), ...customParts]);
-  return { bricks: doc.bricks, colorSpace, seeded };
+  return { bricks: doc.bricks, document: doc, colorSpace, seeded };
 }

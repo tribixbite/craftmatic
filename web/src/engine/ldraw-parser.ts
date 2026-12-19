@@ -70,6 +70,19 @@ export interface ParsedBrick {
    * building (for example 76252's Batmobile from the Batcave shell).
    */
   sourcePath?: string[];
+  /**
+   * Which INSTANCE of each sub-model in `sourcePath` this placement came from: one entry per `sourcePath` level
+   * after the root, the ordinal of the type-1 reference (in its parent section, counted from 0) that opened that
+   * level. `sourcePath` names a sub-model but not which copy: 10261 places `support6.ldr` more than once, and the
+   * copies are separate sub-assemblies (the piece-group index, `sim/build/piece-groups.ts`, SIM-06). Set only on
+   * placements inside a sub-model, so a flat `.ldr` parses exactly as before.
+   */
+  sourceInstance?: number[];
+  /**
+   * The LXFML `<Brick>` this placement came from (its `refID`, else its `uuid`; `lxf-parser.ts`), so a sub-build's
+   * `<In brickRef>` list can name it. Absent for LDraw sources.
+   */
+  sourceRef?: string;
 }
 
 /**
@@ -273,6 +286,24 @@ function channelDistance(a: string, b: string): number {
 }
 
 /**
+ * Whether an MPD section is an embedded PART definition, which the expansion places as one terminal part instead of
+ * recursing into it. LDraw `.dat` sub-sections embedded in MPDs can be either:
+ *   - Part / Subpart (official or unofficial): geometry definitions that yield no meaningful terminal bricks when
+ *     recursed, so they are terminal and the dims table can assign the correct bounding box;
+ *   - Unofficial_Shortcut: assemblies of multiple parts, which MUST be recursed so each constituent part (e.g.
+ *     propeller + axle) is individually voxelized.
+ * Detected from the section header, including Studio's mesh flags: its embedded meshes have no `!LDRAW_ORG` header,
+ * and the explicit non-submodel / non-assembly flags distinguish them from real assemblies.
+ */
+export function isEmbeddedPartSection(section: LDrawSection): boolean {
+  if (!section.name.endsWith('.dat')) return false;
+  const headers = section.lines.slice(0, 30);
+  const isStudioPart = headers.some(l => /^0\s+IsSubModel\s+False\s*$/i.test(l))
+    && headers.some(l => /^0\s+IsAssembly\s+False\s*$/i.test(l));
+  return isStudioPart || headers.some(l => /^0\s+!LDRAW_ORG\s+(?:Unofficial_)?(?:Part|Subpart)\b/i.test(l));
+}
+
+/**
  * The embedded PART definitions of a document (every `.dat` section), as
  * `[name, text]` pairs ready for a part-geometry resolver's seed. Sub-model
  * (`.ldr` / extension-less) sections are assemblies the placement parser has
@@ -386,9 +417,12 @@ function expandSection(
   stepRef: { step: number } = { step: 1 }, // shared step counter (mutated at depth 0)
   sourcePath: string[] = [],
   doc: DocumentState = { step: stepRef, buffers: new Map(), overrides: new Map(), metas: [] },
+  instancePath: number[] = [],  // `ParsedBrick.sourceInstance` of this section's own placements
 ): void {
   // Guard against runaway recursion (circular references or deep nesting)
   if (depth > 50) return;
+  /** Ordinal of the next type-1 reference in THIS section, for `sourceInstance`. */
+  let referenceOrdinal = 0;
 
   /**
    * Nesting level of `0 MLCAD SKIP_BEGIN` blocks we are choosing to skip.
@@ -519,6 +553,7 @@ function expandSection(
     const authoringMetas = pendingMetas;
     pendingMetas = [];
     if (tokens.length < 15 || tokens[0] !== '1') return;
+    const ordinal = referenceOrdinal++;
 
     const rawColor = parseLDrawColor(tokens[1]);
     // LDraw color 16 = "Main Color" — inherit from parent reference context
@@ -553,31 +588,14 @@ function expandSection(
       s => s.name === basename || s.name === filename,
     );
 
-    // LDraw .dat sub-sections embedded in MPDs can be either:
-    //   • Part / Subpart (official or unofficial) — geometry definitions that yield
-    //     no meaningful terminal bricks when recursed. Treat as terminal so the dims
-    //     table can assign the correct bounding box.
-    //   • Unofficial_Shortcut — assemblies of multiple parts; MUST be recursed so each
-    //     constituent part (e.g. propeller + axle) is individually voxelized.
-    //
-    // Detect via metadata in the section header, including Studio mesh flags.
-    const definitionHeaders = subSection?.lines.slice(0, 30) ?? [];
-    // Studio's embedded meshes have no !LDRAW_ORG header. Its explicit
-    // non-submodel/non-assembly flags distinguish these from real assemblies.
-    const isStudioPart = definitionHeaders.some(l => /^0\s+IsSubModel\s+False\s*$/i.test(l))
-      && definitionHeaders.some(l => /^0\s+IsAssembly\s+False\s*$/i.test(l));
-    const isEmbeddedPartDef = subSection != null
-      && subSection.name.endsWith('.dat')
-      && (isStudioPart || definitionHeaders.some(
-        l => /^0\s+!LDRAW_ORG\s+(?:Unofficial_)?(?:Part|Subpart)\b/i.test(l),
-      ));
+    const isEmbeddedPartDef = subSection != null && isEmbeddedPartSection(subSection);
 
     if (subSection && !isEmbeddedPartDef) {
       // Recurse into sub-model assembly, passing resolved color as the new parentColor.
       // Step tracking is only done at depth 0; sub-models don't have their own STEP markers.
       expandSection(
         subSection.lines, allSections, childRot, [wx, wy, wz], output,
-        depth + 1, color, stepRef, [...sourcePath, subSection.name], doc,
+        depth + 1, color, stepRef, [...sourcePath, subSection.name], doc, [...instancePath, ordinal],
       );
     } else if (!isLDrawPrimitive(basename)) {
       // Terminal part (.dat or unknown) — record brick placement with rotation.
@@ -586,6 +604,7 @@ function expandSection(
       output.push({
         color, x: wx, y: wy, z: wz, rot: childRot, part: basename,
         step: stepRef.step, sourcePath: [...sourcePath],
+        ...(instancePath.length ? { sourceInstance: [...instancePath] } : {}),
         ...(headPrint ? { headPrint } : {}),
         ...(authoringMetas.length ? { authoringMetas } : {}),
       });
