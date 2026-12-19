@@ -11,6 +11,7 @@ import { coasterScript } from '../web/src/engine/bedrock-coaster.ts';
 import { figureLifeScript } from '../web/src/engine/bedrock-figure-life.ts';
 import { flyerScript } from '../web/src/engine/bedrock-flyer.ts';
 import { interactivesScript } from '../web/src/engine/bedrock-interactives.ts';
+import { mechanismsScript } from '../web/src/engine/bedrock-mechanism.ts';
 import { minifigWandScript } from '../web/src/engine/bedrock-minifig-wand.ts';
 import { pinballScript } from '../web/src/engine/bedrock-pinball.ts';
 import { hopScript } from '../web/src/engine/bedrock-ride-hop.ts';
@@ -61,17 +62,17 @@ describe('script-api-stable', () => {
     ]));
   });
 
-  it('every script the nine runtime generators emit passes against the manifest-declared stable versions', () => {
+  it('every script the ten runtime generators emit passes against the manifest-declared stable versions', () => {
     const c = {} as never; // the config is JSON data embedded in the script; the API surface used does not depend on it
     const gens: Record<string, string> = {
       coaster: coasterScript({ tracks: [] } as never), figures: figureLifeScript(c), flyer: flyerScript(c),
       interactives: interactivesScript(c), 'minifig-wand': minifigWandScript(c), pinball: pinballScript(c),
-      hop: hopScript(c), rides: ridesScript(c), vehicles: scriptedVehicleScript(c),
+      hop: hopScript(c), rides: ridesScript(c), vehicles: scriptedVehicleScript(c), mechanisms: mechanismsScript(c),
     };
     const files = new Map<string, string>([['BP/manifest.json', JSON.stringify({ dependencies: [{ module_name: '@minecraft/server', version: '2.9.0' }, { module_name: '@minecraft/server-ui', version: '2.1.0' }] })]]);
     for (const [name, text] of Object.entries(gens)) files.set(`BP/scripts/${name}.js`, text);
     const r = auditPackFiles(files);
-    expect(r.scriptsChecked).toBe(9);
+    expect(r.scriptsChecked).toBe(10);
     expect(r.findings).toEqual([]);
     expect(r.apis.length).toBeGreaterThan(50);
     expect(r.apis.every(a => a.stability === 'stable')).toBe(true);

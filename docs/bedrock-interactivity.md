@@ -2246,8 +2246,8 @@ crew is docked and undocked (11389: 63 percent of rays across its axis meet the 
 groups: 274 static (stand and base), 374 spin, 7 slide (the rack and its carriage, source 25-31), 43 turn (the module
 and its axle, source 0-50 but the carriage and the stray cylinder 17). Every part touching the train is in exactly one
 group. The 16091 steering wheel and the 18939 bottom are the mechanism's: the interactivity stage owns them, so no
-turnable claims them; the two "chairs" on the stand were a tile beside a triangle liftarm tilted 38 degrees, and a
-part set on a slant is no backrest any more (`slanted`, bedrock-scene-actors.ts).
+turnable claims them; the two "chairs" on the stand were a tile beside a triangle liftarm turned 38 degrees in its own
+plane, and such a panel is no backrest any more while a reclined back still is (`turnedInPlane`, bedrock-scene-actors.ts; over the 45 favourites only 11389's seats change).
 
 **Client.** Two float actor properties: `craftmatic:mx_phase` (0 docked, 1 undocked) and `craftmatic:mx_spin` (1 run,
 0 stop). `pre_animation` eases `v.mx_phase` over 4 s and turns `v.mx_spin` at 360 / period degrees a second only
