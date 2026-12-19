@@ -63,6 +63,7 @@ import { planSeat, replanOnShipped, RIDER_EYE_ABOVE_SEAT, seesOut, type BoxBlock
 import { isShipWheel, isSteeringWheel } from './steering-parts.js';
 export { isShipWheel, isSteeringWheel } from './steering-parts.js';
 import { hingeChain } from './hinge-rig.js';
+import { planCreatureGait, type AssembledCreature, type CreatureGait, type CreatureLeg } from './creature-rig.js';
 import { isVehiclePartBone, vehiclePartBones } from './vehicle-parts.js';
 import { boneTransforms, coplanarSeparationOffset, cubeCorners, drawnCubeBox, IDENTITY as AFFINE_IDENTITY, separateCoplanarFaces, type CoplanarSeparation, type GeoEntryLike } from './bedrock-geometry-faces.js';
 
@@ -640,6 +641,11 @@ export interface CompiledLdrawGeometry {
   partBoxesLdu?: Array<{ min: Vec3; max: Vec3; obb?: OrientedBoxLdu }>;
   /** Figures only: the torso's exact horizontal facing in the SOURCE frame (x, z), and what the rig rebuilt. */
   figure?: { facingLdu: [number, number]; synthesized: string[]; dropped: string[]; system: FigureSystem };
+  /**
+   * Creature figures only (FIG-09, creature-rig.ts): the name, the body's facing in the SOURCE frame, the planted legs
+   * and the gait the client animation walks, planned at this compile's scale.
+   */
+  creature?: { name: string; facingLdu: [number, number]; legs: CreatureLeg[]; gait: CreatureGait; heightLdu: number; footprintRadiusLdu: number; hipHeightLdu: number };
   /** `vehicleRig` compiles only: the spinning road wheels (possibly none; the rig's `body` root is there either way). */
   wheelBones?: VehicleWheelBone[];
   /** `vehicleParts` compiles only: how many placements of each part made it into the geometry (0: the part is gone). */
@@ -757,6 +763,12 @@ export interface CompileLdrawEntityOptions {
    * shell keeps every cell) and carves the head cells it covers.
    */
   figureSlots?: readonly MinifigSlot[];
+  /**
+   * A FIGURE that is a brick-built creature (FIG-09): its assembly (creature-rig.ts `assembleCreature`, planted, in
+   * its own frame with its rig). The compile then runs on `creature.bricks`, not on the `bricks` passed, with the
+   * entity's origin on the ground under the body's axis.
+   */
+  creature?: AssembledCreature;
   /**
    * A driven vehicle's rig (`vehicleWheelAssemblies`): every road wheel
    * (a wheel and the tyre on it) gets its own `wheel_<n>` bone pivoted on its
@@ -2363,6 +2375,18 @@ export async function compileLdrawEntityGeometry(
   // A figure is rebuilt on the minifig rig (minifig-rig.ts): canonical pose,
   // the parts a converted source lost supplied, joints for the walk animation.
   // The compile then runs on the canonical figure in its own torso frame.
+  // A brick-built creature (FIG-09) compiles on its own rig, assembled by the scene (creature-rig.ts): planted limbs,
+  // a swing and a lift hinge at every hip, its origin on the ground under its body's axis, facing LDraw -Z.
+  if (kind === 'figure' && !options.rig && options.creature) {
+    const c = options.creature;
+    // `rig` is set, so the inner compile takes the rigged path below, not this branch again.
+    const inner = await compileLdrawEntityGeometry(cid, 'figure', c.bricks, {
+      ...options, partGeometry: provider, rig: c.rig, frame: ldrawToRenderRotation('-z'), wholeModel: true, originLdu: [0, 0, 0],
+    });
+    inner.creature = { name: c.name, facingLdu: c.facingLdu, legs: c.legs, gait: planCreatureGait(c.legs, scale), heightLdu: c.heightLdu, footprintRadiusLdu: c.footprintRadiusLdu, hipHeightLdu: c.hipHeightLdu };
+    if (c.dropped.length) inner.warnings.push(`${cid}: ${c.dropped.length} part${c.dropped.length === 1 ? '' : 's'} of ${c.name}'s cluster joined to neither body nor limb and stay in the model (${c.dropped.slice(0, 4).join(', ')}).`);
+    return inner;
+  }
   if (kind === 'figure' && !options.rig) {
     const meshes = new Map<string, LdrawPartMesh | null>();
     await Promise.all([...new Set(bricks.map(b => b.part))].map(async part => { meshes.set(part, await provider.getPartMesh(part)); }));

@@ -238,6 +238,11 @@ export interface FigureLifeConfig {
   bodyHeights: Record<string, number>;
   bodyHeight: number;
   /**
+   * Per-type overrides of `tuning` (FIG-09): a brick-built creature steps no higher than its own legs reach and never
+   * takes a chair (creature-rig.ts `creatureFigureTuning`). Types not named walk on `tuning` as before.
+   */
+  typeTuning?: Record<string, Partial<FigureTuning>> | undefined;
+  /**
    * Safe set-down search for players leaving this pack's scenery seats. `lift`/`reach`/`drop` come from the rides'
    * measured policy (`RIDE.SETDOWN_*`); the rest `figureLifeScript` fills from `SEAT_EGRESS` / `ESCAPE` when a
    * config (an older pack's) lacks them.
@@ -751,6 +756,8 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
   };
   interface Life {
     e: any; home: FigureHome; state: 'idle' | 'turn' | 'walk' | 'sit' | 'stay' | 'return';
+    /** This figure's tuning: `config.tuning` with its type's overrides (`typeTuning`). */
+    t: FigureTuning;
     until: number; path: WalkCell[]; i: number; yaw: number; seat?: any; checkAt: number; checkPos?: any;
     stuck: number; outsideSince: number; nextSeatAt: number; cells: number;
     /**
@@ -846,10 +853,10 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
     const span = spans(e.dimension);
     const body = bodyOf(l);
     const allowed = (cx: number, cz: number, cf: number): boolean => insideArea(h, cx, cz, cf, slack);
-    const start = planner.startCell(span, loc.x, loc.z, loc.y, body, T.maxUp, T.maxDown, planner.standFeetAt, allowed, 1);
+    const start = planner.startCell(span, loc.x, loc.z, loc.y, body, l.t.maxUp, l.t.maxDown, planner.standFeetAt, allowed, 1);
     l.walled = !start;
     if (!start) return [];
-    const cells = planner.exploreWalkable(span, start, body, T.maxUp, T.maxDown, allowed, T.maxNodes, planner.standFeetAt);
+    const cells = planner.exploreWalkable(span, start, body, l.t.maxUp, l.t.maxDown, allowed, T.maxNodes, planner.standFeetAt);
     // Planned from a neighbouring column: walk into it first (pathTo drops the start cell).
     l.wedged = !(start.x === Math.floor(loc.x) && start.z === Math.floor(loc.z));
     if (!l.wedged) return cells;
@@ -883,7 +890,7 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
       l.unwedged = true;
       const loc = e.location, span = spans(e.dimension), body = bodyOf(l);
       const allowed = (cx: number, cz: number, cf: number): boolean => insideArea(h, cx, cz, cf, 0);
-      const r = planner.refugeCell(span, loc.x, loc.z, loc.y, body, T.maxUp, T.maxDown, planner.standFeetAt, planner.exploreWalkable, allowed, 3);
+      const r = planner.refugeCell(span, loc.x, loc.z, loc.y, body, l.t.maxUp, l.t.maxDown, planner.standFeetAt, planner.exploreWalkable, allowed, 3);
       if (r) { try { e.teleport({ x: r.x + 0.5, y: r.feet, z: r.z + 0.5 }); } catch { /* gone */ } }
       setIdle(l, rand(T.idleMin, T.idleMax));
       return;
@@ -892,7 +899,7 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
     const leaves = leavesNear(e.dimension, e.location, radiusOf(h) + 3);
     const nearLeaf = (c: WalkCell): boolean => leaves.some(p => (p.x - c.x - 0.5) ** 2 + (p.z - c.z - 0.5) ** 2 < T.doorwayClearance ** 2);
     // A free seat of this pack in reach, now and then.
-    if (config.seatTypes.length && tick >= l.nextSeatAt && Math.random() < T.seatChance) {
+    if (config.seatTypes.length && tick >= l.nextSeatAt && Math.random() < l.t.seatChance) {
       l.nextSeatAt = tick + 2400;
       let seats: any[] = [];
       for (const type of config.seatTypes) {
@@ -1100,7 +1107,7 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
     const d = Math.sqrt(dx * dx + dz * dz) || 1;
     const err = turnToward(l, yawTo(dx, dz), T.turnPerTick);
     // Slow into a sharp corner rather than sliding sideways through it.
-    const speed = T.speed * sizeOf(h) * (err > 45 ? 0.35 : 1) * Math.min(1, d / 0.35 + 0.3);
+    const speed = l.t.speed * sizeOf(h) * (err > 45 ? 0.35 : 1) * Math.min(1, d / 0.35 + 0.3);
     try {
       const v = e.getVelocity();
       e.applyImpulse({ x: dx / d * speed - v.x, y: 0, z: dz / d * speed - v.z });
@@ -1134,7 +1141,7 @@ export function figureLifeRuntime(mc: { world: any; system: any }, config: Figur
         if (!home) continue;
         let yaw = 0;
         try { yaw = e.getRotation().y; } catch { /* default */ }
-        lives.set(e.id, { e, home, state: 'idle', until: tick + Math.round(rand(20, T.idleMax)), path: [], i: 0, yaw, checkAt: 0, stuck: 0, outsideSince: 0, nextSeatAt: tick + Math.round(rand(200, 1200)), cells: 0 });
+        lives.set(e.id, { e, home, t: { ...T, ...(config.typeTuning?.[e.typeId] ?? {}) }, state: 'idle', until: tick + Math.round(rand(20, T.idleMax)), path: [], i: 0, yaw, checkAt: 0, stuck: 0, outsideSince: 0, nextSeatAt: tick + Math.round(rand(200, 1200)), cells: 0 });
       }
     }
   };

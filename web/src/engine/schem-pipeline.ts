@@ -333,11 +333,33 @@ export async function runSchemPipeline(
   let strayLine: string | undefined;
   /** The figures raised from below the model's base onto it (`raiseFiguresToModelUnderside`), for the warnings. */
   let lineUpLine: string | undefined;
+  /**
+   * FIG-09: the brick-built creatures the set canon names (set-canon.ts `creatures`, creature-rig.ts). Their source
+   * corrections are applied here, before the stray pass, which keeps their parts as it keeps a figure's, and
+   * `discoverSceneActors` makes each one a walking figure. Only with the label heuristics allowed (dev mode): a
+   * release profile's explicit mode takes no set number's word for anything.
+   */
+  let creatureCanon: readonly import('./set-canon.js').CanonCreature[] = [];
+  const creatureLines: string[] = [];
+  if (input.source.kind === 'bricks' && input.format === 'mcaddon' && !byom && labelHeuristicsAllowed(input)) {
+    const { canonFor } = await import('./set-canon.js');
+    const canon = canonFor(input.packLabel ?? input.packStem, input.packStem, input.sourceProvenance?.setNum);
+    if (canon?.creatures?.length) {
+      creatureCanon = canon.creatures;
+      const { applyCreatureCorrections } = await import('./creature-rig.js');
+      const fixed = applyCreatureCorrections(input.source.bricks, canon.creatures);
+      if (fixed.report.applied.length) creatureLines.push(`Creatures (set canon ${canon.setNumber}): ${fixed.report.applied.length} source placement${fixed.report.applied.length === 1 ? '' : 's'} put right: ${fixed.report.applied.join('; ')}.`);
+      if (fixed.report.missed.length) creatureLines.push(`Creatures (set canon ${canon.setNumber}): ${fixed.report.missed.length} correction${fixed.report.missed.length === 1 ? '' : 's'} matched nothing in this source and ${fixed.report.missed.length === 1 ? 'was' : 'were'} skipped: ${fixed.report.missed.join('; ')}.`);
+      if (fixed.bricks !== input.source.bricks) input = { ...input, source: { ...input.source, bricks: fixed.bricks } };
+    }
+  }
   if (input.source.kind === 'bricks' && input.format === 'mcaddon' && !byom) {
     if (input.datTexts && input.datTexts.size > 0) seedDatTexts(input.datTexts);
     const { withoutStrayFragments, describeStrayReport } = await import('./stray-fragments.js');
     const { createPartGeometryProvider } = await import('./ldraw-part-geometry.js');
-    const stray = await withoutStrayFragments(input.source.bricks, createPartGeometryProvider());
+    // A canon creature's parts are a figure's to the stray pass (Rocky stands 22 studs from 11389's ship).
+    const { canonCreatureKeeper } = await import('./creature-rig.js');
+    const stray = await withoutStrayFragments(input.source.bricks, createPartGeometryProvider(), canonCreatureKeeper(creatureCanon));
     if (stray.report.parts) {
       strayLine = describeStrayReport(stray.report);
       input = { ...input, source: { ...input.source, bricks: stray.bricks } };
@@ -479,10 +501,11 @@ export async function runSchemPipeline(
     const components = [];
     const warnings: string[] = bedrockExportNotes(grid);
     if (buildToolsRemoved) warnings.push(`Left out ${buildToolsRemoved} brick separator${buildToolsRemoved === 1 ? '' : 's'}: a tool from the box, not part of the model.`);
+    warnings.push(...creatureLines);
     if (strayLine) warnings.push(strayLine);
     if (lineUpLine) warnings.push(lineUpLine);
     const screens = [];
-    const figures: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number }> = [];
+    const figures: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number; creature?: import('./creature-rig.js').AssembledCreature }> = [];
     /** Flyer mounts the set's canon names and the detector found (set-canon.ts, bedrock-flyer.ts), and the ones it did not. */
     let mounts: { frame: NonNullable<typeof sourceOrigin>; items: import('./playable-addon.js').PlayableMount[] } | undefined;
     const mountsMissing: Array<{ style: string; label: string; reason: string }> = [];
@@ -600,7 +623,7 @@ export async function runSchemPipeline(
       const doorLeaves = new Set<ParsedBrick>();
       if (input.format === 'mcaddon' && !input.mainVehicleOnly) {
         onProgress('finding figures, seats and doors');
-        const scene = await discoverSceneActors(source.bricks.filter(b => !movable.has(b)), partProvider);
+        const scene = await discoverSceneActors(source.bricks.filter(b => !movable.has(b)), partProvider, { creatures: creatureCanon });
         // Figures posed off upright stay in the geometry; say so rather than dropping them silently.
         warnings.push(...scene.warnings);
         // A model its source holds up on thin parts under its broad base hangs over the ground in game: the shell is
@@ -852,7 +875,7 @@ export async function runSchemPipeline(
             // A mount's companion rides its orbit seat (playable-addon.ts), never a chair.
             const mountIndex = mountFigures.get(f);
             const seatIndex = mountIndex === undefined && f.seatIndex !== undefined ? seatIndexOf.get(f.seatIndex) : undefined;
-            figures.push({ bricks: f.bricks, x: p[0], y: p[1], z: p[2], facingLdu: f.facingLdu, ...(seatIndex !== undefined ? { seatIndex } : {}), ...(mountIndex !== undefined ? { mountIndex } : {}) });
+            figures.push({ bricks: f.bricks, x: p[0], y: p[1], z: p[2], facingLdu: f.facingLdu, ...(seatIndex !== undefined ? { seatIndex } : {}), ...(mountIndex !== undefined ? { mountIndex } : {}), ...(f.creature ? { creature: f.creature } : {}) });
             for (const brick of f.bricks) movable.add(brick);
           }
           // A source-seated figure gives its seat up to a player who comes to it (bedrock-figure-life.ts), so it `yields`.

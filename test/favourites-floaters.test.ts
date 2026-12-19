@@ -13,6 +13,8 @@ import { setLDrawRoot } from '../web/src/engine/ldraw-geometry.js';
 import { createPartGeometryProvider } from '../web/src/engine/ldraw-part-geometry.js';
 import { withoutBuildTools } from '../web/src/engine/build-tools.js';
 import { STRAY_MAX_PARTS, withoutStrayFragments } from '../web/src/engine/stray-fragments.js';
+import { canonFor } from '../web/src/engine/set-canon.js';
+import { applyCreatureCorrections, canonCreatureKeeper } from '../web/src/engine/creature-rig.js';
 import { FAVOURITES } from '../scripts/favourite-sets.js';
 import { HAVE_FAVOURITES_CORPUS, STUDIO_LDRAW_ROOT, baseplatesUncarried, loadFavouriteSource } from './favourites-corpus-support.js';
 
@@ -30,8 +32,10 @@ describe.skipIf(!HAVE_FAVOURITES_CORPUS)('favourites-floaters :: what each favou
     for (const set of FAVOURITES) {
       const source = await loadFavouriteSource(set);
       if (!source) continue;
-      const bricks = withoutBuildTools(source.doc.bricks).bricks;
-      const { report } = await withoutStrayFragments(bricks, createPartGeometryProvider({ embedded: source.embedded }));
+      // As the export does (schem-pipeline.ts): a set canon's creatures are put right and kept as figures (FIG-09).
+      const creatures = canonFor(undefined, set)?.creatures ?? [];
+      const bricks = applyCreatureCorrections(withoutBuildTools(source.doc.bricks).bricks, creatures).bricks;
+      const { report } = await withoutStrayFragments(bricks, createPartGeometryProvider({ embedded: source.embedded }), canonCreatureKeeper(creatures));
       for (const piece of report.pieces) expect(piece.parts.length, `${set} piece`).toBeLessThan(STRAY_MAX_PARTS);
       if (!report.parts) continue;
       const ids: Record<string, number> = {};

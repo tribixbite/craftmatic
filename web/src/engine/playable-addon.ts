@@ -28,6 +28,7 @@ import { doorStacks } from './interactivity-stage.js';
 import type { ModelBox } from './collider-carve.js';
 import { MINIDOLL_CLIENT_ANIMATIONS, MINIFIG_ANIMATIONS, MINIFIG_BONES, MINIFIG_CLIENT_ANIMATIONS, figureClientAnimations } from './minifig-rig.js';
 import { minifigFromSpec } from './minifig-rig.js';
+import { CREATURE_FAMILY, creatureClientAnimations, creatureFigureTuning, type AssembledCreature } from './creature-rig.js';
 import { creatorFigureBehavior, minifigWandScript } from './bedrock-minifig-wand.js';
 import { MAX_PRINT_LAYERS, MINIFIG_CREATOR_COLOURS, POSE_PROPERTY, type MinifigLibrarySpec, type MinifigCreatorConfig, type CreatorSlot } from './minifig-creator-types.js';
 import { CREATOR_POSES, creatorPoseAnimations, ldrawColourName } from './minifig-creator.js';
@@ -59,7 +60,7 @@ import { doorwayWalkSummary } from './interactive-walk.js';
 import { COCKPIT_CLIENT_LAGS, FREE_LOOK, NATIVE_HEADING_PROPERTY, NATIVE_STEER, cockpitCamera, cockpitLagFor, type CockpitClientLag, freeLookStart, freeLookStep, nativeSteerStart, nativeSteerStep, type FreeLookParams, type NativeSteerParams } from './vehicle-free-look.js';
 import { CAMERA_OWNER_TAG, CAMERA_SWEEP_TICKS, releaseOrphanCameras } from './camera-release.js';
 import { shareScriptWorld } from './player-roster.js';
-import { cellSpanLookup, figureLifeScript, FIGURE_TUNING, resolveFigureSpawn, seatTapConfig, separateFigureSpawns, type FigureSpawn, type SpanLookup } from './bedrock-figure-life.js';
+import { cellSpanLookup, figureLifeScript, FIGURE_TUNING, resolveFigureSpawn, seatTapConfig, separateFigureSpawns, type FigureSpawn, type FigureTuning, type SpanLookup } from './bedrock-figure-life.js';
 import { INTERACTIVE_FAMILY, INTERACTIVE_PROPERTY, OPEN_DEG, PASSAGE_KINDS, SWING_SECONDS, interactiveAnimation, interactiveBehavior, interactiveLangLines, interactiveRig, interactiveRuntimeItem, interactivesScript, interactiveHitboxes, interactiveNoun, separateHitboxes, SEAT_HIT_BOX, INTERACTIVE_TURN_PROPERTY, INTERACTIVE_SIZE_PROPERTY, type InteractiveHitboxes, linkSharedDoorways, pairDoubleDoors, planInteractiveColliders, accessAvoidCells, captureDoorwayNeighbours, type InteractiveColliderPlan, INTERACTIVE_REACH_NOTE, type InteractiveRuntimeConfig, type InteractiveRuntimeItem, type SceneInteractive } from './bedrock-interactives.js';
 declare const world: any;
 declare const system: any;
@@ -142,9 +143,10 @@ export interface PlayableAddonOptions {
      * Figures found in the scenery (bedrock-scene-actors.ts), in grid
      * coordinates: each becomes a wandering minifig NPC; one with a `seatIndex`
      * spawns riding that seat; one with a `mountIndex` is the companion of that
-     * mount in `mounts` and spawns riding its orbit seat (never a walker).
+     * mount in `mounts` and spawns riding its orbit seat (never a walker). One with a `creature` is a brick-built
+     * creature (FIG-09, creature-rig.ts): it compiles on its own rig and walks on its own gait.
      */
-    figures?: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number }>;
+    figures?: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number; creature?: AssembledCreature }>;
     /** Free seats in the scenery, in grid coordinates: each gets an invisible rideable seat entity. */
     seats?: Array<{ x: number; y: number; z: number; yaw: number; label: string }>;
     /** Continuous measured 3D track routes; open routes safely reverse at their ends. */
@@ -1004,10 +1006,11 @@ export function figureCollisionBox(size: { width: number; height: number; length
     return { width: Math.min(0.6, Math.max(0.4, Math.round(Math.max(size.width, size.length) * 0.8 * 10) / 10)), height };
 }
 
-function figureBehavior(id: string, size: { width: number; height: number; length: number }, collisionHeightOverride?: number): unknown {
+function figureBehavior(id: string, size: { width: number; height: number; length: number }, collisionHeightOverride?: number, extraFamilies: readonly string[] = []): unknown {
     const collision = figureCollisionBox(size, collisionHeightOverride);
     return withSizeGroups({ format_version: ENTITY_FORMAT_VERSION, 'minecraft:entity': { description: { identifier: `${PACK_NAMESPACE}:${id}`, is_spawnable: true, is_summonable: true }, components: {
-        'minecraft:type_family': { family: ['craftmatic_figure', 'mob'] },
+        // A creature (FIG-09) is a figure too (scripts/figures.js walks it) and says so (`CREATURE_FAMILY`).
+        'minecraft:type_family': { family: ['craftmatic_figure', ...extraFamilies, 'mob'] },
         'minecraft:nameable': {}, 'minecraft:persistent': {},
         'minecraft:health': { value: 20, max: 20 },
         'minecraft:damage_sensor': { triggers: [{ cause: 'all', deals_damage: 'no' }] },
@@ -2988,6 +2991,8 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
     const actors: PlacementActor[] = [];
     /** Collision height of every figure NPC type, for scripts/figures.js (bedrock-figure-life.ts). */
     const figureBodies: Record<string, number> = {};
+    /** Per-type walker tuning of this pack's creatures (FIG-09): their own step height, and no chairs. */
+    const creatureTuning: Record<string, Partial<FigureTuning>> = {};
     const extraComponents: PlayableAddonResult['components'] = [];
     /** One global shell compile, drawn by several locally rooted lattice-cell actors (bedrock-building-shell.ts `splitStaticShell`). */
     let spatialShell: {
@@ -4008,17 +4013,23 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         options.onProgress?.(`compiling ${flabel}`);
         let fgeo: CompiledLdrawGeometry;
         try {
-            fgeo = await compileLdrawEntityGeometry(fcid, 'figure', fig.bricks, { scale: figureUnitsPerLdu, facing: snapFacing(fig.facingLdu), partGeometry: options.partGeometry, quality: options.entityQuality, pbr });
+            fgeo = await compileLdrawEntityGeometry(fcid, 'figure', fig.bricks, { scale: figureUnitsPerLdu, facing: snapFacing(fig.facingLdu), partGeometry: options.partGeometry, quality: options.entityQuality, pbr, ...(fig.creature ? { creature: fig.creature } : {}) });
         } catch (e) {
             warnings.push(`${flabel}: could not be compiled (${e instanceof Error ? e.message : String(e)}); left out.`);
             continue;
         }
         recordCompiled(fcid, fgeo);
-        emitCompiledEntity(fcid, fgeo, figureBehavior(fcid, fgeo.sizeBlocks, options.figureCollisionHeight), fgeo.figure ? figureClientAnimations(fgeo.figure.system) : undefined);
+        if (fgeo.creature) {
+            // A creature (FIG-09): its own walk (creature-rig.ts), its own family, its own step height for the walker.
+            const anim = creatureClientAnimations(`${PACK_NAMESPACE}:${fcid}`, fgeo.creature.gait);
+            files.push({ name: `${rp}animations/${fcid}.animation.json`, data: json(anim.file) });
+            emitCompiledEntity(fcid, fgeo, figureBehavior(fcid, fgeo.sizeBlocks, options.figureCollisionHeight, [CREATURE_FAMILY]), anim.client);
+            creatureTuning[`${PACK_NAMESPACE}:${fcid}`] = creatureFigureTuning(fgeo.creature.hipHeightLdu * figureUnitsPerLdu / 16, FIGURE_TUNING);
+        } else emitCompiledEntity(fcid, fgeo, figureBehavior(fcid, fgeo.sizeBlocks, options.figureCollisionHeight), fgeo.figure ? figureClientAnimations(fgeo.figure.system) : undefined);
         figureBodies[`${PACK_NAMESPACE}:${fcid}`] = figureCollisionBox(fgeo.sizeBlocks, options.figureCollisionHeight).height;
-        addEntityName(`${PACK_NAMESPACE}:${fcid}`, flabel, true);
+        addEntityName(`${PACK_NAMESPACE}:${fcid}`, fgeo.creature ? `${label} ${fgeo.creature.name}` : flabel, true);
         // A rigged figure faces exactly where its torso pointed; an unrigged one the nearest axis it was compiled to.
-        const yaw = fgeo.figure ? yawForFacing(fgeo.figure.facingLdu) : (() => {
+        const yaw = fgeo.figure ? yawForFacing(fgeo.figure.facingLdu) : fgeo.creature ? yawForFacing(fgeo.creature.facingLdu) : (() => {
             const nose = snapFacing(fig.facingLdu);
             return yawForFacing(nose === '+x' ? [1, 0] : nose === '-x' ? [-1, 0] : nose === '+z' ? [0, 1] : [0, -1]);
         })();
@@ -4045,7 +4056,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         }
         actors.push({ typeId: `${PACK_NAMESPACE}:${fcid}`, label: flabel, x: at.x, y: at.y, z: at.z, yaw });
         figureActorIndex.set(k, actors.length - 1);
-        extraComponents.push({ id: fcid, label: flabel, kind: 'figure', provenance: fig.seatIndex !== undefined ? 'minifig sitting in the build' : 'minifig standing in the build' });
+        extraComponents.push({ id: fcid, label: flabel, kind: 'figure', provenance: fgeo.creature ? `brick-built creature (${fgeo.creature.name}): ${fgeo.creature.legs.length} limbs on a wave gait, ${Math.round(fgeo.creature.gait.duty * 100)} percent duty, ${fgeo.creature.gait.cycleBlocks} blocks per cycle` : fig.seatIndex !== undefined ? 'minifig sitting in the build' : 'minifig standing in the build' });
         figureKindCounts['figure'] = (figureKindCounts['figure'] ?? 0) + 1;
     }
     // Two standing figures recorded on one spot spawn inside each other (76435's 1 and 8): move the later one aside.
@@ -4654,6 +4665,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
     const shipsFigureLife = figureTypes.length > 0 || tapSeats;
     if (shipsFigureLife) files.push({ name: `${bp}scripts/figures.js`, data: text(figureLifeScript({
         figureTypes, bodyHeights: figureBodies, bodyHeight: 1.8,
+        ...(Object.keys(creatureTuning).length ? { typeTuning: creatureTuning } : {}),
         ...(creatorConfig ? { draftTypes: [creatorConfig.figureType] } : {}),
         seatTypes: scenerySeatTypes,
         ...(tapSeats ? { seatSafety: { lift: RIDE.SETDOWN_LIFT_BLOCKS, reach: RIDE.SETDOWN_REACH_BLOCKS, drop: RIDE.SETDOWN_DROP_BLOCKS } } : {}),
