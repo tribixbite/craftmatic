@@ -38,7 +38,7 @@ Parallel agents append ONE section each at the end of this file.
     80 (`d_up2_sheet.jpg`): the device's ~70-block actor draw ceiling measured from each chunk's root (CLAUDE.md
     culling gotcha) - expected, not new. The place dialog said the walk-through size is 200 %.
 
-### 2026-12-19: 11389 + Tumbler closed on devices (IX-06, FIG-09, VEH-23 DONE-DEVICE), SIM-06 incr 11 merged, stud groups in flight
+### 2026-12-19: 11389 + Tumbler closed on devices (IX-06, FIG-09, VEH-23 DONE-DEVICE), SIM-06 incr 11 merged, stud groups merged + on the Pixel, favourites share SENT 2026-12-20
 - 11389: `engine/bedrock-mechanism.ts` crank train (canon `SET_MECHANISMS['11389']`, report
   `bun scripts/_mechanism_report.ts <ldr> --label=`), forward coast `coastStep` (Pixel 18d PASS); Rocky
   `engine/creature-rig.ts` - FIG-09 accepted by the user 2026-12-19 ("Rocky looks good"; foot planting never
@@ -58,11 +58,19 @@ Parallel agents append ONE section each at the end of this file.
   14,080 / 10,000 and 76269's resident cuboids (66,908 / 60,000) in `_marketplace_budget.ts --static-only`. Not yet:
   `TODO(stud-variants)` (Duplo, Scala, stud26, electric), 10303 / 11388 not rebuilt, no phone look. The brickgen
   budget estimate now costs a slope / arch at its measured compiled body (`vocab/body-cost.ts`): it had read 4x low.
-- IN FLIGHT (the user 2026-12-19: "yes proceed"): favourites share with the stud fix. Sweep of all 45 (11389 now in)
-  from 58675b4e: `bun scripts/_favorites_export_sweep.ts --out output/fav-all-58675b4e --faces=output/faces-art-1115`
-  (log `output/fav-all-58675b4e.log`; resume with `--keep` if it dies at the memory limit). Then: official 11390
-  (`bun scripts/new-set.ts 11390 --out output/new-11390-58675b4e`), sim + regressions + faces/grounded vs 5cd7264e,
-  one phone look at the new studs, zip as `output/share-2026-12-19-58675b4e/` (recipe = the 12-15 share's split.py).
+- SENT 2026-12-20 (replaces the 12-15 share): all 45 favourites (11389 now in) at 58675b4e with face art + the
+  official 11390, `output/share-2026-12-20-58675b4e/craftmatic-favourites-58675b4e-part{1,2}of2.zip` (PACKS.md,
+  SHA256SUMS of 46 packs, split.py, reports; unzip-verified 46/46). Pack names stamp 42a1b79f. Sim 298 scenarios 0
+  failed, 11390 7/0; regressions 56 / 0 failed / 27 not tested; faces 242 -> 242; sizes -1.5..+2.1 %.
+  Pixel round 20a (`output/device-round-2026-12-20a/pixel/notes.md`): FID-07 studs drawn on 60380 + 11388 -> DONE-DEVICE;
+  not isolated: a 3010 brick top; frame feel not judged. The first pass collided with a CleverKeys kb-bench agent
+  (log-only hold, STATUS left FREE): `device-share.sh out` now also refuses an open log OUT (~/.claude 50d436f).
+  Share recipe: sweep -> `new-set.ts 11390` -> `sim.ts <dir> --md=`, `--scenario=regressions --new=<dir>` (exits 1
+  on not-tested), faces = count of `*_faces.png` per pack vs the last share, `split.py` in the share folder.
+- Open from earlier shares: VEH-22 vehicle sounds never judged by ear; 10316's 16 face sheets never on a device.
+  Face census 2026-12-07 (`bun scripts/_face_census.ts --faces=output/faces-art-1115 --missing=...`): still default
+  52 DBIX heads (decoration in no print table), 17 Mecabricks heads (print lost in conversion), 14 generated arts
+  REJECTED by eye (`output/rejected-face-art-1207/README.txt`, `TODO(face-art-skin)`), 2658's photo 404.
 - Saga .83's keyboard is CleverKeys, not Gboard (a CleverKeys session read it back 2026-12-19; docs fixed 58675b4e).
   That session runs keyboard resize tests there: never change keyboard settings on .83.
 - COAST-06: 1.26.70 draw lag 3.05 (Saga 18b) = unchanged, so the 18a grazing is NOT lag: next
@@ -312,22 +320,6 @@ test in game, record every issue, teach the simulator to catch each, fix, retest
   Side findings: `/testfor <set>_shell` finds nothing (shells are `_shell_c<ix>_<iy>_<iz>` chunks: use a chunk id in
   briefs); 77092's first "Place now" placed nothing (retry worked, cause unknown); 12 new pack folders left on the
   phone (import-only, adb cannot delete). Moving parts of 10316 still unconfirmed.
-- SENT 2026-12-15 (replaces the 12-10 share): all 44 favourites at 5cd7264e with face art + the official 11390
-  (`bun scripts/new-set.ts 11390 --out output/new-11390-5cd7264e`), `output/share-2026-12-15-5cd7264e/
-  craftmatic-favourites-5cd7264e-part{1,2}of2.zip` (PACKS.md, SHA256SUMS of 45 packs, split.py, faces-and-grounded-vs-12-10.txt;
-  unzip-verified). Pack names stamp 5fd6db89. Sim 292 scenarios 0 failed, 11390 7/0; regressions 56 / 0 failed / 27
-  not tested (needs `--scenario=regressions --new=<dir>`; exits 1 on not-tested); faces 242 -> 242; grounded FAIL 0.
-  The sweep ran through (no memory-limit death this time). compare.py reads the sim's TEXT output (`*-sim.log`), not
-  the `--md` table. Device rechecks still open: 11390 Survival tap on Goku at the swoop hold; VEH-22 sounds by ear.
-  10316 faces DONE 2026-12-07 (clego index republished, `output/fix-10316-faces/EDITS.txt`): 17 heads given their
-  Rebrickable-matched BrickLink prints, 10 new face arts in `output/faces-art-1115`; rebuilt pack face sheets 3 -> 15,
-  sim 7/7. With Merry's new art (3626pb2679): `output/fix-10316-faces/packs2/` 16 face sheets, sim 7/7, SENT
-  2026-12-07. Not on a device yet.
-  Face census 2026-12-07 (`bun scripts/_face_census.ts --faces=output/faces-art-1115 --missing=...`, log
-  `output/fix-10316-faces/census.log`): 377 heads in the favourites, 26 named prints without art; 7 generated and kept
-  (incl. Merry's 3626pb2679), 14 REJECTED by eye (skin kept opaque, two heads, wrong colours: `output/rejected-face-art-1207/
-  README.txt`, `TODO(face-art-skin)`), 2658's photo 404. Still default: 52 DBIX heads whose decoration is in no print table,
-  17 Mecabricks heads whose print was lost in conversion, 16 plain in the source (the census's other buckets).
 - Stale worktrees `.worktrees/sweep-97e78d54`, `sweep-a6b29f54` left (removal is recursive: ask).
 - Saga round 02a DONE (`output/device-round-2026-12-02a/saga-373/notes.md`, O1N1XT412200373 1.26.66.1, 133505b1 packs, shots
   checked): 10316 seats 1/2/3/6 one tap each; manual seat: marked on the PLACED model it had no entity until a re-place and
