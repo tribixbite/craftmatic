@@ -58,6 +58,13 @@ Parallel agents append ONE section each at the end of this file.
   14,080 / 10,000 and 76269's resident cuboids (66,908 / 60,000) in `_marketplace_budget.ts --static-only`. Not yet:
   `TODO(stud-variants)` (Duplo, Scala, stud26, electric), 10303 / 11388 not rebuilt, no phone look. The brickgen
   budget estimate now costs a slope / arch at its measured compiled body (`vocab/body-cost.ts`): it had read 4x low.
+- IN FLIGHT (the user 2026-12-19: "yes proceed"): favourites share with the stud fix. Sweep of all 45 (11389 now in)
+  from 58675b4e: `bun scripts/_favorites_export_sweep.ts --out output/fav-all-58675b4e --faces=output/faces-art-1115`
+  (log `output/fav-all-58675b4e.log`; resume with `--keep` if it dies at the memory limit). Then: official 11390
+  (`bun scripts/new-set.ts 11390 --out output/new-11390-58675b4e`), sim + regressions + faces/grounded vs 5cd7264e,
+  one phone look at the new studs, zip as `output/share-2026-12-19-58675b4e/` (recipe = the 12-15 share's split.py).
+- Saga .83's keyboard is CleverKeys, not Gboard (a CleverKeys session read it back 2026-12-19; docs fixed 58675b4e).
+  That session runs keyboard resize tests there: never change keyboard settings on .83.
 - COAST-06: 1.26.70 draw lag 3.05 (Saga 18b) = unchanged, so the 18a grazing is NOT lag: next
   `TODO(body-lag-2662)` and a phase-H probe with the train running.
 - `TODO(slow-31141)`: the 31141 re-lay test's export is 438 of 450 s (re-lays 11 s); limit 20 min.
