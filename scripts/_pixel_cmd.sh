@@ -41,10 +41,11 @@ fi
 if $is_saga; then
   # Bulk input drops/reorders characters on Saga. Clear the existing field,
   # insert the slash key event to establish the editor state, then
-  # type the body one character at a time; `input text '/'` is ignored by the
-  # current Gboard.
+  # type the body one character at a time; `input text '/'` was ignored by the
+  # keyboard (2026-10-05, recorded as Gboard without reading the IME back; the
+  # Saga .83's keyboard is CleverKeys as of 2026-12-19).
   body="${command#/}"
-  # Saga's Gboard ignores injected Ctrl+A in an already-focused field. Move to
+  # The Saga's keyboard ignored injected Ctrl+A in an already-focused field. Move to
   # the end and clear up to 512 characters in one `input` process instead of
   # relying on the cursor position or a short fixed window.
   clear_keys=(123)

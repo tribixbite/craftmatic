@@ -453,9 +453,13 @@ removed. So before testing Place in a world that keeps fixtures:
 
 ### Saga input
 
-- **Clearing the chat field.** Saga's Gboard ignores an injected Ctrl+A in an
-  already-focused Minecraft field, and a bulk `input text` drops or reorders
-  characters. `scripts/_pixel_cmd.sh` (via `_saga_chat.sh`) sends MOVE_END
+- **Clearing the chat field.** On the Saga an injected Ctrl+A is ignored in an
+  already-focused Minecraft field, and a bulk `input text` dropped or reordered
+  characters (2026-10-05; the keyboard was recorded as Gboard but never read
+  back). The keyboard on the Saga O1N1XT412200373 (.83) is CleverKeys
+  (`tribixbite.cleverkeys/.CleverKeysService`, read back 2026-12-19); whether
+  bulk input also breaks on it is unmeasured. Each `input text` is one commit,
+  and Minecraft restarts input after every one, which redraws the keyboard. `scripts/_pixel_cmd.sh` (via `_saga_chat.sh`) sends MOVE_END
   plus 512 DEL in ONE `input keyevent` process, waits ~5 s for the key queue
   to drain (sooner, the first characters are lost: "function" became "on"),
   then types `/` as a key event and the body one character at a time. Test a
