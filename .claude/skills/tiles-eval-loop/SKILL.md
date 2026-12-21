@@ -1,3 +1,8 @@
+---
+name: tiles-eval-loop
+description: "Use after any change to the craftmatic tiles voxelization pipeline (voxelize-glb.ts, mesh-filter.ts, tile-capture.ts, tiles.ts, voxelizer.ts): the re-voxelize, render and VLM scoring loop."
+---
+
 # Tiles Voxelization Eval Loop
 
 ## Purpose

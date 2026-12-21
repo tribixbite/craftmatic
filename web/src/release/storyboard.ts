@@ -128,7 +128,7 @@ export function validateStoryboard(board: unknown): string[] {
 /**
  * The shot section of a device-round brief: one entry per DEVICE shot (offline
  * shots are rendered on this PC and never reach a phone), in storyboard order.
- * Hand this text to `.claude/skills/bedrock-device-round.md`; nothing here runs a device.
+ * Hand this text to `.claude/skills/bedrock-device-round/SKILL.md`; nothing here runs a device.
  */
 export function renderShotBrief(board: Storyboard): string {
   const device = board.shots.filter(s => s.source === 'device');

@@ -973,7 +973,7 @@ CI has no LDraw library, so corpus-gated tests skip there (`test/playable-golden
 - It never touches the user's Minecraft client or worlds.
 
 ### 8.7 Device rounds (later, with the user's approval)
-- Pixel and Saga rounds follow `.claude/skills/bedrock-device-round.md`. This plan schedules none.
+- Pixel and Saga rounds follow `.claude/skills/bedrock-device-round/SKILL.md`. This plan schedules none.
 - Ledger rows stay `DONE-OFFLINE` until a device round (REQUIREMENTS rule 2).
 
 ### 8.8 Real user inputs (local only)
