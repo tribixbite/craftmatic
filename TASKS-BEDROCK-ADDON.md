@@ -130,8 +130,8 @@ Increments 1-6 DONE (section 7 of the doc): `worldDigest`, the layer gate, `save
 moved only by journals, equal digest every tick at 0/2/5 ticks delay and 10 % loss, `test/sim-net.test.ts`).
 Increments 6-8 DONE: own-player prediction; the walker plays as a `GameClient`; the Bun world server
 (`bun scripts/world-server.ts <pack> --port=7070 --digests`, two socket clients proved in `test/sim-ws.test.ts`; doc
-section 7). Next: the walker's "join a server" mode with interpolation; then `TODO(sim-piece-groups)` (SIM-06: a
-group index per set, a prototype on 10261's track).
+section 7). Increments 9-11 DONE too (join a server with interpolation, the piece-group index, the snap judge);
+next `TODO(sim-piece-groups-lift-chunks)` (doc increment 11: pin the grain plan + per-part cube provenance).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
 The user (2026-11-24): add 21065, 11388, 11377 and 6167 (corrected to 10316 Rivendell on 2026-11-25) to the favourites, audit, upgrade their exports, simulate,
