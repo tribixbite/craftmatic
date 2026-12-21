@@ -54,8 +54,11 @@ Parallel agents append ONE section each at the end of this file.
 - FID-07 merged (7ab544cc + 4957028c): top stud-group primitives (`stug-*`) are drawn studs now; 79,616 studs the
   favourites lacked (3010 / 3622 bricks, 3958, baseplates; table `output/stud-groups-2026-12-19/impact.md` in the
   agent worktree). Measured on 60380 / 76269 / 21065 / 11377: no budget crossed; sets at their budget pay in detail
-  (studs 4 -> 3 facets, +75-183 coarsened placements). Already failing BEFORE it: every pack's block permutations
-  14,080 / 10,000 and 76269's resident cuboids (66,908 / 60,000) in `_marketplace_budget.ts --static-only`. Not yet:
+  (studs 4 -> 3 facets, +75-183 coarsened placements). `_marketplace_budget.ts` FAILs every favourite (re-read
+  2026-12-20): that gate is the STORE tier and these are dev packs. Permutations 14,080 / 10,000 are the dev profile's
+  `lo`/`hi` collider states, kept on purpose (respelling invalidates placed colliders in the user's worlds; the store
+  profile `release/prepare.ts` ships `compactColliderStates`, 7,920, NOT device-proven); resident cuboids are over the
+  store's 60,000 on big sets generally (76269 66,908, 10261 92,533). Not a defect of a replica pack. Not yet:
   `TODO(stud-variants)` (Duplo, Scala, stud26, electric), 10303 / 11388 not rebuilt, no phone look. The brickgen
   budget estimate now costs a slope / arch at its measured compiled body (`vocab/body-cost.ts`): it had read 4x low.
 - SENT 2026-12-20 (replaces the 12-15 share): all 45 favourites (11389 now in) at 58675b4e with face art + the
