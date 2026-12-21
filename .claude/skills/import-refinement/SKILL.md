@@ -1,3 +1,8 @@
+---
+name: import-refinement
+description: "Use when improving the craftmatic address-to-structure import pipeline: accuracy, data sources, property data conversion, pipeline bugs, or CLI address generation."
+---
+
 # Import Pipeline Refinement Skill
 
 Maintains the address-to-structure import pipeline.

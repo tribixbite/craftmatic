@@ -1,3 +1,8 @@
+---
+name: qa-orchestrator
+description: "Use when the user says /qa or asks to continue quality-assessment work on the craftmatic generators; resumes from output/qa-state.md."
+---
+
 # QA Orchestrator Skill
 
 Manages the craftmatic generator quality assessment pipeline. Survives context compaction by reading state from the tracking file.

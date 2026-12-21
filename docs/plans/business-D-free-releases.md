@@ -574,7 +574,7 @@ description for link previews, and no generated HTML is committed.
 
 **Capture plan.**
 - **In-game shots are device captures,** taken only through the existing device-round process
-  (`.claude/skills/bedrock-device-round.md`: build from a commit, sim gates, brief, a Sonnet adb subagent, record).
+  (`.claude/skills/bedrock-device-round/SKILL.md`: build from a commit, sim gates, brief, a Sonnet adb subagent, record).
   This planner touches no phone, and the Minecraft client on this PC is the user's. The storyboard JSON gives each
   shot's pack sha256, wand size, position, camera mode and duration, so the round's brief can be generated from it.
   `screenrecord` on the device is limited to 180 s per clip.

@@ -1,3 +1,8 @@
+---
+name: lego-pipeline-qa
+description: "Use when validating the craftmatic LEGO tab (load, render, voxelize, export), stress-testing the renderer, or deploying and verifying a change on prod."
+---
+
 # LEGO Pipeline QA + Deploy Skill
 
 Reproducible flow for validating the LEGO render/export pipeline and shipping

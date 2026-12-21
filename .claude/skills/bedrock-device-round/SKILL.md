@@ -1,3 +1,8 @@
+---
+name: bedrock-device-round
+description: "Use when a craftmatic Bedrock add-on change has to be proven on a phone (treads, colliders, carve, doors, seats, cameras, vehicles), or for the tracker's \"NEXT ON A PHONE\" line: the order of work for one device round."
+---
+
 # Bedrock Device Round Skill
 
 The recipe for one phone round of the Bedrock add-on work (Pixel 8 Pro, Saga): from a committed tree to a report

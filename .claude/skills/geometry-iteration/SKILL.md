@@ -1,3 +1,8 @@
+---
+name: geometry-iteration
+description: "Use when craftmatic buildings fail on geometry defects (massing, footprint, height_truncated, proportions): the re-voxelize and grade loop with iterate-grade.ts."
+---
+
 # Geometry/Massing Iteration Loop
 
 ## Purpose
