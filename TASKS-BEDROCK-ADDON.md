@@ -73,8 +73,8 @@ Parallel agents append ONE section each at the end of this file.
   REJECTED by eye (`output/rejected-face-art-1207/README.txt`, `TODO(face-art-skin)`), 2658's photo 404.
 - Saga .83's keyboard is CleverKeys, not Gboard (a CleverKeys session read it back 2026-12-19; docs fixed 58675b4e).
   That session runs keyboard resize tests there: never change keyboard settings on .83.
-- COAST-06: 1.26.70 draw lag 3.05 (Saga 18b) = unchanged, so the 18a grazing is NOT lag: next
-  `TODO(body-lag-2662)` and a phase-H probe with the train running.
+- COAST-06 on 1.26.70 (Saga 18a/18b, re-read 2026-12-20): NO regression. Draw lag 3.05 = 1.26.62's; 18a's "body of the car ahead fills the view" is the posed-rider hide (783e1cc4), the same picture as Pixel 20e's PASS.
+  Still open: `TODO(body-lag-2662)` (unmeasured, nothing on a device points at it now) and the user's own ride verdict.
 - `TODO(slow-31141)`: the 31141 re-lay test's export is 438 of 450 s (re-lays 11 s); limit 20 min.
 - Suite at 4957028c: 335 files passed; the exit 1 is vitest's "Timeout calling onTaskUpdate"
   (CLAUDE.md), not a test.
@@ -88,15 +88,13 @@ Parallel agents append ONE section each at the end of this file.
   restored to the pre-round file, which names old uuids (redeploy before the next round there). Deleting per file by
   a device loop runs ~46 files/s: use `xargs -n 200 rm -f --` over the saved list.
 
-### 2026-12-18: round 18a - Saga done (coaster camera REGRESSED on 1.26.70), Pixel blocked (locked, no Minecraft)
+### 2026-12-18: round 18a - Saga done (coaster camera as designed on 1.26.70, re-read 12-20), Pixel blocked (locked, no Minecraft)
 Briefs `output/device-round-2026-12-18a/brief-{saga,pixel}.md`.
 - Saga O1N1XT412200373 (Minecraft 1.26.70.3, world 925 bindings restored byte-equal, checked in; `saga/notes.md`):
   - Nimbus left by 16a removed (1 killed; `execute as @e[type=craftmatic:dragonball_11390_cloud_ride_car,r=100] run kill @s`).
-  - COAST-06 FAIL: 10303 car 2, both laps - from the drop through both loops the BODY of the car AHEAD fills the
-    view ~5 s, its pink rider out of sight (frames/k1-l1-8fps-01.jpg, verified). 1.26.62 (19e) showed it ~0.6 s. The
-    client now draws the train EARLIER than the planned 3 ticks. NEXT: measure the 1.26.70 lag (camprobe pack +
-    marker runs as rounds 19c-20e, Saga AND Pixel once the Pixel has Minecraft), then a `clientTimings` row or a new
-    default; the fingerprint cannot see a version (CLAUDE.md camera gotcha).
+  - COAST-06: 10303 car 2, both laps - through the drop and loops the car ahead's BODY in view with its rider hidden
+    (~5 s). The round called it a regression against 19e; 19e predates the property hide (783e1cc4) and Pixel 20e
+    shows the same picture as its PASS, so it is the design (re-read 2026-12-20; draw lag 3.05 in 18b).
   - 11388 Doors 4 and 6 PASS in Survival from the street (walk up the steps 1.12 high, tap opens, tap closes;
     shots/door-*.jpg, d6-*.jpg). Door 5 not tested (teleport landed inside).
   - The world binds the OLD pack uuids again (restored bindings): redeploy before the next 925 round. Slot 2 holds a
