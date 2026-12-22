@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { analyseOrphans, BEDROCK_UNITS_PER_LDU, compileLdrawEntityGeometry, cullHiddenCuboids, cullHiddenCuboidsWithinBudget, CULL_CELL_LADDER, CULL_GRID_CELL_BUDGET, detachedClusters, eulerZYX, ldrawToRenderRotation, levelModel, mergeAlignedCuboids, snapSignedPermutation } from '../web/src/engine/ldraw-entity-compiler.js';
 import { createPartGeometryProvider } from '../web/src/engine/ldraw-part-geometry.js';
+import { createPrototypeCache, type GrainPlan } from '../web/src/engine/ldraw-part-prototype.js';
 import { LDRAW_COLOR_RGB } from '../web/src/engine/ldraw-colors.js';
 import { interactiveRig } from '../web/src/engine/bedrock-interactives.js';
 import type { CompiledMesh } from '../web/src/engine/ldraw-entity-compiler.js';
@@ -740,6 +741,47 @@ describe('the cuboid budget is spent per part', () => {
     expect(pinned.diagnostics.studCubeCount).toBe(free.diagnostics.studCubeCount);
     expect(pinned.diagnostics.studsOmitted ?? 0).toBe(0);
     expect(pinned.warnings.some(w => /12 placements of 1 pinned part kept at 2 LDU/.test(w))).toBe(true);
+  });
+
+  it('re-compiles with a pinned grain plan and a shared prototype cache: same output, no re-planning (SIM-06 lift)', async () => {
+    // SIM-06 / D18: a lift re-compiles the shell without the lifted group. Planned afresh the freed budget is
+    // re-spent and parts far from the lift change grain; with the first compile's plan they keep it.
+    const quality = { microcellLdu: 2, maxModelCubes: 200, maxPartCubes: 4096 };
+    const cache = createPrototypeCache();
+    let first: GrainPlan | undefined;
+    const whole = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality, prototypeCache: cache, onGrainPlan: p => { first = p; } });
+    expect(first!.grains.size).toBe(2);
+    expect(whole.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(4);
+    // Fed back its own plan, the compile ships the same geometry and compiles no prototype.
+    const prototypes = cache.size;
+    let reported: GrainPlan | undefined;
+    const again = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality, prototypeCache: cache, grainPlan: first, onGrainPlan: p => { reported = p; } });
+    expect(JSON.stringify(again.value)).toBe(JSON.stringify(whole.value));
+    expect(again.warnings).toEqual(whole.warnings);
+    expect(reported).toBe(first);
+    expect(cache.size).toBe(prototypes);
+    expect(again.diagnostics.prototypeCacheHits).toBeGreaterThan(0);
+    // Lift the brick row: planned afresh, the slopes take back the freed budget; pinned, they keep 4 LDU.
+    const slopes = model().filter(b => b.part === '3040b.dat');
+    const fresh = await compileLdrawEntityGeometry('t', 'car', slopes, { partGeometry: provider(), facing: '+z', quality });
+    const lifted = await compileLdrawEntityGeometry('t', 'car', slopes, { partGeometry: provider(), facing: '+z', quality, prototypeCache: cache, grainPlan: first });
+    expect(fresh.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(2);
+    expect(lifted.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(4);
+    expect(cache.size).toBe(prototypes);
+  });
+
+  it('keeps the frame of the first compile when given its origin and lift (SIM-06 lift)', async () => {
+    // Lifting the brick row shrinks the model's bounds: the automatic origin follows them, and every remaining cube
+    // (and every lattice chunk a shell splits into) would move with it. Pinned, the slopes stay where they were.
+    const quality = { microcellLdu: 2, maxModelCubes: 200, maxPartCubes: 4096 };
+    const opts = { partGeometry: provider(), facing: '+z' as const, quality, originAboveModel: true };
+    const whole = await compileLdrawEntityGeometry('t', 'car', model(), opts);
+    const slopes = model().filter(b => b.part === '3040b.dat');
+    const free = await compileLdrawEntityGeometry('t', 'car', slopes, opts);
+    const pinned = await compileLdrawEntityGeometry('t', 'car', slopes, { ...opts, originLdu: whole.originLdu, originLiftBlocks: whole.originLiftBlocks + 3 });
+    expect(free.originLdu).not.toEqual(whole.originLdu);
+    expect(pinned.originLdu.map(v => Math.round(v * 1e6) / 1e6)).toEqual(whole.originLdu.map(v => Math.round(v * 1e6) / 1e6));
+    expect(pinned.originLiftBlocks).toBe(whole.originLiftBlocks + 3);
   });
 
   it('says plainly when the budget cannot be met even at the coarsest cell', async () => {

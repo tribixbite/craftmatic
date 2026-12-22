@@ -728,10 +728,10 @@ snapped into a new build. Decisions:
 - **D20: a built creation is a new source.** Its parts list is written as an LDraw MPD (each group a section),
   so the exporter, the viewer, the Bedrock pack and the judge all read it as they read any set.
 
-Measured (increment 11): there is no per-chunk path today. A lift is a WHOLE shell re-compile - 49-67 s on
-10261's 4,209 parts - and it re-cubes every lattice chunk, not the ones the group touched, because the grain plan is
-global (removing one track piece took the coarsened moulds from 162 to 159). D18's per-chunk re-compile needs the
-first compile's grain plan pinned (`TODO(sim-piece-groups-lift-chunks)`); re-laying the colliders is cheap (0.5 s).
+Measured (increment 11): a lift was a WHOLE shell re-compile - 49-67 s on 10261's 4,209 parts - re-cubing every
+lattice chunk, because the grain plan is global. Increment 12 made it per chunk (`web/src/engine/shell-lift.ts`):
+8.7 s for a track piece or a 1,929-part coaster end, only the chunks that draw differently replaced. Re-laying the
+colliders is cheap (0.5 s).
 The group index (increment 10), the snap judge, the carry intents and the creation MPD (increment 11) are built;
 the DBIX converter keeps the LXFML sub-builds as MPD sections (`TODO(sim-piece-groups-dbix)`, increment 10's census).
 
@@ -1236,7 +1236,7 @@ every placement as the shell input, balanced shell quality, track grain pinned a
   the 4,209 and took 57.9 s / 47.5 s - 10261's lattice cells are large against the model, and the compile cost is
   per part. So a per-chunk D18 needs (a) the first compile's grain plan PINNED for the re-compile (else neighbours
   change grain) and (b) a per-part cube provenance through the cull and merge, so a chunk is re-made from its own
-  parts. `TODO(sim-piece-groups-lift-chunks)`. Re-laying colliders over the rest is already cheap (0.5 s).
+  parts. Done in increment 12 (below). Re-laying colliders over the rest is already cheap (0.5 s).
 - The simulator side is cheap: a build site over 10261 (24,577 connectors, 15,091 already taken) builds in 0.2 s; a
   lift 0.1-0.2 s; a snap judgement 3-100 ms warm, up to 0.4 s the first time a mould's volume is compiled.
 
@@ -1278,10 +1278,45 @@ Tests: `test/sim-piece-snap.test.ts` (connectors incl. stud groups, the lattice,
 no-connectors / occupied studs, the home rule, the carry journal, the MPD round trip, 10261), `test/oriented-box.test.ts`
 (SAT), `test/connectivity-audit.test.ts` unchanged and passing.
 
-Not done: the per-chunk shell re-compile and any re-draw after a lift (above); lifting again after a snap (part
+Not done: any re-draw after a lift (the per-chunk re-compile is increment 12); lifting again after a snap (part
 indices are the source's, `TODO(sim-piece-groups-lift-after-snap)`); anti-studs read from the part (tubes, `stug3-`/
 `stug4-` underside groups) instead of derived; oriented volumes are exact but a part with no
 geometry is still its box; the play client's build loop (P4).
+
+### Increment 12 - the per-chunk lift (SIM-06, D18)
+
+**DONE 2026-12-21.** `openShellForLifts` / `liftFromShell` (`web/src/engine/shell-lift.ts`, engine: the shell compiler
+is the app's) keep a placed shell's compile state as plain data and re-make only the lattice chunks a lift changes.
+Where the time went (`bun --cpu-prof-md` on 10261, ~60 s a compile): ~30 s compiling part prototypes (per mould,
+thrown away after each compile), ~20 s the whole-shell coplanar separation, ~7 s the grain planner. So a lift:
+1. **Pins the first compile's grain plan** (`grainPlan`, reported by `onGrainPlan`): no other part changes grain
+   (one track piece lifted re-cubed 7 of 16 chunks planned afresh, 1 pinned) and the draft and planner are skipped.
+2. **Keeps its prototype cache** (`prototypeCache`): no mould is compiled again. Pure cache; output unchanged.
+3. **Pins its frame** (`originLdu`, new `originLiftBlocks`): lifting the coaster end moved the automatic origin 260 LDU
+   and every remaining chunk's cubes with it.
+4. **Skips the whole-shell coplanar pass** (`separateCoplanar: false`), splits, and compares each chunk by what it
+   DRAWS (`shellChunkDrawnSignature`: root offset, colour and drawn corners of every cube, sorted) with the
+   unseparated compile of the shell before the lift. The geometry JSON is no such measure: meshes of 1,024 cubes per
+   colour and `r<brickIndex>` bone names shift for any removed brick (JSON differed in 16 of 16 chunks, the drawing in
+   1). A chunk that draws differently is re-made and separated ALONE against the shipped faces of the chunks near it
+   (`separateCoplanarAgainst`, as the pack's cross-entity pass separates a door); every other chunk stays as shipped.
+   A boundary pair is resolved by pushing the re-made chunk's face where the whole-entity rule would push the
+   smaller face: the plane is separated either way, by the same push.
+Measured (`bun scripts/_piece_group_lift_cost.ts`, `output/piece-group-lift-2026-12-21d/`, other load on the PC):
+
+| lift | fresh whole re-compile | pinned whole re-compile | per chunk (compile / split + diff / separate) | chunks | against the pinned whole re-compile |
+|---|---|---|---|---|---|
+| 26559 track piece (1 part) | 58.6 s | 23.3 s | 8.7 s (1.5 / 2.7 / 4.5) | 3 re-made | identical |
+| coasterend2 (1,929 parts) | 49.2 s | 10.9 s | 8.7 s (0.9 / 1.1 / 6.8) | 10 re-made, 6 emptied | 35 of ~25,700 cubes in 5 chunks pushed the other way at a boundary (<= 0.16 units), 0 pairs left |
+
+Opening a shell for lifts costs its compile plus one unseparated pinned compile (34 s warm on 10261).
+Tests: `test/shell-lift.test.ts` (a 120-brick row in several chunks with a sunk tile: one chunk re-made and separated,
+the others byte-identical, every chunk drawing what the pinned whole re-compile draws; an emptied chunk dropped and a
+second lift from the returned state), `test/ldraw-entity-compiler.test.ts` (a plan fed back gives the same geometry
+and compiles no prototype; a pinned plan keeps a lifted model's grains; a pinned frame).
+Not yet: the world's lift intent and the re-draw on clients (`TODO(sim-piece-groups-carry)`); the separation step is
+now the largest share (4.5-6.8 s: the neighbours' faces are re-read per re-made chunk) and the split re-reads every
+chunk (`TODO(sim-lift-speed)`); a lift after a snap (`TODO(sim-piece-groups-lift-after-snap)`).
 
 ## 8. Open questions for the user
 

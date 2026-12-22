@@ -11,6 +11,12 @@
  *    many chunks the group's own part boxes reach - a whole re-compile can change chunks far from the lift (the grain
  *    plan and the hidden-face cull are global, the origin follows the model's bounds);
  *  - the collider grid laid over the remaining part boxes;
+ *  - the same lift re-compiled the way the simulator will (SIM-06 lift, 2026-12-21): the first compile's grain plan
+ *    PINNED (`grainPlan`), its prototype cache kept (`prototypeCache`) and its frame kept (`originLdu`,
+ *    `originLiftBlocks`), so no mould is compiled again, no other part changes grain and no chunk's cubes move;
+ *  - the per-chunk lift (`shell-lift.ts`, increment 12): the pinned compile without its coplanar pass, only the
+ *    chunks that draw differently re-made and separated against their neighbours, judged chunk by chunk against the
+ *    pinned whole re-compile above;
  *  - a LOCAL re-compile estimate: only the bricks within one lattice cell (13 blocks) of the group's bounds, i.e. what
  *    a per-chunk path would have to compile at least. It is a cost floor, not a correct result (the grain plan of a
  *    partial compile is not the whole shell's).
@@ -27,6 +33,8 @@ import { setLDrawMirror, setLDrawRoot } from '../web/src/engine/ldraw-geometry.t
 import { parseLDrawDocument, type ParsedBrick } from '../web/src/engine/ldraw-parser.ts';
 import { createPartGeometryProvider } from '../web/src/engine/ldraw-part-geometry.ts';
 import { compileLdrawEntityGeometry, placementWorldBox, type CompiledLdrawGeometry } from '../web/src/engine/ldraw-entity-compiler.ts';
+import { createPrototypeCache, type GrainPlan, type PrototypeCache } from '../web/src/engine/ldraw-part-prototype.ts';
+import { liftFromShell, openShellForLifts, shellChunkDrawnSignature } from '../web/src/engine/shell-lift.ts';
 import {
   LEGO_SHELL_QUALITY, SHELL_FRAME, STATIC_SHELL_CELL_BLOCKS, buildColliderGrid, shellLatticeFor, splitStaticShell, type StaticShellChunk,
 } from '../web/src/engine/bedrock-building-shell.ts';
@@ -68,14 +76,22 @@ const chosen: PieceGroup[] = (() => {
   return [track, end];
 })();
 
+/** How a compile is run: cold (a fresh prototype cache, its own plan) or as a lift (a kept cache, a pinned plan). */
+interface CompileMode { cache?: PrototypeCache; plan?: GrainPlan; onPlan?: (plan: GrainPlan) => void; origin?: { ldu: number[]; liftBlocks: number } }
+
 /** The shell compile exactly as `compileStaticProp` runs it for a shell at 100 % (balanced quality). */
-const compileShell = (bricks: ParsedBrick[]): Promise<CompiledLdrawGeometry> => compileLdrawEntityGeometry('lift_shell', 'prop', bricks, {
+const shellOptions = {
   frame: [...SHELL_FRAME], wholeModel: true, partGeometry: provider, quality: LEGO_SHELL_QUALITY.balanced,
   pinGrain: { ldu: 2, parts: isTrackPart }, originAboveModel: true,
+};
+const compileShell = (bricks: ParsedBrick[], mode: CompileMode = {}): Promise<CompiledLdrawGeometry> => compileLdrawEntityGeometry('lift_shell', 'prop', bricks, {
+  ...shellOptions,
+  ...(mode.cache ? { prototypeCache: mode.cache } : {}), ...(mode.plan ? { grainPlan: mode.plan } : {}), ...(mode.onPlan ? { onGrainPlan: mode.onPlan } : {}),
+  ...(mode.origin ? { originLdu: mode.origin.ldu as [number, number, number], originLiftBlocks: mode.origin.liftBlocks } : {}),
 });
 
-/** A chunk's signatures: its offset (where its root sits) and its geometry JSON (what it draws, root-relative). */
-const signature = (c: StaticShellChunk): { offset: string; cubes: string } => ({ offset: JSON.stringify(c.offsetBlocks), cubes: JSON.stringify(c.geo.value) });
+/** A chunk's signatures: its offset (where its root sits), what it draws, and its geometry JSON (root-relative). */
+const signature = (c: StaticShellChunk): { offset: string; cubes: string; json: string } => ({ offset: JSON.stringify(c.offsetBlocks), cubes: shellChunkDrawnSignature(c), json: JSON.stringify(c.geo.value) });
 type Signature = ReturnType<typeof signature>;
 
 /** The scene frame and grid holding every brick's box (the voxelizer's frame shape: x, -y, -z per block). */
@@ -93,11 +109,11 @@ const lattice = shellLatticeFor({});
 const { frame, grid } = frameFor(doc.bricks);
 
 /** Compile + split + lay colliders for one brick list; the best of REPEAT runs per stage. */
-async function stage(bricks: ParsedBrick[]): Promise<{ stage: Stage; chunks: Map<string, Signature> }> {
+async function stage(bricks: ParsedBrick[], mode: () => CompileMode = () => ({})): Promise<{ stage: Stage; chunks: Map<string, Signature> }> {
   let best: Stage | undefined, chunks = new Map<string, Signature>();
   for (let r = 0; r < REPEAT; r++) {
     let s = performance.now();
-    const geo = await compileShell(bricks);
+    const geo = await compileShell(bricks, mode());
     const compileMs = performance.now() - s;
     s = performance.now();
     const split = splitStaticShell('lift_shell', geo, lattice);
@@ -118,19 +134,43 @@ async function stage(bricks: ParsedBrick[]): Promise<{ stage: Stage; chunks: Map
 
 const round = (v: number): number => Math.round(v);
 console.log(`${FILE}: ${doc.bricks.length} parts; meshes ${round(meshMs)} ms, index ${round(indexMs)} ms (${groups.length} groups)`);
-const base = await stage([...doc.bricks]);
+// The whole shell, cold every run; the LAST run's cache and plan are what the pinned lifts start from.
+let kept: { cache: PrototypeCache; plan?: GrainPlan } = { cache: createPrototypeCache() };
+const base = await stage([...doc.bricks], () => { const cache = createPrototypeCache(); kept = { cache }; return { cache, onPlan: p => { kept.plan = p; } }; });
 console.log(`whole shell (coarsened parts ${base.stage.partsCoarsened}, placements ${base.stage.placementsCoarsened}): compile ${round(base.stage.compileMs)} ms, split ${round(base.stage.splitMs)} ms, colliders ${round(base.stage.colliderMs)} ms; ${base.stage.chunks} chunks, ${base.stage.cubes} cubes, ${base.stage.colliders} collider cells`);
+
+// The per-chunk path (shell-lift.ts): opened once from the kept prototype cache (its own plan, the same as `base`'s),
+// every lift below starts from this same state.
+let t0 = performance.now();
+const shell = await openShellForLifts('lift_shell', 'prop', doc.bricks, { ...shellOptions, prototypeCache: kept.cache }, lattice);
+const openMs = performance.now() - t0;
+console.log(`opened for lifts in ${round(openMs)} ms (warm cache; shipped compile + unseparated compile, split)`);
 
 const rows = [];
 for (const g of chosen) {
   const lifted = new Set(g.partIndices);
   const rest = doc.bricks.filter((_, i) => !lifted.has(i));
   const after = await stage(rest);
-  const kept = [...base.chunks].filter(([id]) => after.chunks.has(id));
-  const changed = kept.filter(([id, sig]) => after.chunks.get(id)!.offset !== sig.offset || after.chunks.get(id)!.cubes !== sig.cubes).length;
+  const pinned = await stage(rest, () => ({ cache: kept.cache, plan: kept.plan!, origin: { ldu: base.stage.originLdu, liftBlocks: base.stage.originLiftBlocks } }));
+  const pinnedKept = [...base.chunks].filter(([id]) => pinned.chunks.has(id));
+  const pinnedChanged = pinnedKept.filter(([id, sig]) => pinned.chunks.get(id)!.offset !== sig.offset || pinned.chunks.get(id)!.cubes !== sig.cubes).length;
+  const pinnedJsonChanged = pinnedKept.filter(([id, sig]) => pinned.chunks.get(id)!.json !== sig.json).length;
+  const jsonChanged = [...base.chunks].filter(([id, sig]) => after.chunks.has(id) && after.chunks.get(id)!.json !== sig.json).length;
+  const pinnedRemoved = [...base.chunks.keys()].filter(id => !pinned.chunks.has(id)).length;
+  // The per-chunk lift, judged chunk by chunk against the pinned whole re-compile (the same plan and frame, its own
+  // whole-shell coplanar pass): a chunk "differs" if it draws other cubes from its root.
+  t0 = performance.now();
+  const chunked = await liftFromShell(shell.state, rest);
+  const chunkedMs = performance.now() - t0;
+  const chunkIds = new Set([...chunked.state.chunks.keys(), ...pinned.chunks.keys()]);
+  const chunkedDiffer = [...chunkIds].filter(id => chunked.state.chunks.get(id) === undefined || pinned.chunks.get(id) === undefined
+    || shellChunkDrawnSignature(chunked.state.chunks.get(id)!) !== pinned.chunks.get(id)!.cubes);
+  const pairsLeft = Object.values(chunked.coplanar).reduce((n, r) => n + r.pairsLeft, 0);
+  const keptChunks = [...base.chunks].filter(([id]) => after.chunks.has(id));
+  const changed = keptChunks.filter(([id, sig]) => after.chunks.get(id)!.offset !== sig.offset || after.chunks.get(id)!.cubes !== sig.cubes).length;
   // Moved: the chunk's root moved (the shell's origin follows the model's bounds). Re-cubed: same root, other cubes.
-  const moved = kept.filter(([id, sig]) => after.chunks.get(id)!.offset !== sig.offset).length;
-  const recubed = kept.filter(([id, sig]) => after.chunks.get(id)!.offset === sig.offset && after.chunks.get(id)!.cubes !== sig.cubes).length;
+  const moved = keptChunks.filter(([id, sig]) => after.chunks.get(id)!.offset !== sig.offset).length;
+  const recubed = keptChunks.filter(([id, sig]) => after.chunks.get(id)!.offset === sig.offset && after.chunks.get(id)!.cubes !== sig.cubes).length;
   const removed = [...base.chunks.keys()].filter(id => !after.chunks.has(id)).length;
   const added = [...after.chunks.keys()].filter(id => !base.chunks.has(id)).length;
   // The group's own reach: lattice cells (in blocks, LDraw axes) its part boxes span, plus one cell of margin.
@@ -149,12 +189,16 @@ for (const g of chosen) {
   const localMs = performance.now() - s;
   const row = {
     group: g.label, kind: g.source.kind, parts: g.partCount, ...after.stage,
-    chunksChanged: changed, chunksMoved: moved, chunksRecubed: recubed, chunksRemoved: removed, chunksAdded: added, cellsSpannedByGroup: cellsSpanned,
+    chunksChanged: changed, chunksJsonChanged: jsonChanged, chunksMoved: moved, chunksRecubed: recubed, chunksRemoved: removed, chunksAdded: added, cellsSpannedByGroup: cellsSpanned,
     cubesDelta: after.stage.cubes - base.stage.cubes, collidersDelta: after.stage.colliders - base.stage.colliders,
     localBricks: near.length, localCompileMs: localMs,
+    chunked: { totalMs: chunkedMs, ...chunked.timings, changed: chunked.changed.length, removed: chunked.removed.length, added: chunked.added.length, differFromWhole: chunkedDiffer, pairsLeft },
+    pinned: { compileMs: pinned.stage.compileMs, splitMs: pinned.stage.splitMs, colliderMs: pinned.stage.colliderMs, chunksChanged: pinnedChanged, chunksJsonChanged: pinnedJsonChanged, chunksRemoved: pinnedRemoved, cubes: pinned.stage.cubes, partsCoarsened: pinned.stage.partsCoarsened, originLdu: pinned.stage.originLdu, originLiftBlocks: pinned.stage.originLiftBlocks },
   };
   rows.push(row);
-  console.log(`lift ${g.label} (${g.source.kind}, ${g.partCount} parts): compile ${round(row.compileMs)} ms + split ${round(row.splitMs)} + colliders ${round(row.colliderMs)}; chunks changed ${changed} (root moved ${moved}, re-cubed in place ${recubed}) / removed ${removed} / added ${added} of ${base.stage.chunks} (group spans ${cellsSpanned} cells); origin ${base.stage.originLdu.join(',')} -> ${after.stage.originLdu.join(',')}, coarsened parts ${base.stage.partsCoarsened} -> ${after.stage.partsCoarsened}; cubes ${row.cubesDelta}, colliders ${row.collidersDelta}; local re-compile of ${near.length} bricks ${round(localMs)} ms`);
+  console.log(`lift ${g.label} (${g.source.kind}, ${g.partCount} parts): compile ${round(row.compileMs)} ms + split ${round(row.splitMs)} + colliders ${round(row.colliderMs)}; chunks drawing differently ${changed} (JSON differs ${jsonChanged}; root moved ${moved}, re-cubed in place ${recubed}) / removed ${removed} / added ${added} of ${base.stage.chunks} (group spans ${cellsSpanned} cells); origin ${base.stage.originLdu.join(',')} -> ${after.stage.originLdu.join(',')}, coarsened parts ${base.stage.partsCoarsened} -> ${after.stage.partsCoarsened}; cubes ${row.cubesDelta}, colliders ${row.collidersDelta}; local re-compile of ${near.length} bricks ${round(localMs)} ms`);
+  console.log(`  per-chunk lift: ${round(chunkedMs)} ms (compile ${round(chunked.timings.compileMs)}, split + diff ${round(chunked.timings.splitMs)}, separate ${round(chunked.timings.separateMs)}); re-made ${chunked.changed.length}, removed ${chunked.removed.length}, added ${chunked.added.length}; chunks drawing other than the pinned whole re-compile: ${chunkedDiffer.length}${chunkedDiffer.length ? ` (${chunkedDiffer.join(', ')})` : ''}; coplanar pairs left ${pairsLeft}`);
+  console.log(`  pinned plan + kept cache: compile ${round(pinned.stage.compileMs)} ms + split ${round(pinned.stage.splitMs)}; chunks drawing differently ${pinnedChanged} (JSON differs ${pinnedJsonChanged}) / removed ${pinnedRemoved}; origin ${pinned.stage.originLdu.join(',')}, lift ${pinned.stage.originLiftBlocks}`);
 }
-writeFileSync(`${OUT}/lift-cost.json`, JSON.stringify({ file: FILE, parts: doc.bricks.length, repeat: REPEAT, meshMs, indexMs, whole: base.stage, lifts: rows }, null, 2));
+writeFileSync(`${OUT}/lift-cost.json`, JSON.stringify({ file: FILE, parts: doc.bricks.length, repeat: REPEAT, meshMs, indexMs, whole: base.stage, openForLiftsMs: openMs, lifts: rows }, null, 2));
 console.log(`wrote ${OUT}/lift-cost.json`);

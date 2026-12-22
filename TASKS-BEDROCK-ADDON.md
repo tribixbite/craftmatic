@@ -48,9 +48,11 @@ Parallel agents append ONE section each at the end of this file.
   2-high wall slide is the designed slide-before-climb (`TODO(car-oblique-kerb)`, open design choice).
 - SIM-06 increment 11 merged (82bf1f98): `sim/adapters/craftmatic/piece-snap.ts` (D19 snap judge, lift / carry /
   cancel on a build site, `creationMpd`), connector rule shared in `viewer/ldraw/connector-match.ts`; lift cost
-  `bun scripts/_piece_group_lift_cost.ts` = a whole shell re-compile today (10261 ~50-67 s, every chunk re-cubed).
-  Next: `TODO(sim-piece-groups-lift-chunks)` (keep the first compile's grain plan + per-cube part ids),
-  `TODO(sim-piece-groups-carry)` (intents on the game protocol), `TODO(sim-piece-groups-lift-after-snap)`.
+  `bun scripts/_piece_group_lift_cost.ts`. Increment 12 (2026-12-21): the per-chunk lift `engine/shell-lift.ts`
+  (pinned plan + cache + frame, no whole-shell coplanar pass, only chunks that DRAW differently re-made): 10261 one
+  track piece or the coaster end 8.7 s (was 49-58 s), `output/piece-group-lift-2026-12-21d/`.
+  Next: `TODO(sim-piece-groups-carry)` (lift / snap intents on the game protocol, re-draw the re-made chunks on the
+  clients), `TODO(sim-lift-speed)` (separation 4.5-6.8 s of the 8.7), `TODO(sim-piece-groups-lift-after-snap)`.
 - FID-07 merged (7ab544cc + 4957028c): top stud-group primitives (`stug-*`) are drawn studs now; 79,616 studs the
   favourites lacked (3010 / 3622 bricks, 3958, baseplates; table `output/stud-groups-2026-12-19/impact.md` in the
   agent worktree). Measured on 60380 / 76269 / 21065 / 11377: no budget crossed; sets at their budget pay in detail
@@ -130,8 +132,8 @@ Increments 1-6 DONE (section 7 of the doc): `worldDigest`, the layer gate, `save
 moved only by journals, equal digest every tick at 0/2/5 ticks delay and 10 % loss, `test/sim-net.test.ts`).
 Increments 6-8 DONE: own-player prediction; the walker plays as a `GameClient`; the Bun world server
 (`bun scripts/world-server.ts <pack> --port=7070 --digests`, two socket clients proved in `test/sim-ws.test.ts`; doc
-section 7). Increments 9-11 DONE too (join a server with interpolation, the piece-group index, the snap judge);
-next `TODO(sim-piece-groups-lift-chunks)` (doc increment 11: pin the grain plan + per-part cube provenance).
+section 7). Increments 9-12 DONE too (join a server with interpolation, the piece-group index, the snap judge, the
+per-chunk lift); next `TODO(sim-piece-groups-carry)` (the lift / snap intents on the game protocol).
 
 ### 2026-11-24/25: four new favourites (PROC-20) - four Pixel rounds done, sim misses being fixed
 The user (2026-11-24): add 21065, 11388, 11377 and 6167 (corrected to 10316 Rivendell on 2026-11-25) to the favourites, audit, upgrade their exports, simulate,
