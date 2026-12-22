@@ -1,27 +1,28 @@
 {
- "generated": "2026-12-15 02:20:00",
+ "generated": "2026-12-21 15:53:19",
  "model_index": {
   "source": "https://craftmatic.click/lego-models-index.json",
   "generated": "2026-12-14",
   "sets": 10214
  },
  "catalog": {
-  "sets": 28905,
-  "buildable": 16803
+  "sets": 28953,
+  "buildable": 16807
  },
  "channels": {
   "dbix_skulist": 1993,
   "omr_sets": 1421
  },
  "sourceless": {
-  "total": 6270,
-  "recent": 550,
+  "total": 6274,
+  "recent": 552,
   "harvestable_dbix": 0,
-  "harvestable_omr": 1,
-  "no_known_channel": 6269
+  "harvestable_omr": 2,
+  "no_known_channel": 6272
  },
  "harvest_dbix": [],
  "harvest_omr": [
+  "30729-1",
   "3605-2"
  ],
  "recent_no_channel": [
@@ -143,7 +144,6 @@
   "2D001185-1 Horse (2026, 47p)",
   "2D001164-1 Police Buggy (2026, 46p)",
   "30722-1 Garden Bunny House (2026, 46p)",
-  "30729-1 Premier Ball (2026, 46p)",
   "42233-3 Dump Truck (2026, 46p)",
   "42233-8 Bulldozer (2026, 46p)",
   "6611593-1 Duck (2026, 46p)",
@@ -224,6 +224,7 @@
   "L0002227-1 Firefighter with Helicopter (2026, 28p)",
   "L0002261-1 Raptor and Volcano (2026, 28p)",
   "6575864-1 Stitch M&T (2026, 27p)",
-  "L0002272-1 Bane in Prison (2026, 27p)"
+  "L0002272-1 Bane in Prison (2026, 27p)",
+  "LCS6301YDE-1 Star Wars: Stories from the Galaxy (2026, 27p)"
  ]
 }
