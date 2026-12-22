@@ -9,6 +9,15 @@ Parallel agents append ONE section each at the end of this file.
 
 ## Start here
 
+### 2026-12-22: round 22a IN FLIGHT (both phones; the user: "Do the phone stuff")
+- Pixel (`output/device-round-2026-12-22a/brief-pixel.md`): FID-07 lone 3010 on a tiny "Stud Check" pack
+  (`stud-check/stud-check.ldr`, built at f69826c2, offline `stud-check/predict.png`) at 100 / 400 %; fps A/B of 11388
+  with stud groups (58675b4e, 61,677 cuboids) vs flat (5cd7264e, 61,535) at three fixed `/camera` views
+  (`_pixel_perf.sh fps`); prediction: no difference past run-to-run spread.
+- Saga (`brief-saga.md`): 10316's 15 figure face sheets + shell sheet on world 925 (reference
+  `predict-10316/faces-sheet.png`); the deploy re-binds 925 to current packs during the round.
+- Results land in `pixel/notes.md` / `saga/notes.md`; VEH-22 sounds still need the user's ear.
+
 ### 2026-12-14: 34 new official sets; 11390 from its official file; round 14a (Saga) in flight
 - Harvest: clego `discovery/refresh_local.py --run` took 34 new DBIX sets (11390, 21373 Downton Abbey, 75457
   Executor, 72306 PlayStation, 76788 Nevermore, ...; list in clego `discovery/dbix_refresh_report.json`), plus
