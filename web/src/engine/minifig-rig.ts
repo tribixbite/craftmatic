@@ -396,10 +396,13 @@ const familyId = (part: string): string => cleanId(part).replace(/^bl_/, '').rep
  * Back Tousled`, `Minifigure, Headgear Hat …` - which `^Minifig\b` never
  * matches (`Minifigure` carries on past the word boundary). 10303's top
  * drop-track rider lost her hair 43753 to the building shell that way
- * (Pixel 8 Pro, 2026-09-21).
+ * (Pixel 8 Pro, 2026-09-21). Studio's own library files also write it
+ * WITHOUT the comma (`Minifigure Cape Cloth, Sides Straight - …`, 1,052 of
+ * its UnOfficial parts): its formed cape 65384c01, read for 11388's flat
+ * 65384 (FIG-10), fell out of its figure as loose debris (2026-12-22).
  */
 export const normaliseFigureDescription = (description: string): string =>
-  description.replace(/^[~=_]+\s*/, '').replace(/^Minifigure,\s*/i, 'Minifig ');
+  description.replace(/^[~=_]+\s*/, '').replace(/^Minifigure(?:,\s*|\s+)/i, 'Minifig ');
 const stripAlias = normaliseFigureDescription;
 
 /**

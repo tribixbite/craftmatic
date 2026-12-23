@@ -74,6 +74,10 @@ describe('classifyMinifigPart', () => {
     expect(classifyMinifigPart('43753', 'Minifigure, Hair Swept Back Tousled')).toBe('headwear');
     expect(classifyMinifigPart('x999', 'Minifigure, Headgear Hat, Cowboy')).toBe('headwear');
     expect(classifyMinifigPart('x998', 'Minifigure, Utensil Cup')).toBe('held');
+    // Studio's own files also write `Minifigure ` WITHOUT the comma (1,052 of its UnOfficial parts): its formed cape
+    // 65384c01, read for 11388's flat 65384 (FIG-10), fell out of its figure and was dropped as loose debris.
+    expect(classifyMinifigPart('65384c01', 'Minifigure Cape Cloth, Sides Straight - Traditional Starched Fabric')).toBe('back');
+    expect(classifyMinifigPart('x997', 'Minifigure Hair Long Straight')).toBe('headwear');
   });
 });
 
