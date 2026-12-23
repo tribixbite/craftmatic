@@ -18,6 +18,10 @@ const BRICK = ['0 Brick 1 x 1', '4 16 -10 -24 -10 10 -24 -10 10 -24 10 -10 -24 1
 const DOOR_OFFICIAL = ['0 Door  1 x  4 x  6 Smooth with Square Handle Plinth', '4 16 0 4 0 67 4 0 67 136 0 0 136 0'].join('\n');
 const DOOR_STUDIO_STUB = ['0 GLASS DOOR FOR FRAME 1X4X6 (Needs Work)', '4 16 0 -140 0 67 -140 0 67 -8 0 0 -8 0'].join('\n');
 
+/** LDraw's short cape as a FLAT sheet (y 0, laid out behind the neck) and its worn twin `99464c01` (hangs y 0..40). */
+const CAPE_FLAT = ['0 Minifig Cape Cloth Short', '4 16 -45 0 -57 45 0 -57 45 0 13 -45 0 13'].join('\n');
+const CAPE_FORMED = ['0 Minifig Cape Cloth Short (Formed)', '4 16 -37 0 14 37 0 14 37 40 30 -37 40 30'].join('\n');
+
 describe('export resolver alias ladder', () => {
   let root: string;
   beforeAll(() => {
@@ -31,6 +35,8 @@ describe('export resolver alias ladder', () => {
     writeFileSync(join(root, 'parts', '60616a.dat'), DOOR_OFFICIAL);
     writeFileSync(join(root, 'UnOfficial', 'parts', '60616.dat'), DOOR_STUDIO_STUB);
     writeFileSync(join(root, 'parts', '4739a.dat'), BRICK);
+    writeFileSync(join(root, 'UnOfficial', 'parts', '99464.dat'), CAPE_FLAT);
+    writeFileSync(join(root, 'parts', '99464c01.dat'), CAPE_FORMED);
     // The rigid hose's two library pieces, as LDraw ships them: the end (a short tube from y 0 up to y 1 here) and
     // the unit segment (y 0..1) the hose's matrix stretches.
     writeFileSync(join(root, 'parts', 'u9053.dat'), ['0 ~Technic Flex-System Hose End', '3 16 -2 0 0 2 0 0 0 1 2'].join('\n'));
@@ -96,6 +102,25 @@ describe('export resolver alias ladder', () => {
     expect(datSubstitutionFor('60616')).toBeUndefined();
     const mesh = await createPartGeometryProvider().getPartMesh('60616');
     expect(mesh!.bounds.min[1]).toBeGreaterThanOrEqual(0); // body runs DOWN from the origin, as the frame 60596's
+  });
+
+  it('draws a flat cloth cape as its worn (Formed) twin: 10316 Frodo wore a flat disc (Saga 22a, FIG-10)', async () => {
+    // The flat sheet is FOUND, so only a redirect ahead of the probe keeps it from being drawn; same origin (the neck).
+    expect(await getDatText('99464')).toBe(CAPE_FORMED);
+    const mesh = await createPartGeometryProvider().getPartMesh('99464');
+    expect(mesh!.bounds.max[1] - mesh!.bounds.min[1]).toBeGreaterThan(30); // hangs down the back, not a 0-thick sheet
+  });
+
+  it('keeps the flat cloth where no formed twin is reachable', async () => {
+    // The suite's reference library (`CRAFTMATIC_LDRAW_REF`) ships the real 50231c01: hide it for this one read.
+    const ref = process.env['CRAFTMATIC_LDRAW_REF'];
+    delete process.env['CRAFTMATIC_LDRAW_REF'];
+    try {
+      writeFileSync(join(root, 'parts', '50231.dat'), CAPE_FLAT);
+      expect(await getDatText('50231')).toBe(CAPE_FLAT);
+    } finally {
+      if (ref !== undefined) process.env['CRAFTMATIC_LDRAW_REF'] = ref;
+    }
   });
 
   it('never applies the ladder to a primitive path', async () => {

@@ -8,7 +8,7 @@
  */
 
 import type { Vec3, Triangle, Edge, PartGeom, UV } from './types.js';
-import { frameOffsetPartText, partAliasCandidates, printedHeadFor, studioFrameRedirect, synthesizedPartText } from '../../engine/ldraw-part-aliases.js';
+import { frameOffsetPartText, partAliasCandidates, partNameRedirect, printedHeadFor, synthesizedPartText } from '../../engine/ldraw-part-aliases.js';
 
 const datTextCache = new Map<string, string | null>();
 const partGeomCache = new Map<string, PartGeom>();
@@ -873,10 +873,11 @@ async function fetchDatText(id: string): Promise<string | null> {
 
   const promise = (async (): Promise<string | null> => {
     // Before any cache: a name whose Studio file is in another origin frame is
-    // read as its official mould (`STUDIO_FRAME_REDIRECTS`). Ahead of the IDB
+    // read as its official mould (`STUDIO_FRAME_REDIRECTS`), a flat cloth sheet as its worn
+    // twin (`FORMED_CLOTH_REDIRECTS`). Ahead of the IDB
     // lookup on purpose - an earlier session persisted Studio's text under the
     // bare name. In-memory only, like an alias, for the same reason.
-    const redirect = studioFrameRedirect(key);
+    const redirect = partNameRedirect(key);
     // Likewise a BrickLink-named printed head (`3626cpb2588`) is read as LDraw's print of the same face
     // (`printedHeadFor`): no library ships the BrickLink name with a drawable print (Studio's copies carry the face
     // only as a `PE_TEX_INFO` texture, which this viewer does not draw), so the alias ladder drew a blank head.
