@@ -9,14 +9,20 @@ Parallel agents append ONE section each at the end of this file.
 
 ## Start here
 
-### 2026-12-22: round 22a IN FLIGHT (both phones; the user: "Do the phone stuff")
-- Pixel (`output/device-round-2026-12-22a/brief-pixel.md`): FID-07 lone 3010 on a tiny "Stud Check" pack
-  (`stud-check/stud-check.ldr`, built at f69826c2, offline `stud-check/predict.png`) at 100 / 400 %; fps A/B of 11388
-  with stud groups (58675b4e, 61,677 cuboids) vs flat (5cd7264e, 61,535) at three fixed `/camera` views
-  (`_pixel_perf.sh fps`); prediction: no difference past run-to-run spread.
-- Saga (`brief-saga.md`): 10316's 15 figure face sheets + shell sheet on world 925 (reference
-  `predict-10316/faces-sheet.png`); the deploy re-binds 925 to current packs during the round.
-- Results land in `pixel/notes.md` / `saga/notes.md`; VEH-22 sounds still need the user's ear.
+### 2026-12-22: round 22a DONE (both phones); FIG-10 cape fix (9cd8352c) needs a phone
+- Pixel (Android 17, 1.26.71.1, `output/device-round-2026-12-22a/pixel/notes.md`): FID-07 lone 3010 PASS - 4 studs on
+  each 3010, 3 on 3622, at 100 and 400 % ("Stud Check" pack, `stud-check/stud-check.ldr`). FPS A/B on 11388, stud
+  groups (58675b4e) vs flat (5cd7264e), 3 fixed `/camera` views: median 50.0 ms (20 fps) in EVERY sample of both
+  builds, means inside run-to-run spread; PSS +32 MB. The empty world is 60 fps: 11388 alone costs 60 -> 20 fps on the
+  Pixel, a standing fact, not the studs. cm-1218 bindings restored; 3 Stud Check wands left in its hotbar.
+- Saga (1.26.70.3, `saga/notes.md`, world 925 restored byte-equal): 10316 faces drawn and matching their sheets on
+  figs 1, 2, 3, 6, 9, 11, 14 (8 in profile); 4 and 12 sit inside the model with hair over the face, 5/7/10/13/15 turned
+  away before each shot; no blank / default / garbled face. Shell's grey statue faces not shot.
+  Fig 1's cape drew as a flat disc at the neck: LDraw's `99464` is the FLAT cloth; FIXED 9cd8352c (FIG-10, the 20 flat
+  Minifig cloth parts read as their official `<name>c01` "(Formed)" twin). Rebuild check `output/fig10-9cd8352c-b/` (10316 export ~53 min; never wrap it in a 30 min timeout).
+  NEXT on a phone: the rebuilt 10316 (fig 1 cape; faces of 4/5/7/10/12/13/15 - freeze figures first, e.g. tp + a
+  quick shot, or judge seated ones at their seats).
+- VEH-22 sounds still need the user's ear.
 
 ### 2026-12-14: 34 new official sets; 11390 from its official file; round 14a (Saga) in flight
 - Harvest: clego `discovery/refresh_local.py --run` took 34 new DBIX sets (11390, 21373 Downton Abbey, 75457
@@ -77,11 +83,11 @@ Parallel agents append ONE section each at the end of this file.
   SHA256SUMS of 46 packs, split.py, reports; unzip-verified 46/46). Pack names stamp 42a1b79f. Sim 298 scenarios 0
   failed, 11390 7/0; regressions 56 / 0 failed / 27 not tested; faces 242 -> 242; sizes -1.5..+2.1 %.
   Pixel round 20a (`output/device-round-2026-12-20a/pixel/notes.md`): FID-07 studs drawn on 60380 + 11388 -> DONE-DEVICE;
-  not isolated: a 3010 brick top; frame feel not judged. The first pass collided with a CleverKeys kb-bench agent
+  lone 3010 + frame rate closed in round 22a (above). The first pass collided with a CleverKeys kb-bench agent
   (log-only hold, STATUS left FREE): `device-share.sh out` now also refuses an open log OUT (~/.claude 50d436f).
   Share recipe: sweep -> `new-set.ts 11390` -> `sim.ts <dir> --md=`, `--scenario=regressions --new=<dir>` (exits 1
   on not-tested), faces = count of `*_faces.png` per pack vs the last share, `split.py` in the share folder.
-- Open from earlier shares: VEH-22 vehicle sounds never judged by ear; 10316's 16 face sheets never on a device.
+- Open from earlier shares: VEH-22 vehicle sounds never judged by ear (10316 faces: round 22a above).
   Face census 2026-12-07 (`bun scripts/_face_census.ts --faces=output/faces-art-1115 --missing=...`): still default
   52 DBIX heads (decoration in no print table), 17 Mecabricks heads (print lost in conversion), 14 generated arts
   REJECTED by eye (`output/rejected-face-art-1207/README.txt`, `TODO(face-art-skin)`), 2658's photo 404.
