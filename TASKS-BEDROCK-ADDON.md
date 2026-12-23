@@ -19,8 +19,8 @@ Parallel agents append ONE section each at the end of this file.
   figs 1, 2, 3, 6, 9, 11, 14 (8 in profile); 4 and 12 sit inside the model with hair over the face, 5/7/10/13/15 turned
   away before each shot; no blank / default / garbled face. Shell's grey statue faces not shot.
   Fig 1's cape drew as a flat disc at the neck: LDraw's `99464` is the FLAT cloth; FIXED 9cd8352c (FIG-10, the 20 flat
-  Minifig cloth parts read as their official `<name>c01` "(Formed)" twin). Rebuild check `output/fig10-9cd8352c-b/` (10316 export ~53 min; never wrap it in a 30 min timeout).
-  NEXT on a phone: the rebuilt 10316 (fig 1 cape; faces of 4/5/7/10/12/13/15 - freeze figures first, e.g. tp + a
+  Minifig cloth parts read as their official `<name>c01` "(Formed)" twin). Offline at 9cd8352c the cape hangs down his back (`output/device-round-2026-12-22a/fig1-cmp/before-after.png`; rebuild `output/fig10-9cd8352c-b/`, sim 7/7; a 10316 export takes 43-53 min, never wrap it in a 30 min timeout). 10c92561 then folds Studio's comma-less `Minifigure ` titles into the figure classifier (1,052 files): 8 worn parts in 7 favourites (skirts, headphones, tail, shoulder pads, jet pack, 11388's cape) stay on their figures instead of being dropped as debris - the favourites need a rebuild at >= 10c92561 before the next share.
+  NEXT on a phone: 10316 rebuilt at >= 10c92561 (fig 1 cape; faces of 4/5/7/10/12/13/15 - freeze figures first, e.g. tp + a
   quick shot, or judge seated ones at their seats).
 - VEH-22 sounds still need the user's ear.
 
