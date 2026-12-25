@@ -20,6 +20,7 @@ Parallel agents append ONE section each at the end of this file.
   away before each shot; no blank / default / garbled face. Shell's grey statue faces not shot.
   Fig 1's cape drew as a flat disc at the neck: LDraw's `99464` is the FLAT cloth; FIXED 9cd8352c (FIG-10, the 20 flat
   Minifig cloth parts read as their official `<name>c01` "(Formed)" twin). Offline at 9cd8352c the cape hangs down his back (`output/device-round-2026-12-22a/fig1-cmp/before-after.png`; rebuild `output/fig10-9cd8352c-b/`, sim 7/7; a 10316 export takes 43-53 min, never wrap it in a 30 min timeout). 10c92561 then folds Studio's comma-less `Minifigure ` titles into the figure classifier (1,052 files): 8 worn parts in 7 favourites (skirts, headphones, tail, shoulder pads, jet pack, 11388's cape) stay on their figures instead of being dropped as debris - the favourites need a rebuild at >= 10c92561 before the next share.
+  IN FLIGHT 2026-12-25: Saga round 25a (`output/device-round-2026-12-25a/brief-saga.md`, pack `output/fig10-10c92561/` sha 66630773, sim 7/7): fig 1 cape + the faces below, free camera set IN FRONT of each figure (`^ ^1.1 ^1.6`; 22a's `^-2.3` was behind it).
   NEXT on a phone: 10316 rebuilt at >= 10c92561 (fig 1 cape; faces of 4/5/7/10/12/13/15 - freeze figures first, e.g. tp + a
   quick shot, or judge seated ones at their seats).
 - VEH-22 sounds still need the user's ear.
