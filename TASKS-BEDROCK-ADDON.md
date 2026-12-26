@@ -24,8 +24,13 @@ Parallel agents append ONE section each at the end of this file.
   cape on its back (`output/device-round-2026-12-25a/fig10-cmp/card-fix.jpg`).
 - Saga 25b (`output/device-round-2026-12-25b/saga/notes.md`): fig 10's face DRAWN, cape on its back -> FIG-11
   DONE-DEVICE. World 925 time restored to 8553, bindings byte-equal. No phone check pending for 10316.
-- Favourites need a rebuild at >= ceb3296b before the next share (FIG-10 formed cloth, comma-less `Minifigure `,
-  FIG-11).
+- Favourites rebuild IN FLIGHT since 2026-12-26 18:15: `bun scripts/_favorites_export_sweep.ts --out
+  output/fav-all-c67d4c76` (log `output/fav-all-c67d4c76.log`; picks up FIG-10 formed cloth, comma-less `Minifigure `,
+  FIG-11). Do not edit pipeline sources until it ends. If it died (memory: `C:\llm\memory-guard.log`), rerun the
+  missing sets with `--keep`. Then: `bun scripts/sim.ts output/fav-all-c67d4c76`, `--scenario=regressions`, and a
+  share folder like `output/share-2026-12-20-58675b4e/` (sharing needs the user's go).
+- FIG-11 survey of the favourites (heads turned > 90 deg from their headwear): `output/fig11-turned-heads-survey.txt`
+  (script `scratchpad/turned-heads.ts` logic: `facingTurnDeg(headRot^T * headwearRot)`); 10316 has two, fig 7 and fig 10.
 - VEH-22 sounds still need the user's ear.
 
 ### 2026-12-14: 34 new official sets; 11390 from its official file; round 14a (Saga) in flight
