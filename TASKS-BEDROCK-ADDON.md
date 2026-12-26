@@ -29,8 +29,15 @@ Parallel agents append ONE section each at the end of this file.
   FIG-11). Do not edit pipeline sources until it ends. If it died (memory: `C:\llm\memory-guard.log`), rerun the
   missing sets with `--keep`. Then: `bun scripts/sim.ts output/fav-all-c67d4c76`, `--scenario=regressions`, and a
   share folder like `output/share-2026-12-20-58675b4e/` (sharing needs the user's go).
-- FIG-11 survey of the favourites (heads turned > 90 deg from their headwear): `output/fig11-turned-heads-survey.txt`
-  (script `scratchpad/turned-heads.ts` logic: `facingTurnDeg(headRot^T * headwearRot)`); 10316 has two, fig 7 and fig 10.
+- FIG-11 survey (`bun scripts/_fig11_turned_heads.ts <set>`, ONE set per process; result
+  `output/fig11-turned-heads-survey-v2.txt`): 19 headwear pieces in 11 favourites sit on heads the source turned
+  170-180 deg from the torso (10261, 10303, 21360, 76269, 76417, 76435, 76457, 910004, 910047, 910049, 10316): all the
+  case FIG-11 fixes, all in the c67d4c76 rebuild. 42670 fig 4 and 11388 figs 14/17 wear headwear backwards on an
+  UNturned head: the rule changes nothing there. 76269 fig 4's goggles end 40 deg off the torso (tipped up): fine.
+  `TODO(seed-dat-leak)`: one process over all 45 sets lost 10316's two heads - an earlier set's embedded part texts
+  (`seedDatTexts`, global) changed how 10316's parts classify. The sweep is one process per set, so packs are safe;
+  the WEB APP loads several sets per session and may carry the same leak. Find the colliding name, then check
+  whether `seedDatTexts` should be scoped per document.
 - VEH-22 sounds still need the user's ear.
 
 ### 2026-12-14: 34 new official sets; 11390 from its official file; round 14a (Saga) in flight
