@@ -9,7 +9,7 @@ Parallel agents append ONE section each at the end of this file.
 
 ## Start here
 
-### 2026-12-25: Saga round 25a DONE - FIG-10 cape PASS on device; FIG-11 (turned head under hair) fixed ceb3296b, needs a phone
+### 2026-12-25: Saga rounds 25a + 25b DONE - FIG-10 cape and FIG-11 face both PASS on device
 - Saga 25a (1.26.70.3, 10316 at 10c92561 sha 66630773, `output/device-round-2026-12-25a/saga/notes.md`, world 925
   restored byte-equal): fig 1's cape HANGS down his back (`shots/C-fig1-back-b.jpg`, `C-fig1-side.jpg`) -> FIG-10
   DONE-DEVICE. Faces now judged: 1, 12 match their sheets; 7, 8, 13 drawn (3/4 view); 4, 5, 15 covered by hair/beard/hat
@@ -22,7 +22,8 @@ Parallel agents append ONE section each at the end of this file.
   (11388 runs 20 fps on the Pixel either way; the empty world is 60).
 - 10316 at ceb3296b: `output/fig11-ceb3296b/` (sha 8f05ec15, sim 7/7); offline fig 10 now faces forward with its print,
   cape on its back (`output/device-round-2026-12-25a/fig10-cmp/card-fix.jpg`).
-- IN FLIGHT: Saga round 25b (`output/device-round-2026-12-25b/brief-saga.md`): fig 10's face on that build.
+- Saga 25b (`output/device-round-2026-12-25b/saga/notes.md`): fig 10's face DRAWN, cape on its back -> FIG-11
+  DONE-DEVICE. World 925 time restored to 8553, bindings byte-equal. No phone check pending for 10316.
 - Favourites need a rebuild at >= ceb3296b before the next share (FIG-10 formed cloth, comma-less `Minifigure `,
   FIG-11).
 - VEH-22 sounds still need the user's ear.
