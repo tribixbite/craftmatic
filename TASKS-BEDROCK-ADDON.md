@@ -9,20 +9,23 @@ Parallel agents append ONE section each at the end of this file.
 
 ## Start here
 
-### 2026-12-22: round 22a DONE (both phones); FIG-10 cape fix (9cd8352c) needs a phone
-- Pixel (Android 17, 1.26.71.1, `output/device-round-2026-12-22a/pixel/notes.md`): FID-07 lone 3010 PASS - 4 studs on
-  each 3010, 3 on 3622, at 100 and 400 % ("Stud Check" pack, `stud-check/stud-check.ldr`). FPS A/B on 11388, stud
-  groups (58675b4e) vs flat (5cd7264e), 3 fixed `/camera` views: median 50.0 ms (20 fps) in EVERY sample of both
-  builds, means inside run-to-run spread; PSS +32 MB. The empty world is 60 fps: 11388 alone costs 60 -> 20 fps on the
-  Pixel, a standing fact, not the studs. cm-1218 bindings restored; 3 Stud Check wands left in its hotbar.
-- Saga (1.26.70.3, `saga/notes.md`, world 925 restored byte-equal): 10316 faces drawn and matching their sheets on
-  figs 1, 2, 3, 6, 9, 11, 14 (8 in profile); 4 and 12 sit inside the model with hair over the face, 5/7/10/13/15 turned
-  away before each shot; no blank / default / garbled face. Shell's grey statue faces not shot.
-  Fig 1's cape drew as a flat disc at the neck: LDraw's `99464` is the FLAT cloth; FIXED 9cd8352c (FIG-10, the 20 flat
-  Minifig cloth parts read as their official `<name>c01` "(Formed)" twin). Offline at 9cd8352c the cape hangs down his back (`output/device-round-2026-12-22a/fig1-cmp/before-after.png`; rebuild `output/fig10-9cd8352c-b/`, sim 7/7; a 10316 export takes 43-53 min, never wrap it in a 30 min timeout). 10c92561 then folds Studio's comma-less `Minifigure ` titles into the figure classifier (1,052 files): 8 worn parts in 7 favourites (skirts, headphones, tail, shoulder pads, jet pack, 11388's cape) stay on their figures instead of being dropped as debris - the favourites need a rebuild at >= 10c92561 before the next share.
-  IN FLIGHT 2026-12-25: Saga round 25a (`output/device-round-2026-12-25a/brief-saga.md`, pack `output/fig10-10c92561/` sha 66630773, sim 7/7): fig 1 cape + the faces below, free camera set IN FRONT of each figure (`^ ^1.1 ^1.6`; 22a's `^-2.3` was behind it).
-  NEXT on a phone: 10316 rebuilt at >= 10c92561 (fig 1 cape; faces of 4/5/7/10/12/13/15 - freeze figures first, e.g. tp + a
-  quick shot, or judge seated ones at their seats).
+### 2026-12-25: Saga round 25a DONE - FIG-10 cape PASS on device; FIG-11 (turned head under hair) fixed ceb3296b, needs a phone
+- Saga 25a (1.26.70.3, 10316 at 10c92561 sha 66630773, `output/device-round-2026-12-25a/saga/notes.md`, world 925
+  restored byte-equal): fig 1's cape HANGS down his back (`shots/C-fig1-back-b.jpg`, `C-fig1-side.jpg`) -> FIG-10
+  DONE-DEVICE. Faces now judged: 1, 12 match their sheets; 7, 8, 13 drawn (3/4 view); 4, 5, 15 covered by hair/beard/hat
+  from every side tried; shell statue face drawn (glancing). Fig 10 BLANK: the Mecabricks source turns its head a half
+  turn under torso-facing hair, the rig straightened the head and turned the hair round over the face (offline
+  `output/device-round-2026-12-25a/fig10-cmp/card.jpg`; its cape is correctly on the torso's back). Fixed ceb3296b
+  (FIG-11, `facingTurnDeg` in `assembleMinifig`). Camera trick for walking figures: `execute as <fig> at @s run camera
+  @p set minecraft:free pos ^ ^1.1 ^1.6 facing @s` (a `~` in `facing` is the PLAYER's), or a world-fixed `rotated`.
+- Round 22a (Pixel, 2026-12-22, `output/device-round-2026-12-22a/`): lone 3010 studs PASS; stud groups cost no fps
+  (11388 runs 20 fps on the Pixel either way; the empty world is 60).
+- IN FLIGHT: 10316 rebuild at ceb3296b -> `output/fig11-ceb3296b/` (export ~43 min, never a 30 min timeout); then
+  render fig 10 front (`bun scripts/_pack_render.ts <pack> --kinds=figure '--type=fig10$' --frame=fig10
+  --dir=1,-0.1,0 --uvfloor=v --out=...`): the face should show under the hair's opening.
+- NEXT on a phone: that build, fig 10's face (Saga, same camera trick).
+- Favourites need a rebuild at >= ceb3296b before the next share (FIG-10 formed cloth, comma-less `Minifigure `,
+  FIG-11).
 - VEH-22 sounds still need the user's ear.
 
 ### 2026-12-14: 34 new official sets; 11390 from its official file; round 14a (Saga) in flight
