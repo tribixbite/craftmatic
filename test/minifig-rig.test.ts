@@ -94,6 +94,24 @@ describe('assembleMinifig headwear', () => {
     expect([worn[0]!.x, worn[0]!.y, worn[0]!.z]).toEqual([0, -24, 0]);
     expect(a.rig.boneOf[a.bricks.indexOf(worn[0]!)]).toBe('head');
   });
+
+  it('keeps the hair over the face when the source turned the head alone (FIG-10, 10316 fig 10)', async () => {
+    // 10316's Mecabricks source turns figure 10's head a half turn under hair that faces the
+    // torso's way. The rig stands the head up facing forward; carrying the hair's turn RELATIVE
+    // to that head turned the hair round instead, so its back covered the face (Saga 25a,
+    // `A-fig10-y0.jpg`: a blank face). Hair facing the torso stays facing the torso.
+    const HALF = [-1, 0, 0, 0, 1, 0, 0, 0, -1];
+    const src: ParsedBrick[] = [at('973', 25, 0, 0, 0), at('3626c', 14, 0, -24, 0, HALF), at('3901', 6, 0, -24, 0)];
+    const a = assembleMinifig(src, await meshesFor(src));
+    const hair = bySlot(a, 'headwear')[0]!;
+    hair.rot!.forEach((v, i) => expect(v).toBeCloseTo(I[i]!, 6));
+    expect([hair.x, hair.y, hair.z]).toEqual([0, -24, 0]);
+    // A head and hair turned TOGETHER (a figure looking aside) still straighten together.
+    const Q = [0, 0, -1, 0, 1, 0, 1, 0, 0];
+    const turned: ParsedBrick[] = [at('973', 25, 0, 0, 0), at('3626c', 14, 0, -24, 0, Q), at('3901', 6, 0, -24, 0, Q)];
+    const b = assembleMinifig(turned, await meshesFor(turned));
+    bySlot(b, 'headwear')[0]!.rot!.forEach((v, i) => expect(v).toBeCloseTo(I[i]!, 6));
+  });
 });
 
 describe('assembleMinifig', () => {

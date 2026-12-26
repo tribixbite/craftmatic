@@ -694,6 +694,11 @@ export function axisAngleDeg(a: readonly number[] | undefined, b: readonly numbe
   return Math.acos(cos) * 180 / Math.PI;
 }
 
+/** Degrees a rotation turns a part's facing (its Z axis, LDraw front -Z) away from the frame's, 0-180. */
+export function facingTurnDeg(m: readonly number[]): number {
+  return Math.acos(Math.max(-1, Math.min(1, m[8]!))) * 180 / Math.PI;
+}
+
 /**
  * A leg turned this far from its torso sits: a sitting figure's legs turn 90
  * degrees at the hip, a walking stride swings them about 30.
@@ -914,9 +919,15 @@ export function assembleMinifig(sourceParts: ParsedBrick[], meshes: Map<string, 
   const sourceHand = (side: 'right' | 'left'): SourcePart | undefined => first(`hand_${side}`);
   for (const s of source) {
     if (s.slot === 'headwear') {
-      // Relative to the source head (its own frame), then onto the canonical head.
-      const rel = apply(transpose(headRot), sub(s.local, headLocal));
-      const relRot = mul(transpose(headRot), s.rot);
+      // Relative to the source head (its own frame), then onto the canonical head - unless the
+      // source turned the head ALONE: headwear more than a quarter turn off the head's facing
+      // means the head was spun under it (10316 fig 10: a half turn under hair facing the torso's
+      // way, so the face sat under the hair's back), and the canonical head, which faces the
+      // torso's way, takes the headwear as the TORSO frame has it (FIG-10).
+      const headAlone = facingTurnDeg(mul(transpose(headRot), s.rot)) > 90;
+      const frame: Mat3 = headAlone ? IDENTITY : headRot;
+      const rel = apply(transpose(frame), sub(s.local, headLocal));
+      const relRot = mul(transpose(frame), s.rot);
       push(placeAt(s.brick.part, s.brick.color, add(headCanon.position, rel), relRot), 'headwear');
     } else if (s.slot === 'back') {
       push(placeAt(s.brick.part, s.brick.color, s.local, s.rot), 'back');
