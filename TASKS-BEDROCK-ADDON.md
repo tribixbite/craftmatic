@@ -20,10 +20,9 @@ Parallel agents append ONE section each at the end of this file.
   @p set minecraft:free pos ^ ^1.1 ^1.6 facing @s` (a `~` in `facing` is the PLAYER's), or a world-fixed `rotated`.
 - Round 22a (Pixel, 2026-12-22, `output/device-round-2026-12-22a/`): lone 3010 studs PASS; stud groups cost no fps
   (11388 runs 20 fps on the Pixel either way; the empty world is 60).
-- IN FLIGHT: 10316 rebuild at ceb3296b -> `output/fig11-ceb3296b/` (export ~43 min, never a 30 min timeout); then
-  render fig 10 front (`bun scripts/_pack_render.ts <pack> --kinds=figure '--type=fig10$' --frame=fig10
-  --dir=1,-0.1,0 --uvfloor=v --out=...`): the face should show under the hair's opening.
-- NEXT on a phone: that build, fig 10's face (Saga, same camera trick).
+- 10316 at ceb3296b: `output/fig11-ceb3296b/` (sha 8f05ec15, sim 7/7); offline fig 10 now faces forward with its print,
+  cape on its back (`output/device-round-2026-12-25a/fig10-cmp/card-fix.jpg`).
+- IN FLIGHT: Saga round 25b (`output/device-round-2026-12-25b/brief-saga.md`): fig 10's face on that build.
 - Favourites need a rebuild at >= ceb3296b before the next share (FIG-10 formed cloth, comma-less `Minifigure `,
   FIG-11).
 - VEH-22 sounds still need the user's ear.
