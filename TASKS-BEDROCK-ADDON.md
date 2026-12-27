@@ -24,11 +24,11 @@ Parallel agents append ONE section each at the end of this file.
   cape on its back (`output/device-round-2026-12-25a/fig10-cmp/card-fix.jpg`).
 - Saga 25b (`output/device-round-2026-12-25b/saga/notes.md`): fig 10's face DRAWN, cape on its back -> FIG-11
   DONE-DEVICE. World 925 time restored to 8553, bindings byte-equal. No phone check pending for 10316.
-- Favourites rebuild IN FLIGHT since 2026-12-26 18:15: `bun scripts/_favorites_export_sweep.ts --out
-  output/fav-all-c67d4c76` (log `output/fav-all-c67d4c76.log`; picks up FIG-10 formed cloth, comma-less `Minifigure `,
-  FIG-11). Do not edit pipeline sources until it ends. If it died (memory: `C:\llm\memory-guard.log`), rerun the
-  missing sets with `--keep`. Then: `bun scripts/sim.ts output/fav-all-c67d4c76`, `--scenario=regressions`, and a
-  share folder like `output/share-2026-12-20-58675b4e/` (sharing needs the user's go).
+- Favourites REBUILT at c67d4c76 (2026-12-26, 13.5 h, 45/45, pack names stamp ceb3296b), share READY, NOT SENT (needs
+  the user's go): `output/share-2026-12-26-c67d4c76/craftmatic-favourites-c67d4c76-part{1,2}of2.zip` (PACKS.md,
+  SHA256SUMS of 46 packs incl. official 11390 built at d6f6f856, split.py, reports; unzip-verified 46/46). Sim 298 / 0
+  failed, 11390 7 / 0; regressions 56 / 0 failed / 27 not tested; faces 242 -> 242 per pack; sizes -0.3..+0.5 %.
+  Picks up FIG-10 formed cloth (20 parts), comma-less `Minifigure ` (7 worn parts no longer dropped), FIG-11.
 - FIG-11 survey (`bun scripts/_fig11_turned_heads.ts <set>`, ONE set per process; result
   `output/fig11-turned-heads-survey-v2.txt`): 19 headwear pieces in 11 favourites sit on heads the source turned
   170-180 deg from the torso (10261, 10303, 21360, 76269, 76417, 76435, 76457, 910004, 910047, 910049, 10316): all the
