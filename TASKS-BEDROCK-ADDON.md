@@ -9,6 +9,26 @@ Parallel agents append ONE section each at the end of this file.
 
 ## Start here
 
+### 2026-12-27: the user's own-phone test (7 shots) -> FID-08..11, FIG-12..14, VEH-24 in REQUIREMENTS.md
+- **FID-08 colour wash-out (the user's BIGGEST issue)**: light colours pale blue-white under Vibrant Visuals.
+  Hypothesis: `MATERIAL_PBR.abs.roughness` 0.36 (ldraw-entity-materials.ts) = a sky mirror; a texture with no set
+  defaults to roughness 1.0 (minecraft.wiki "Vibrant Visuals"). Saga (Fancy) shots of 10316 are saturated, Pixel (VV)
+  11377 shots blue-grey. A/B packs built (21063, ABS roughness 0.36/0.70/1.00 as uniform texture-set MER, version
+  bumped, `output/rough-ab-1227/v1/`, `make-variants.ts`); round brief `output/device-round-2026-12-27a/brief-pixel.md`.
+  First attempt STOPPED: the Pixel was on its lock screen (the user unlocks); `options.txt` is not at the brief's path
+  (check Settings > Video by eye). NEXT: rerun the round, then set `abs` roughness from it, rebuild, share.
+- **VEH-24 DONE-OFFLINE**: 60446's ground module flew with the ship (whole-model plane from the title). Fix:
+  `vehicleApartFromScenery` splits titled planes too; under wings only loose bits join (a separate object of
+  `MIN_PARTS`+ stays scenery). 60446 rebuild `output/veh24-1227/` (plane 401, shell 314, sim 13/0); 76286 unchanged;
+  7140's fuel cart + mechanic (119) now a building too. `TODO(tread-cost-sparse)`: the tread planner took ~110 s for
+  7140's small cart at the goldens' 1-stud cells (most of the grid is the plane's empty footprint); the goldens pass
+  `colliderTreads: false`.
+- FID-10 stripes: `_render_fault_audit.ts` finds ~no coplanar overlap (`output/hatch-1227/audit.txt`): not hatching;
+  re-judge after FID-08 (gloss) and with `_pack_render.ts` at the striped spots.
+- Open from the shots, not started: FIG-12 (11390 rider above the Kintoun, no hair), FIG-13 (11377 figure outside the
+  model), FIG-14 (21360 doll head on the floor), FID-09 (21065 spire tips floating), FID-11 (11377 floating green blob).
+  Unrecorded (asked the user): 60446 mount hearts on the HUD, chase camera under the ship.
+
 ### 2026-12-25: Saga rounds 25a + 25b DONE - FIG-10 cape and FIG-11 face both PASS on device
 - Saga 25a (1.26.70.3, 10316 at 10c92561 sha 66630773, `output/device-round-2026-12-25a/saga/notes.md`, world 925
   restored byte-equal): fig 1's cape HANGS down his back (`shots/C-fig1-back-b.jpg`, `C-fig1-side.jpg`) -> FIG-10

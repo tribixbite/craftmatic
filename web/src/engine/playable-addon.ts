@@ -301,6 +301,13 @@ export interface PlayableAddonOptions {
      * reads over the jump where this fine walk stood on its top (bedrock-collider-scale.ts `fineReachColumns`, SCALE-06).
      */
     accessReachLdu?: Float64Array;
+    /**
+     * Internal, tests only: `false` skips the collider tread planner (no `craftmatic-treads.json`, no tread runs in
+     * the placement script). A shipped pack always plans its treads; a test that judges another stage (the vehicle
+     * goldens) sets it so a building it happens to carry does not cost minutes of planning (VEH-24: 7140's fuel cart
+     * became a building and its tread plan at the goldens' 1-stud cells took ~110 s per export).
+     */
+    colliderTreads?: false;
     /** Existing invisible seat type exposed to the brick-wand manual chair placer. */
     manualSeatTypeId?: string;
     /** Small semantic LDraw doors that the placement wand may offer as interactive vanilla doors. */
@@ -4623,7 +4630,9 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
       const { writeFileSync } = await import('node:fs');
       writeFileSync(treadInputsFile, JSON.stringify(treadInputs(placementColliders, [], doorCells ?? [], fineReach, carveWith, doorApproaches)));
     }
-    const plannedTreads = placementColliders ? await withColliderTreadsAsync(placementColliders, [], doorCells ?? [], fineReach, carveWith, doorApproaches) : undefined;
+    // TODO(tread-cost-sparse): the planner walks the whole grid at every size step even where the shell is a small
+    // object beside a vehicle (7140's fuel cart: ~110 s at 1-stud cells, most of the grid the plane's empty footprint).
+    const plannedTreads = placementColliders && options.colliderTreads !== false ? await withColliderTreadsAsync(placementColliders, [], doorCells ?? [], fineReach, carveWith, doorApproaches) : undefined;
     // Board points (bedrock-vehicle.ts `BOARD`, VEH-17): one invisible rideable type per size step for every scripted vehicle
     // with drawn extremities. Named here, before the placement script, because Undo must remove them with their vehicle.
     const boardIds = Object.values(scriptedTypes).some(t => t.board?.length)

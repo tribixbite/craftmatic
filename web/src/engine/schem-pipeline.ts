@@ -83,6 +83,13 @@ export interface SchemWorkerInput {
    * margin, so the model keeps its own footprint; callers leave it unset.
    */
   accessMargin?: false;
+  /**
+   * Internal, tests only: `false` skips the collider tread planner (no `craftmatic-treads.json`, no tread runs in
+   * the placement script). A shipped pack always plans its treads; a test that judges another stage (the vehicle
+   * goldens) sets it so a building it happens to carry does not cost minutes of planning (VEH-24: 7140's fuel cart
+   * became a building and its tread plan at the goldens' 1-stud cells took ~110 s per export).
+   */
+  colliderTreads?: false;
   format: SchemWorkerFormat;
   /** Block-mapping profile id (block-profiles.ts). */
   profile: string;
@@ -283,7 +290,7 @@ function packProvenanceFields(input: SchemWorkerInput): { pipelineStamp?: Pipeli
  */
 function addonSettingsFromInput(input: SchemWorkerInput, railOnly: boolean): Pick<PlayableAddonOptions,
   'stem' | 'vehicleMode' | 'vehicleFacing' | 'seatCount' | 'entityQuality' | 'trackGrainLdu' | 'cameraStyle' | 'lod'
-  | 'lodDistance' | 'mainVehicleOnly' | 'modelScale' | 'figureCollisionHeight' | 'packProfile'> {
+  | 'lodDistance' | 'mainVehicleOnly' | 'modelScale' | 'figureCollisionHeight' | 'packProfile' | 'colliderTreads'> {
   return {
     stem: input.packStem ?? 'model',
     // Hints name the vehicles; a whole-model mode or a global nose beside them would second-guess them.
@@ -299,6 +306,7 @@ function addonSettingsFromInput(input: SchemWorkerInput, railOnly: boolean): Pic
     modelScale: input.modelScale,
     figureCollisionHeight: input.figureCollisionHeight,
     ...(input.packProfile ? { packProfile: input.packProfile } : {}),
+    ...(input.colliderTreads === false ? { colliderTreads: false as const } : {}),
   };
 }
 

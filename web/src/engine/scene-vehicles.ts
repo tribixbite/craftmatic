@@ -530,12 +530,13 @@ export function geometryVehicles(bricks: ParsedBrick[], meshes: Map<string, Ldra
  * floats on its hull) and holds at least `APART_MIN_VEHICLE_SHARE` of the placements, the vehicle is that object
  * plus everything over its footprint (a loose roof rack, the plate under it: things ON the vehicle), and what
  * stands wholly BESIDE it is scenery - but only when that scenery is at least `MIN_PARTS` placements that are
- * not figures (a driver figure standing by its car stays with the car, as before).
+ * not figures (a driver figure standing by its car stays with the car, as before). A titled PLANE (VEH-24, 60446:
+ * a spaceship and its ground module) is split the same way, except that under its wings only loose bits join it.
  * Returns the vehicle's placements, or null to keep the whole model.
  */
 export function vehicleApartFromScenery(bricks: ParsedBrick[], meshes: Map<string, LdrawPartMesh | null>, kind: PlayableKind, P: SceneVehicleParams = SCENE_VEHICLES): { bricks: ParsedBrick[]; scenery: ParsedBrick[]; reason: string } | null {
-  if (kind !== 'car' && kind !== 'boat') return null;
-  const found = findSceneVehicles(bricks, meshes, { ...P, MAX_SHARE: 1 });
+  if (kind !== 'car' && kind !== 'boat' && kind !== 'plane') return null;
+  const found = findSceneVehicles(bricks, meshes, { ...P, MAX_SHARE: 1, PLANE_MAX_SHARE: 1 });
   const ofKind = found.components.filter(c => c.kind === kind);
   if (ofKind.length !== 1) return null;
   const core = new Set(ofKind[0]!.bricks);
@@ -546,7 +547,18 @@ export function vehicleApartFromScenery(bricks: ParsedBrick[], meshes: Map<strin
     const bx = placementBox(b, meshes.get(b.part));
     return bx.max[0] >= coreBox.min[0] - c && bx.min[0] <= coreBox.max[0] + c && bx.max[2] >= coreBox.min[2] - c && bx.min[2] <= coreBox.max[2] + c;
   };
-  const vehicle = bricks.filter(b => core.has(b) || over(b));
+  // A plane's wings overhang what stands beside it on the ground (60446's module sits under the ship's wing, VEH-24):
+  // under an aircraft only LOOSE bits join it - a separate object of `MIN_PARTS` placements or more is scenery,
+  // wherever it stands. A car or boat keeps everything over its footprint (a roof rack, the plate under it).
+  let bigObject: Set<ParsedBrick> | null = null;
+  if (kind === 'plane') {
+    const others = bricks.filter(b => !core.has(b));
+    bigObject = new Set(connectedClusters(others.map(b => placementBox(b, meshes.get(b.part))), c)
+      .map(cl => cl.map(i => others[i]!))
+      .filter(cl => cl.filter(b => !isFigurePart(b.part, desc(meshes.get(b.part)))).length >= P.MIN_PARTS)
+      .flat());
+  }
+  const vehicle = bricks.filter(b => core.has(b) || (over(b) && !bigObject?.has(b)));
   const kept = new Set(vehicle);
   const scenery = bricks.filter(b => !kept.has(b));
   const objects = scenery.filter(b => !isFigurePart(b.part, desc(meshes.get(b.part))));

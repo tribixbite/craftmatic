@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ParsedBrick } from '../web/src/engine/ldraw-parser.js';
 import type { LdrawPartMesh, Vec3 } from '../web/src/engine/ldraw-part-geometry.js';
 import { classifyVehicleKind, discoverPlayableComponents, isSceneryLabel, isWholeVehicleLabel, vehicleKindFromParts } from '../web/src/engine/playable-components.js';
-import { findSceneVehicles, findWholeModelVehicles, SCENE_VEHICLES } from '../web/src/engine/scene-vehicles.js';
+import { findSceneVehicles, findWholeModelVehicles, SCENE_VEHICLES, vehicleApartFromScenery } from '../web/src/engine/scene-vehicles.js';
 
 /** A part mesh that is just its box and its library description. */
 const mesh = (description: string, min: Vec3, max: Vec3): LdrawPartMesh => ({
@@ -173,6 +173,34 @@ function aircraft(s: ReturnType<typeof scene>, at: Vec3, opts: { wings?: boolean
   if (opts.rotor) out.push(s.add('2479.dat', 'Propellor  4 Blade  5 Diameter', [-65, -4, -65], [65, 4, 65], [ox, oy - 92, oz]));
   return out;
 }
+
+/**
+ * VEH-24 (the user's phone, 2026-12-27): 60446 "Modular Galactic Spaceship" is a ship AND a ground module standing
+ * apart from it; titled a spaceship, the whole model became one plane and flying it dragged the module along.
+ */
+describe('a titled aircraft beside its own ground build (VEH-24)', () => {
+  /** The ship in the air over the ground, and an 8-brick pod on the ground, partly under its right wing's footprint. */
+  const shipAndPod = () => {
+    const s = scene();
+    const ship = aircraft(s, [0, -100, 0], { wings: true });
+    const pod: ParsedBrick[] = [];
+    for (let k = 0; k < 8; k++) pod.push(s.add('3001.dat', 'Brick  2 x  4', [-40, -24, -20], [40, 0, 20], [-40 + (k % 2) * 80, -24 * Math.floor(k / 4), 170 + ((k >> 1) % 2) * 40]));
+    return { s, ship, pod };
+  };
+  it('flies the ship alone: the pod standing apart is left out as scenery, even where a wing overhangs it', () => {
+    const { s, ship, pod } = shipAndPod();
+    const apart = vehicleApartFromScenery(s.bricks, s.meshes, 'plane');
+    expect(apart).not.toBeNull();
+    expect(new Set(apart!.bricks)).toEqual(new Set(ship));
+    expect(new Set(apart!.scenery)).toEqual(new Set(pod));
+    expect(apart!.reason).toMatch(/8 placements standing apart from the vehicle/);
+  });
+  it('keeps a plane whole when nothing stands apart from it', () => {
+    const s = scene();
+    aircraft(s, [0, -100, 0], { wings: true });
+    expect(vehicleApartFromScenery(s.bricks, s.meshes, 'plane')).toBeNull();
+  });
+});
 
 describe('a vehicle whose KIND the geometry decides (VEH-20 census class 1)', () => {
   it('a plane on its landing gear flies: wings reaching past the body on both sides beat the wheels it stands on', () => {
