@@ -282,42 +282,54 @@ export function groupColourKey(g: AddonAppearanceEntry['groups'][number]): strin
 export function worldFaces(actors: readonly AuditActor[], options: { far?: boolean } = {}): WorldFace[] {
   const out: WorldFace[] = [];
   actors.forEach((a, actor) => {
-    const bones = boneTransforms(a.entry.bones, a.overlay, a.poses);
-    // Actor frame: translate to its placement (×16: model units) and turn by its Bedrock yaw about +Y. Bedrock's
-    // yaw turns +X toward +Z (yaw 90: the model's +X runs along world +Z, as the wand's `rotatePlacementPoint`
-    // turns the colliders), which is three.js `rotation.y` by the NEGATED angle. Until 2026-09-30 the angle was
-    // not negated: every actor with a yaw drew turned the other way - a shell placed at 90 degrees put 1.9 % of
-    // its collider blocks near drawn geometry, against 99.8 % negated (`output/sim-triage-0930/probes/yaw-check.ts`
-    // on 11371). `_pack_render`, `_render_fault_audit` and `_ix_sealed_causes` pass the Bedrock yaw.
-    const y = -a.yawDeg * DEG, cy = Math.cos(y), sy = Math.sin(y);
-    // Geometry JSON → world: the game's world is the JSON frame with Z
-    // mirrored (`Sz`), then the actor's yaw about +Y, then its placement.
-    const scale = a.scale ?? 1;
-    const place: Affine = [cy * scale, 0, -sy * scale, a.at.x * 16, 0, scale, 0, a.at.y * 16, -sy * scale, 0, -cy * scale, a.at.z * 16];
+    const frame = actorFaceFrame(a);
     a.entry.groups.forEach((g, group) => {
       if (!!g.far !== !!options.far) return;
       const colour = groupColourKey(g);
       g.cubes.forEach((c, cube) => {
         if (a.hideBone?.(c.bone)) return;
-        const m = mul(place, bones.get(c.bone) ?? IDENTITY);
-        const k = cubeCorners(c, m);
-        for (const f of FACES) {
-          if (c.faceUv && c.faceUv.face !== f.name) continue;
-          const q: [Vec3, Vec3, Vec3, Vec3] = [k[f.idx[0]]!, k[f.idx[1]]!, k[f.idx[2]]!, k[f.idx[3]]!];
-          // Outward normal from the corner winding; a degenerate (zero-size) face takes the axis it would have.
-          let n = cross(sub(q[1], q[0]), sub(q[3], q[0]));
-          if (Math.hypot(n[0], n[1], n[2]) < 1e-9) continue;
-          // The Z mirror reverses every winding: turn the normal back outward.
-          n = norm(n);
-          n = [-n[0], -n[1], -n[2]];
-          const face: WorldFace = { actor, group, cube, face: f.name, colour, normal: n, d: dot(n, q[0]), corners: q };
-          if (c.faceUv) face.uv = [bedrockFaceUv(c.faceUv, f.idx[0]), bedrockFaceUv(c.faceUv, f.idx[1]), bedrockFaceUv(c.faceUv, f.idx[2]), bedrockFaceUv(c.faceUv, f.idx[3])];
-          out.push(face);
-        }
+        cubeWorldFaces(frame, actor, group, cube, colour, c, out);
       });
     });
   });
   return out;
+}
+
+/** What `worldFaces` reads an actor's cubes with: its placement transform and its bones' transforms. */
+interface ActorFaceFrame { place: Affine; bones: Map<string, Affine> }
+
+function actorFaceFrame(a: AuditActor): ActorFaceFrame {
+  // Actor frame: translate to its placement (×16: model units) and turn by its Bedrock yaw about +Y. Bedrock's
+  // yaw turns +X toward +Z (yaw 90: the model's +X runs along world +Z, as the wand's `rotatePlacementPoint`
+  // turns the colliders), which is three.js `rotation.y` by the NEGATED angle. Until 2026-09-30 the angle was
+  // not negated: every actor with a yaw drew turned the other way - a shell placed at 90 degrees put 1.9 % of
+  // its collider blocks near drawn geometry, against 99.8 % negated (`output/sim-triage-0930/probes/yaw-check.ts`
+  // on 11371). `_pack_render`, `_render_fault_audit` and `_ix_sealed_causes` pass the Bedrock yaw.
+  const y = -a.yawDeg * DEG, cy = Math.cos(y), sy = Math.sin(y);
+  // Geometry JSON → world: the game's world is the JSON frame with Z
+  // mirrored (`Sz`), then the actor's yaw about +Y, then its placement.
+  const scale = a.scale ?? 1;
+  const place: Affine = [cy * scale, 0, -sy * scale, a.at.x * 16, 0, scale, 0, a.at.y * 16, -sy * scale, 0, -cy * scale, a.at.z * 16];
+  return { place, bones: boneTransforms(a.entry.bones, a.overlay, a.poses) };
+}
+
+/** The drawn faces of ONE cube of an actor, appended to `out` (a face-UV cube draws its one face; a degenerate face none). */
+function cubeWorldFaces(frame: ActorFaceFrame, actor: number, group: number, cube: number, colour: string, c: AddonAppearanceEntry['groups'][number]['cubes'][number], out: WorldFace[]): void {
+  const m = mul(frame.place, frame.bones.get(c.bone) ?? IDENTITY);
+  const k = cubeCorners(c, m);
+  for (const f of FACES) {
+    if (c.faceUv && c.faceUv.face !== f.name) continue;
+    const q: [Vec3, Vec3, Vec3, Vec3] = [k[f.idx[0]]!, k[f.idx[1]]!, k[f.idx[2]]!, k[f.idx[3]]!];
+    // Outward normal from the corner winding; a degenerate (zero-size) face takes the axis it would have.
+    let n = cross(sub(q[1], q[0]), sub(q[3], q[0]));
+    if (Math.hypot(n[0], n[1], n[2]) < 1e-9) continue;
+    // The Z mirror reverses every winding: turn the normal back outward.
+    n = norm(n);
+    n = [-n[0], -n[1], -n[2]];
+    const face: WorldFace = { actor, group, cube, face: f.name, colour, normal: n, d: dot(n, q[0]), corners: q };
+    if (c.faceUv) face.uv = [bedrockFaceUv(c.faceUv, f.idx[0]), bedrockFaceUv(c.faceUv, f.idx[1]), bedrockFaceUv(c.faceUv, f.idx[2]), bedrockFaceUv(c.faceUv, f.idx[3])];
+    out.push(face);
+  }
 }
 
 /** A 2D basis for a plane with unit normal n. */
@@ -572,33 +584,113 @@ const faceArea = (q: readonly Vec3[]): number => Math.hypot(...cross(sub(q[1]!, 
  * stacked. Such a face is buried: a coplanar fight on it is never seen, so
  * neither the separation nor the audit counts it.
  */
-export function buriedFaceTest(faces: readonly WorldFace[]): (f: WorldFace) => boolean {
-  // Faces are indexed by normal (quantised to 1e-3) and by the 16-unit cells their boxes cover; a query looks at the
-  // 27 normal buckets around its OPPOSITE normal and the cells its own box covers, and measures the contact over the
-  // overlap. Until 2026-11-15 the index was the plane offset `d`, which for two nearly parallel faces (two Euler
-  // spellings of one tilt) depends on where the model stands: 75397's boat shipped 25 pairs the compile, measuring at
-  // the frame's origin, had judged buried (A-17).
-  const G = 16;
-  const q = (x: number): number => Math.round(x * 1e3);
-  const boxOf = (f: WorldFace): number[] => {
-    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (const c of f.corners) for (let k = 0; k < 3; k++) { if (c[k]! < b[k]!) b[k] = c[k]!; if (c[k]! > b[k + 3]!) b[k + 3] = c[k]!; }
-    return b;
+export function buriedFaceTest(faces: readonly WorldFace[], fixed?: FaceContactIndex): (f: WorldFace) => boolean {
+  return buriedFaceTestOver(fixed ? [faceContactIndex(faces), fixed] : [faceContactIndex(faces)]);
+}
+
+/**
+ * `buriedFaceTest` over faces already indexed (`faceContactIndex`): a face is buried by a face of ANY of `indices`.
+ * A query looks at the 27 normal buckets around its OPPOSITE normal and the cells its own box covers, and measures
+ * the contact over the overlap. The first index keeps the queried faces' boxes and areas. Answers are kept for this
+ * test only: make a new one when an indexed face moves.
+ */
+function buriedFaceTestOver(indices: readonly FaceContactIndex[]): (f: WorldFace) => boolean {
+  const self = indices[0]!;
+  const answers = new Map<WorldFace, boolean>();
+  // Two faces pressed together over an overlap have boxes within the contact tolerance (twice it, for the tilt
+  // between two nearly parallel planes) on every axis.
+  const BOX_PAD = 2 * CONTACT_EPS + 1e-6;
+  return (f: WorldFace): boolean => {
+    const known = answers.get(f);
+    if (known !== undefined) return known;
+    // The queried face's own box and area, kept in this test's index (any face may be asked about, fixed ones too).
+    const area = self.area(f), fb = self.box(f);
+    const n = [contactQ(-f.normal[0]), contactQ(-f.normal[1]), contactQ(-f.normal[2])];
+    const seen = new Set<WorldFace>();
+    let hit = false;
+    contactCellsOf(fb, CONTACT_EPS, cell => {
+      if (hit) return;
+      for (let a = -1; a <= 1 && !hit; a++) for (let b = -1; b <= 1 && !hit; b++) for (let c = -1; c <= 1 && !hit; c++) {
+        const nk = `${n[0]! + a},${n[1]! + b},${n[2]! + c}`;
+        for (const index of indices) {
+          if (hit) break;
+          for (const o of index.inCell(nk, cell) ?? []) {
+            if (seen.has(o)) continue;
+            seen.add(o);
+            // The overlap is no larger than either face: a smaller face can never cover 98 % of this one.
+            if (index.area(o) < area * 0.98) continue;
+            const ob = index.box(o);
+            if (ob[0]! > fb[3]! + BOX_PAD || fb[0]! > ob[3]! + BOX_PAD || ob[1]! > fb[4]! + BOX_PAD || fb[1]! > ob[4]! + BOX_PAD || ob[2]! > fb[5]! + BOX_PAD || fb[2]! > ob[5]! + BOX_PAD) continue;
+            const { area: over, points } = overlapPolygon(f, o);
+            if (over < area * 0.98) continue;
+            // Pressed together over the whole overlap: every point of it within CONTACT_EPS of the other face's plane.
+            if (points.every(p => Math.abs(dot(o.normal, p) - o.d) <= CONTACT_EPS)) { hit = true; break; }
+          }
+        }
+      }
+    });
+    answers.set(f, hit);
+    return hit;
   };
-  const cellsOf = (b: number[], pad: number, visit: (key: string) => void): void => {
-    for (let x = Math.floor((b[0]! - pad) / G); x <= Math.floor((b[3]! + pad) / G); x++)
-      for (let y = Math.floor((b[1]! - pad) / G); y <= Math.floor((b[4]! + pad) / G); y++)
-        for (let z = Math.floor((b[2]! - pad) / G); z <= Math.floor((b[5]! + pad) / G); z++) visit(`${x},${y},${z}`);
-  };
+}
+
+/** The contact index's cell size, model units. */
+const CONTACT_GRID = 16;
+/** A normal component quantised to 1e-3, the contact index's normal bucket. */
+const contactQ = (x: number): number => Math.round(x * 1e3);
+const contactBoxOf = (f: WorldFace): number[] => {
+  const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const c of f.corners) for (let k = 0; k < 3; k++) { if (c[k]! < b[k]!) b[k] = c[k]!; if (c[k]! > b[k + 3]!) b[k + 3] = c[k]!; }
+  return b;
+};
+const contactCellsOf = (b: number[], pad: number, visit: (key: string) => void): void => {
+  const G = CONTACT_GRID;
+  for (let x = Math.floor((b[0]! - pad) / G); x <= Math.floor((b[3]! + pad) / G); x++)
+    for (let y = Math.floor((b[1]! - pad) / G); y <= Math.floor((b[4]! + pad) / G); y++)
+      for (let z = Math.floor((b[2]! - pad) / G); z <= Math.floor((b[5]! + pad) / G); z++) visit(`${x},${y},${z}`);
+};
+
+/**
+ * Faces indexed for `buriedFaceTest`: by normal (quantised to 1e-3) and by the 16-unit cells their boxes cover, with
+ * each face's box and area kept. Build it ONCE for faces that do not move and pass it to every test over them: the
+ * separation's neighbours stand still through all its passes, and re-indexing 200,000 of them on each pass was most of
+ * a shell lift's separation (sim-lift-speed, 2026-12-27).
+ *
+ * Until 2026-11-15 the index was the plane offset `d`, which for two nearly parallel faces (two Euler spellings of
+ * one tilt) depends on where the model stands: 75397's boat shipped 25 pairs the compile, measuring at the frame's
+ * origin, had judged buried (A-17).
+ */
+export interface FaceContactIndex {
+  /** The indexed faces of normal bucket `nk` whose boxes cover contact cell `cell`. */
+  inCell(nk: string, cell: string): readonly WorldFace[] | undefined;
+  /** A face's box `[minX, minY, minZ, maxX, maxY, maxZ]`, computed once (any face, indexed or not). */
+  box(f: WorldFace): number[];
+  /** A face's area, computed once (any face, indexed or not). */
+  area(f: WorldFace): number;
+  /**
+   * Swap faces that moved: `removed` (indexed faces) leave the index and their kept box and area are dropped,
+   * `added` are indexed. The separation calls it for the faces of the cubes a pass pushed.
+   */
+  replace(removed: readonly WorldFace[], added: readonly WorldFace[]): void;
+}
+
+export function faceContactIndex(faces: readonly WorldFace[]): FaceContactIndex {
   // Faces by normal now; each normal's cell grid only when a query first needs it (the separation asks about the few
   // faces of its pairs, and building every grid for a 250,000-face entity each pass cost seconds).
   const byNormal = new Map<string, WorldFace[]>();
   for (const f of faces) {
-    const nk = `${q(f.normal[0])},${q(f.normal[1])},${q(f.normal[2])}`;
+    const nk = `${contactQ(f.normal[0])},${contactQ(f.normal[1])},${contactQ(f.normal[2])}`;
     let l = byNormal.get(nk);
     if (!l) byNormal.set(nk, l = []);
     l.push(f);
   }
+  // Per face, once: its box and area (a query compares against many neighbours, and every pair of a pass asks about
+  // both its faces). A spinning wheel's hub and tyre put thousands of small faces of one normal into a few cells, so
+  // before these cheap rejections a query clipped a polygon against each of them: 4 ms a query, 53 s for the 13,000
+  // pairs of 10337's car on every pass, which is why its separation ran for 12 minutes (A-17).
+  const boxes = new Map<WorldFace, number[]>(), areas = new Map<WorldFace, number>();
+  const box = (f: WorldFace): number[] => { let b = boxes.get(f); if (!b) boxes.set(f, b = contactBoxOf(f)); return b; };
+  const area = (f: WorldFace): number => { let a = areas.get(f); if (a === undefined) areas.set(f, a = faceArea(f.corners)); return a; };
   const grids = new Map<string, Map<string, WorldFace[]>>();
   const gridOf = (nk: string): Map<string, WorldFace[]> | undefined => {
     let g = grids.get(nk);
@@ -606,46 +698,33 @@ export function buriedFaceTest(faces: readonly WorldFace[]): (f: WorldFace) => b
     const list = byNormal.get(nk);
     if (!list) return undefined;
     grids.set(nk, g = new Map());
-    for (const f of list) cellsOf(boxOf(f), 0, cell => { let l = g!.get(cell); if (!l) g!.set(cell, l = []); l.push(f); });
+    for (const f of list) contactCellsOf(box(f), 0, cell => { let l = g!.get(cell); if (!l) g!.set(cell, l = []); l.push(f); });
     return g;
   };
-  // Per face, once: its box and area (a query compares against many neighbours, and every pair of a pass asks about
-  // both its faces), and the answer itself. A spinning wheel's hub and tyre put thousands of small faces of one normal
-  // into a few cells, so before these cheap rejections a query clipped a polygon against each of them: 4 ms a query,
-  // 53 s for the 13,000 pairs of 10337's car on every pass, which is why its separation ran for 12 minutes (A-17).
-  const boxes = new Map<WorldFace, number[]>(), areas = new Map<WorldFace, number>(), answers = new Map<WorldFace, boolean>();
-  const boxOnce = (f: WorldFace): number[] => { let b = boxes.get(f); if (!b) boxes.set(f, b = boxOf(f)); return b; };
-  const areaOnce = (f: WorldFace): number => { let a = areas.get(f); if (a === undefined) areas.set(f, a = faceArea(f.corners)); return a; };
-  // Two faces pressed together over an overlap have boxes within the contact tolerance (twice it, for the tilt
-  // between two nearly parallel planes) on every axis.
-  const BOX_PAD = 2 * CONTACT_EPS + 1e-6;
-  return (f: WorldFace): boolean => {
-    const known = answers.get(f);
-    if (known !== undefined) return known;
-    const area = areaOnce(f), fb = boxOnce(f);
-    const n = [q(-f.normal[0]), q(-f.normal[1]), q(-f.normal[2])];
-    const seen = new Set<WorldFace>();
-    let hit = false;
-    cellsOf(fb, CONTACT_EPS, cell => {
-      if (hit) return;
-      for (let a = -1; a <= 1 && !hit; a++) for (let b = -1; b <= 1 && !hit; b++) for (let c = -1; c <= 1 && !hit; c++) {
-        for (const o of gridOf(`${n[0]! + a},${n[1]! + b},${n[2]! + c}`)?.get(cell) ?? []) {
-          if (seen.has(o)) continue;
-          seen.add(o);
-          // The overlap is no larger than either face: a smaller face can never cover 98 % of this one.
-          if (areaOnce(o) < area * 0.98) continue;
-          const ob = boxOnce(o);
-          if (ob[0]! > fb[3]! + BOX_PAD || fb[0]! > ob[3]! + BOX_PAD || ob[1]! > fb[4]! + BOX_PAD || fb[1]! > ob[4]! + BOX_PAD || ob[2]! > fb[5]! + BOX_PAD || fb[2]! > ob[5]! + BOX_PAD) continue;
-          const { area: over, points } = overlapPolygon(f, o);
-          if (over < area * 0.98) continue;
-          // Pressed together over the whole overlap: every point of it within CONTACT_EPS of the other face's plane.
-          if (points.every(p => Math.abs(dot(o.normal, p) - o.d) <= CONTACT_EPS)) { hit = true; break; }
-        }
-      }
-    });
-    answers.set(f, hit);
-    return hit;
+  const normalKey = (f: WorldFace): string => `${contactQ(f.normal[0])},${contactQ(f.normal[1])},${contactQ(f.normal[2])}`;
+  const without = (list: WorldFace[] | undefined, f: WorldFace): void => {
+    const i = list ? list.indexOf(f) : -1;
+    if (i >= 0) list!.splice(i, 1);
   };
+  const replace = (removed: readonly WorldFace[], added: readonly WorldFace[]): void => {
+    for (const f of removed) {
+      const nk = normalKey(f);
+      without(byNormal.get(nk), f);
+      const g = grids.get(nk);
+      if (g) contactCellsOf(box(f), 0, cell => without(g.get(cell), f));
+      boxes.delete(f); areas.delete(f);
+    }
+    for (const f of added) {
+      const nk = normalKey(f);
+      let l = byNormal.get(nk);
+      if (!l) byNormal.set(nk, l = []);
+      l.push(f);
+      // A grid already built takes the face now; one not built yet reads it from `byNormal` when first asked.
+      const g = grids.get(nk);
+      if (g) contactCellsOf(box(f), 0, cell => { let c = g.get(cell); if (!c) g.set(cell, c = []); c.push(f); });
+    }
+  };
+  return { inCell: (nk, cell) => gridOf(nk)?.get(cell), box, area, replace };
 }
 
 /** The coplanar hits a player can see: neither face of the pair is buried (`buriedFaceTest`). */
@@ -773,15 +852,58 @@ export function separateCoplanarAgainst(placements: readonly AuditActor[], fixed
     };
     for (const f of fixed) if (near(f) && onPlane(f)) neighbours.push({ ...f, actor: own + f.actor });
   }
+  // Settled on its own and nothing near it: nothing to read.
+  if (options.settledOwn && !neighbours.length) return result;
   const key = (f: { actor: number; group: number; cube: number; face: string }): string => `${f.actor}:${f.group}:${f.cube}:${f.face}`;
+  // The faces are read, keyed and indexed ONCE, and a pass re-reads only the cubes the last one pushed
+  // (sim-lift-speed, 2026-12-27): the neighbours never move, and a pass moves a few hundred of a lattice chunk's
+  // 20,000-50,000 own faces. Re-reading, re-keying and re-indexing every face on every pass was most of a shell lift's
+  // separation. The own faces are kept one slot per drawn cube per placement, in `worldFaces` order, so every pass
+  // sees the faces in the order a fresh `worldFaces` would give them.
+  const neighbourByKey = new Map<string, WorldFace>();
+  for (const f of neighbours) neighbourByKey.set(key(f), f);
+  const neighbourContacts = neighbours.length ? faceContactIndex(neighbours) : undefined;
+  const frames = placements.map(actorFaceFrame);
+  const colours = entry.groups.map(groupColourKey);
+  const slots: WorldFace[][] = [];
+  /** Per cube (`group:cube`), its slot in `slots` for each placement that draws it, with the placement. */
+  const slotsOfCube = new Map<string, Array<{ slot: number; actor: number }>>();
+  placements.forEach((a, actor) => entry.groups.forEach((g, group) => {
+    if (g.far) return;
+    g.cubes.forEach((c, cube) => {
+      if (a.hideBone?.(c.bone)) return;
+      const faces: WorldFace[] = [];
+      cubeWorldFaces(frames[actor]!, actor, group, cube, colours[group]!, c, faces);
+      const k = `${group}:${cube}`;
+      let l = slotsOfCube.get(k);
+      if (!l) slotsOfCube.set(k, l = []);
+      l.push({ slot: slots.length, actor });
+      slots.push(faces);
+    });
+  }));
+  const ownByKey = new Map<string, WorldFace>();
+  for (const faces of slots) for (const f of faces) ownByKey.set(key(f), f);
+  const ownContacts = faceContactIndex(slots.flat());
+  /** Re-read the faces of the cubes a pass pushed (`group:cube`), in their slots, the key map and the contact index. */
+  const reread = (cubes: Iterable<string>): void => {
+    for (const k of cubes) for (const { slot, actor } of slotsOfCube.get(k) ?? []) {
+      const [group, cube] = k.split(':').map(Number) as [number, number];
+      const before = slots[slot]!, after: WorldFace[] = [];
+      cubeWorldFaces(frames[actor]!, actor, group, cube, colours[group]!, entry.groups[group]!.cubes[cube]!, after);
+      for (const f of before) ownByKey.delete(key(f));
+      for (const f of after) ownByKey.set(key(f), f);
+      ownContacts.replace(before, after);
+      slots[slot] = after;
+    }
+  };
   /**
    * One pass's plan over `faces` (all of them, or those near the faces the last pass moved), with the buried test
-   * and face lookup over `all`: the pushes it wants and the visible pairs still closer than `offset`.
+   * and face lookup over the own faces as they stand and the neighbours: the pushes it wants and the visible pairs
+   * still closer than `offset`.
    */
-  const plan = (faces: WorldFace[], all: WorldFace[]): { grow: Map<string, number>; pending: number; pendingArea: number } => {
-    const byKey = new Map<string, WorldFace>();
-    for (const f of all) byKey.set(key(f), f);
-    const buried = buriedFaceTest(all);
+  const plan = (faces: WorldFace[]): { grow: Map<string, number>; pending: number; pendingArea: number } => {
+    const byKey = { get: (k: string): WorldFace | undefined => ownByKey.get(k) ?? neighbourByKey.get(k) };
+    const buried = buriedFaceTestOver(neighbourContacts ? [ownContacts, neighbourContacts] : [ownContacts]);
     const { hits } = coplanarFaces(faces, { planeEps });
     // Every pair the pass sees is a constraint `disp(w) >= disp(l) + offset - lead`, the loser's own push included:
     // N faces of N colours on one plane are N - 1 layers, and pushing each winner by its own pair's need alone put the
@@ -844,15 +966,13 @@ export function separateCoplanarAgainst(placements: readonly AuditActor[], fixed
   const nearSeeds = (all: WorldFace[], seed: (f: WorldFace) => boolean, reach: number): WorldFace[] => {
     // `reach`: how far the seeds moved. A face a seed USED to press against (buried, so unpaired) is that far from it now.
     const G = 32, pad = planeEps + reach + 0.05;
-    const boxOf = (f: WorldFace): [number, number, number, number, number, number] => {
-      const b: [number, number, number, number, number, number] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (const c of f.corners) for (let k = 0; k < 3; k++) { if (c[k]! < b[k]!) b[k] = c[k]!; if (c[k]! > b[k + 3]!) b[k + 3] = c[k]!; }
-      return b;
-    };
-    const cells = new Map<string, Array<[number, number, number, number, number, number]>>();
+    // Every box is read from a contact index, kept across passes (a pushed face is a new face, measured anew).
+    const boxOf = (f: WorldFace): number[] => (f.actor >= own && neighbourContacts ? neighbourContacts.box(f) : ownContacts.box(f));
+    const cells = new Map<string, number[][]>();
     for (const f of all) {
       if (!seed(f)) continue;
-      const b = boxOf(f);
+      // A copy: it is padded in place, and a neighbour's box is shared.
+      const b = [...boxOf(f)];
       for (let k = 0; k < 3; k++) { b[k] -= pad; b[k + 3] += pad; }
       for (let x = Math.floor(b[0] / G); x <= Math.floor(b[3] / G); x++) for (let y = Math.floor(b[1] / G); y <= Math.floor(b[4] / G); y++) for (let z = Math.floor(b[2] / G); z <= Math.floor(b[5] / G); z++) {
         const k = `${x},${y},${z}`;
@@ -869,16 +989,15 @@ export function separateCoplanarAgainst(placements: readonly AuditActor[], fixed
       return false;
     });
   };
-  if (options.settledOwn && !neighbours.length) return result;
   /** A full pass's faces: all of them, or (`settledOwn`) the entity's faces near its neighbours, and the neighbours. */
   const fullScope = (all: WorldFace[]): WorldFace[] => (options.settledOwn ? nearSeeds(all, f => f.actor >= own, offset * (maxPasses + 1)) : all);
   let moved: Set<string> | null = null, movedBy = 0;
   for (let pass = 0; ; pass++) {
-    const mine = worldFaces(placements);
+    const mine = slots.flat();
     const all = neighbours.length ? mine.concat(neighbours) : mine;
     const full = moved === null;
     const seen = moved;
-    const { grow, pending, pendingArea } = plan(seen ? nearSeeds(all, f => f.actor < own && seen.has(`${f.group}:${f.cube}:${f.face}`), movedBy) : fullScope(all), all);
+    const { grow, pending, pendingArea } = plan(seen ? nearSeeds(all, f => f.actor < own && seen.has(`${f.group}:${f.cube}:${f.face}`), movedBy) : fullScope(all));
     if (pass === 0) { result.pairsFound = pending; result.areaFound = pendingArea / 256; }
     if (!grow.size) {
       // Settled on a full pass: what is left is counted. Settled near the last pushes: check the whole entity.
@@ -887,7 +1006,7 @@ export function separateCoplanarAgainst(placements: readonly AuditActor[], fixed
       continue;
     }
     // At the cap the pushes are not made; a full measure counts what is left.
-    if (result.passes >= maxPasses) { result.pairsLeft = full ? pending : plan(fullScope(all), all).pending; return result; }
+    if (result.passes >= maxPasses) { result.pairsLeft = full ? pending : plan(fullScope(all)).pending; return result; }
     result.passes++;
     for (const [k, g] of grow) {
       const [group, cube, face] = k.split(':') as [string, string, string];
@@ -900,5 +1019,6 @@ export function separateCoplanarAgainst(placements: readonly AuditActor[], fixed
     }
     moved = new Set(grow.keys());
     movedBy = Math.max(...grow.values()) + 0.01;
+    reread(new Set([...grow.keys()].map(k => k.slice(0, k.lastIndexOf(':')))));
   }
 }

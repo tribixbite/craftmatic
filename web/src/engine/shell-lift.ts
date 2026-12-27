@@ -163,9 +163,10 @@ export async function liftFromShell(state: ShellLiftState, keep: readonly Parsed
   const removed = [...state.raw.keys()].filter(id => !after.has(id));
   const splitMs = now() - t;
 
-  // TODO(sim-lift-speed): the split and the signatures re-read EVERY chunk (1.1-2.7 s on 10261) and each re-made
-  // chunk re-reads its neighbours' faces (separation 4.5-6.8 s of the 8.7): restrict the split to the cells the new
-  // compile's cubes can differ in, and keep the faces per chunk indexed by plane.
+  // TODO(sim-lift-speed): 2026-12-27 the separation reads each face once and re-reads only pushed cubes, and the split
+  // no longer walks every cube per chunk: 10261 lifts 5.8 / 6.8 s (were 8.0 / 9.0), outputs byte-identical. Left: each
+  // re-made chunk is separated from scratch (2.8-5.0 s; its first full coplanar pass over 20,000-50,000 own faces),
+  // and the split + signatures still read EVERY chunk (0.9-1.5 s): restrict both to the cells the lift can change.
   t = now();
   const chunks = new Map(state.chunks);
   const faces = new Map(state.faces);

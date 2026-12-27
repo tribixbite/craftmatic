@@ -488,12 +488,24 @@ export function splitStaticShell(shellId: string, geo: CompiledLdrawGeometry, la
   const ordered = [...partitions.values()].sort((a, b) => a.cell[0] - b.cell[0] || a.cell[1] - b.cell[1] || a.cell[2] - b.cell[2]);
 
   const warnings: string[] = [];
+  // Every cube's drawn box, once: each chunk asks whether its root is inside ANY final cube (sim-lift-speed: measured
+  // per chunk, 16 chunks re-measured 10261's 78,000 cubes 16 times).
+  const recordBoxes = records.map(record => shellBounds([record]));
   const chunks = ordered.map(({ cell, records: partition }): StaticShellChunk => {
     const id = shellChunkId(shellId, cell, lattice);
     const root = shellChunkRoot(cell, floorY, partition, lattice);
     const delta: Vec3 = root.map(value => value * 16) as Vec3;
     const radiusBlocks = shellRadius(partition, root);
-    const selected = new Set(partition.map(record => `${record.geometry}:${record.bone}:${record.cube}`));
+    // This chunk's cubes by geometry, then bone, then cube index: a geometry or bone with none is skipped without
+    // walking its cubes (a key per cube of the whole shell per chunk was quadratic in the chunk count).
+    const selected = new Map<number, Map<number, Set<number>>>();
+    for (const record of partition) {
+      let bones = selected.get(record.geometry);
+      if (!bones) selected.set(record.geometry, bones = new Map());
+      let cubes = bones.get(record.bone);
+      if (!cubes) bones.set(record.bone, cubes = new Set());
+      cubes.add(record.cube);
+    }
     const chunkGeometries: ShellJsonGeometry[] = [];
     const chunkMeshes: CompiledMesh[] = [];
     let nonDecalCubes = 0, opaqueCubes = 0, translucentCubes = 0;
@@ -505,14 +517,18 @@ export function splitStaticShell(shellId: string, geo: CompiledLdrawGeometry, la
     const visible = visibleBoundsFor(extent, 2);
 
     geometries.forEach((geometry, geometryIndex) => {
+      const selectedBones = selected.get(geometryIndex);
+      if (!selectedBones) return;
       let kept = 0;
       const byName = new Map(geometry.bones.map(bone => [bone.name, bone]));
       // Bones that draw here, then every ancestor of one (its transform chain).
       const keep = new Set<string>();
       const cubesOf = new Map<string, ShellJsonCube[]>();
       geometry.bones.forEach((bone, boneIndex) => {
+        const selectedCubes = selectedBones.get(boneIndex);
+        if (!selectedCubes) return;
         const cubes = (bone.cubes ?? []).flatMap((cube, cubeIndex) => {
-          if (!selected.has(`${geometryIndex}:${boneIndex}:${cubeIndex}`)) return [];
+          if (!selectedCubes.has(cubeIndex)) return [];
           kept++;
           return [{
             ...cube,
@@ -550,8 +566,7 @@ export function splitStaticShell(shellId: string, geo: CompiledLdrawGeometry, la
     const oversizedCubes = partition.filter(record => cubeReach(record, root) * STATIC_SHELL_CULL_MAX_SCALE > lattice.radiusLimitBlocks + 1e-9).length;
     if (oversizedCubes) warnings.push(`${id}: ${oversizedCubes} final cube${oversizedCubes === 1 ? '' : 's'} reach${oversizedCubes === 1 ? 'es' : ''} up to ${(radiusBlocks * STATIC_SHELL_CULL_MAX_SCALE).toFixed(2)} blocks from the cell root at ${STATIC_SHELL_CULL_MAX_SCALE}x, past the ${lattice.radiusLimitBlocks}-block target, though cut to pieces under ${2 * MIN_CUT_UNITS / 16} blocks long (cutOversizedShellCubes): a piece that short cannot reach that far from its own cell, so this is not the compiler's output.`);
     let buriedRootCubes = 0;
-    for (const record of records) {
-      const box = shellBounds([record]);
+    for (const box of recordBoxes) {
       if ([0, 1, 2].every(axis => root[axis]! >= box.min[axis]! - 1e-9 && root[axis]! <= box.max[axis]! + 1e-9)) buriedRootCubes++;
     }
     if (buriedRootCubes) warnings.push(`${id}: its cell root is inside the transformed AABB of ${buriedRootCubes} final cube${buriedRootCubes === 1 ? '' : 's'}; kept (entity cubes are not blocks and dampen no light, so the root is lit like the air around it).`);

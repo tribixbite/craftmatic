@@ -82,8 +82,13 @@ Parallel agents append ONE section each at the end of this file.
   `bun scripts/_piece_group_lift_cost.ts`. Increment 12 (2026-12-21): the per-chunk lift `engine/shell-lift.ts`
   (pinned plan + cache + frame, no whole-shell coplanar pass, only chunks that DRAW differently re-made): 10261 one
   track piece or the coaster end 8.7 s (was 49-58 s), `output/piece-group-lift-2026-12-21d/`.
+  2026-12-27 lift speed: the coplanar separation reads each face once and re-reads only the cubes a pass pushed
+  (neighbours keyed and indexed once), and `splitStaticShell` no longer walks every cube per chunk: 10261 lifts
+  5.8 / 6.8 s (were 8.0 / 9.0), the separated whole shell 54 -> 43 s, every output byte-identical (hashes of the whole
+  shell, its chunks and both lifts' re-made chunks, before and after). Timings: `bun scripts/_piece_group_lift_cost.ts`.
   Next: `TODO(sim-piece-groups-carry)` (lift / snap intents on the game protocol, re-draw the re-made chunks on the
-  clients), `TODO(sim-lift-speed)` (separation 4.5-6.8 s of the 8.7), `TODO(sim-piece-groups-lift-after-snap)`.
+  clients), `TODO(sim-lift-speed)` (left: each re-made chunk separated from scratch 2.8-5.0 s; split + signatures
+  read every chunk 0.9-1.5 s), `TODO(sim-piece-groups-lift-after-snap)`.
 - FID-07 merged (7ab544cc + 4957028c): top stud-group primitives (`stug-*`) are drawn studs now; 79,616 studs the
   favourites lacked (3010 / 3622 bricks, 3958, baseplates; table `output/stud-groups-2026-12-19/impact.md` in the
   agent worktree). Measured on 60380 / 76269 / 21065 / 11377: no budget crossed; sets at their budget pay in detail
