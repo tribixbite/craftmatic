@@ -34,10 +34,10 @@ Parallel agents append ONE section each at the end of this file.
   170-180 deg from the torso (10261, 10303, 21360, 76269, 76417, 76435, 76457, 910004, 910047, 910049, 10316): all the
   case FIG-11 fixes, all in the c67d4c76 rebuild. 42670 fig 4 and 11388 figs 14/17 wear headwear backwards on an
   UNturned head: the rule changes nothing there. 76269 fig 4's goggles end 40 deg off the torso (tipped up): fine.
-  `TODO(seed-dat-leak)`: one process over all 45 sets lost 10316's two heads - an earlier set's embedded part texts
-  (`seedDatTexts`, global) changed how 10316's parts classify. The sweep is one process per set, so packs are safe;
-  the WEB APP loads several sets per session and may carry the same leak. Find the colliding name, then check
-  whether `seedDatTexts` should be scoped per document.
+  `TODO(seed-dat-leak)` (low): one process over all 45 sets lost 10316's two heads; no favourite embeds a part
+  named like 10316's figure parts, and 10316 after EITHER half of the list keeps them (`output/seed-leak-bisect.txt`),
+  so it is cumulative (cache/memory?), not one name clash. Packs are safe (one process per set) and the viewer
+  evicts model inlines between loads (`clearMpdInlines`); multi-set CLI scripts should still run one set per process.
 - VEH-22 sounds still need the user's ear.
 
 ### 2026-12-14: 34 new official sets; 11390 from its official file; round 14a (Saga) in flight
