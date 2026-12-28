@@ -1,33 +1,54 @@
 {
- "generated": "2026-12-21 15:53:19",
+ "generated": "2026-12-28 17:01:28",
  "model_index": {
   "source": "https://craftmatic.click/lego-models-index.json",
   "generated": "2026-12-14",
   "sets": 10214
  },
  "catalog": {
-  "sets": 28953,
-  "buildable": 16807
+  "sets": 29018,
+  "buildable": 16830
  },
  "channels": {
-  "dbix_skulist": 1993,
+  "dbix_skulist": 1997,
   "omr_sets": 1421
  },
  "sourceless": {
-  "total": 6274,
-  "recent": 552,
-  "harvestable_dbix": 0,
+  "total": 6297,
+  "recent": 574,
+  "harvestable_dbix": 4,
   "harvestable_omr": 2,
-  "no_known_channel": 6272
+  "no_known_channel": 6291
  },
- "harvest_dbix": [],
+ "harvest_dbix": [
+  "80123-1",
+  "80122-1",
+  "40976-1",
+  "50028-1"
+ ],
  "harvest_omr": [
   "30729-1",
   "3605-2"
  ],
  "recent_no_channel": [
+  "42719-1 Heartlake City Shopping Mall (2027, 852p)",
+  "42728-1 Heartlake City Art & Design School (2027, 710p)",
+  "42718-1 Friendship Party Bus (2027, 676p)",
+  "42715-1 Heartlake City Chocolate & Candy Store (2027, 372p)",
+  "42709-1 Pet Care & Play Center (2027, 366p)",
+  "42726-1 Birthday Pajama Party (2027, 310p)",
+  "42712-1 Dog Fashion Show (2027, 224p)",
+  "42708-1 Bunny Spring Picnic (2027, 184p)",
+  "42714-1 Birthday Party Cupcake (2027, 158p)",
+  "42711-1 Handbag & Accessories Shop (2027, 119p)",
+  "42713-1 Yummy Donut Truck (2027, 94p)",
+  "42706-1 Baby Panda Playground (2027, 81p)",
   "6675226-1 Father's Day Frame (2027, 27p)",
   "9781837252718-1 Harry Potter: Journey to Hogwarts (2027, 25p)",
+  "71054-2 Florist (2027, 11p)",
+  "71054-11 Dog Agility Trainer (2027, 10p)",
+  "71054-3 Champion Knight (2027, 10p)",
+  "71054-7 Kaiju Crab Monster (2027, 10p)",
   "910059-1 Privateer Frigate Fortuna (2026, 4092p)",
   "910068-1 University of Science (2026, 3982p)",
   "910064-1 Dustmark Keep (2026, 3960p)",
@@ -64,6 +85,7 @@
   "6611596-1 Father's Day Coffee Cup (2026, 159p)",
   "6641299-1 LEGO Store Grand Opening (2026, 158p)",
   "5010173-1 Happy Hummingbird (2026, 156p)",
+  "Build-a-Mini-2026 2026 Build-A-Minifigure Station Exclusive Parts (2026, 155p)",
   "5009934-1 Dragonfly Garden (2026, 154p)",
   "5010075-1 Dolphin (2026, 153p)",
   "6675837-1 Witch's Flight (2026, 153p)",
@@ -74,7 +96,6 @@
   "5010305-1 The Mandalorian and Grogu (2026, 144p)",
   "6646282-1 Insiders Sports Stadium (2026, 143p)",
   "6626040-1 Mix-it-up Jersey (2026, 141p)",
-  "Build-a-Mini-2026 2026 Build-A-Minifigure Station Exclusive Parts (2026, 136p)",
   "6671145-1 Mini Santa's Workshop (2026, 134p)",
   "6657699-1 Bo Katan (2026, 133p)",
   "10480-1 Discovery Forest with Wild Animals (2026, 131p)",
@@ -127,7 +148,7 @@
   "6644855-1 The North-Pole Squad (2026, 55p)",
   "6644870-1 Dragon on Skateboard (2026, 55p)",
   "2D001184-1 Lloyd with Mech (2026, 54p)",
-  "6669168-1 Sports Car (2026, 54p)",
+  "6669168-1 Race Car (2026, 54p)",
   "L0002242-1 Crab Droid (2026, 54p)",
   "6644890-1 The Holiday Duo (2026, 53p)",
   "6644847-1 Web Goal Challenge (2026, 52p)",
@@ -194,12 +215,12 @@
   "30726-1 Batman: Bruce Wayne and the Batsuit (2026, 35p)",
   "L0002225-1 Construction Worker with Roller (2026, 34p)",
   "30731-1 Tom Nook and Flying Present (2026, 33p)",
+  "DATABASE-2026 2026 - Unused Parts Database Set (2026, 33p)",
   "L0002224-1 Firefighter (2026, 33p)",
   "REINDEER-1 Festive Reindeer (2026, 33p)",
   "6614223-1 Little HeiHei (2026, 32p)",
   "6626065-1 F1 ACADEMY LEGO Race Car (2026, 32p)",
   "9788325349042-1 Falcon: Droga do Kapitana Ameryki (2026, 32p)",
-  "DATABASE-2026 2026 - Unused Parts Database Set (2026, 32p)",
   "L0002220-1 Police on Snowmobile (2026, 32p)",
   "30725-1 Spider-Man vs. Anti-Venom Heist (2026, 31p)",
   "30732-1 Alex's Campfire Conflict (2026, 31p)",
@@ -209,22 +230,6 @@
   "6662602-1 Gnome (2026, 30p)",
   "9781837252152-1 Ninjago: Dragons Rising: Cole's Mech Mission (2026, 30p)",
   "L0002228-1 Aeroplane (2026, 30p)",
-  "RAINBOW-1 Rainbow (2026, 30p)",
-  "2D001186-1 Valeria with Puppy (2026, 29p)",
-  "6557640-13 Race Car (2026, 29p)",
-  "6677056-2 Hufflepuff (2026, 29p)",
-  "6679942-1 Santa (2026, 29p)",
-  "L0002223-1 Street Sweeper (2026, 29p)",
-  "L0002258-1 Hero and Snow Golem (2026, 29p)",
-  "L0002282-1 Venom with Mech (2026, 29p)",
-  "122509-1 Guard with Incubator (2026, 28p)",
-  "5010100-1 Buildable Ruler with Construction Worker Minifigure (2026, 28p)",
-  "9781837251759-1 City: Let's Fly (2026, 28p)",
-  "L0002226-1 Beach Quad (2026, 28p)",
-  "L0002227-1 Firefighter with Helicopter (2026, 28p)",
-  "L0002261-1 Raptor and Volcano (2026, 28p)",
-  "6575864-1 Stitch M&T (2026, 27p)",
-  "L0002272-1 Bane in Prison (2026, 27p)",
-  "LCS6301YDE-1 Star Wars: Stories from the Galaxy (2026, 27p)"
+  "RAINBOW-1 Rainbow (2026, 30p)"
  ]
 }
