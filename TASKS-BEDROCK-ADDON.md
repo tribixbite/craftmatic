@@ -14,7 +14,9 @@ Parallel agents append ONE section each at the end of this file.
   the same; Pixel 28a (`output/device-round-2026-12-28a/pixel/notes.md`): the VV colour layer at x0.80 matches white
   concrete beside it (143,164,207 vs 142,162,208; x1.00 read brighter). Shipped: `VIBRANT_ALBEDO_SCALE` 0.8,
   `<name>_vv.png` per swatch and face atlas, Fancy untouched, `emitSwatch` writes every colour's full set.
-  NEXT: rebuild the favourites from the commit, share; the user's phone mode (VV?) still unconfirmed. Pixel at
+  Built and SENT to the user 2026-12-29: 21063/11377/10316/60446 at 91a252e6 (`output/fid08-91a252e6/`, sim 28 scenarios
+  0 failed, zip sha 727bbb5c). NEXT: the user's verdict on their phone; then a full favourites rebuild. Mode of the
+  user's phone (VV?) unconfirmed. Pixel at
   192.168.0.31 (mDNS); Minecraft's own imports `Neuschwans`..`(5)` left in its pack folders (adb cannot delete them).
 - **VEH-24 DONE-OFFLINE**: 60446's ground module flew with the ship (whole-model plane from the title). Fix:
   `vehicleApartFromScenery` splits titled planes too; under wings only loose bits join (a separate object of
