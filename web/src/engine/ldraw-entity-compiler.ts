@@ -43,7 +43,7 @@ import {
   type PartDecomposition, type PrototypeCache,
 } from './ldraw-part-prototype.js';
 import { resolveLdrawEntityMaterial, type LdrawEntityMaterial } from './ldraw-entity-materials.js';
-import { SWATCH_SIZE } from './ldraw-entity-atlas.js';
+import { SWATCH_SIZE, vibrantAlbedo } from './ldraw-entity-atlas.js';
 import { encodePngRgba } from './lego-resource-pack.js';
 import { defaultDollFace, faceArtImage, isDollHead, orientFace, packFaceAtlas, rasterizeHeadFace, type BedrockFaceName, type FaceImage } from './head-face.js';
 import { inferVehicleNose, type FacingDecision, type NoseDirection } from './vehicle-facing.js';
@@ -588,7 +588,11 @@ export interface CompiledMesh {
    * into this atlas, drawn alpha-TESTED so only the ink shows. `material` is
    * then nominal (no swatch is made for it).
    */
-  faceAtlas?: { png: Uint8Array; width: number; height: number };
+  faceAtlas?: {
+    png: Uint8Array; width: number; height: number;
+    /** The same atlas at Vibrant Visuals' albedo (`vibrantAlbedo`), the colour layer of its texture set. */
+    vibrantPng?: Uint8Array;
+  };
 }
 
 export interface CompiledLdrawGeometry {
@@ -3291,7 +3295,10 @@ export async function compileLdrawEntityGeometry(
     const meshId = `geometry.${PACK_NAMESPACE}.${cid}_mesh_${emittedMeshes.length}`;
     emittedMeshes.push({
       id: meshId, material: resolveLdrawEntityMaterial(16), translucent: false,
-      faceAtlas: { png: encodePngRgba(atlas.width, atlas.height, atlas.rgba), width: atlas.width, height: atlas.height },
+      faceAtlas: {
+        png: encodePngRgba(atlas.width, atlas.height, atlas.rgba), width: atlas.width, height: atlas.height,
+        vibrantPng: encodePngRgba(atlas.width, atlas.height, vibrantAlbedo(atlas.rgba)),
+      },
     });
     geometryMeshes.push({
       description: { ...description(meshId), texture_width: atlas.width, texture_height: atlas.height },

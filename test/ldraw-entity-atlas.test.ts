@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inflateSync } from 'node:zlib';
-import { SWATCH_SIZE, generateLegoMaterialSwatch, legoMaterialSwatchName } from '../web/src/engine/ldraw-entity-atlas.js';
+import { SWATCH_SIZE, VIBRANT_ALBEDO_SCALE, generateLegoMaterialSwatch, legoMaterialSwatchName } from '../web/src/engine/ldraw-entity-atlas.js';
 import { resolveLdrawEntityMaterial } from '../web/src/engine/ldraw-entity-materials.js';
 import { encodePngRgba } from '../web/src/engine/lego-resource-pack.js';
 
@@ -83,10 +83,24 @@ describe('generateLegoMaterialSwatch', () => {
     expect(JSON.parse(swatch.textureSetJson!)).toEqual({
       format_version: '1.16.100',
       'minecraft:texture_set': {
-        color: 'craftmatic_swatch_383',
+        color: 'craftmatic_swatch_383_vv',
         metalness_emissive_roughness: 'craftmatic_swatch_383_mer',
         normal: 'craftmatic_swatch_383_normal',
       },
     });
+  });
+
+  it('gives Vibrant Visuals its own darker colour layer and leaves the Fancy swatch exact (FID-08)', () => {
+    // Pixel round 2026-12-28a: at x0.80 a white wall read 143,164,207 beside white concrete's 142,162,208;
+    // the shipped 255 white read brighter than the concrete and washed out.
+    expect(VIBRANT_ALBEDO_SCALE).toBe(0.8);
+    const swatch = generateLegoMaterialSwatch(glass, { pbr: true, textureName: 't' });
+    const fancy = decode(swatch.colorPng), vv = decode(swatch.vibrantColorPng!);
+    const alpha = Math.round(glass.alpha * 255);
+    for (let y = 0; y < vv.height; y++) for (let x = 0; x < vv.width; x++) {
+      expect(px(fancy, x, y)).toEqual([...glass.rgb, alpha]);
+      expect(px(vv, x, y)).toEqual([...glass.rgb.map(c => Math.round(c * VIBRANT_ALBEDO_SCALE)), alpha]);
+    }
+    expect(generateLegoMaterialSwatch(glass, { pbr: false, textureName: 't' }).vibrantColorPng).toBeUndefined();
   });
 });

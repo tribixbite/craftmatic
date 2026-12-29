@@ -3040,6 +3040,27 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
     let minifigsEmitted = 0;
     /** Swatch stems already written: a colour is a pack-wide file, not a per-entity one. */
     const emittedSwatches = new Set<string>();
+    /**
+     * Write one LDraw colour's swatch files once per pack: the exact colour (`<name>.png`, what Fancy draws) and,
+     * with `pbr`, the Vibrant Visuals colour layer, MER, normal and the texture set binding them. Every emitter
+     * (shell meshes, minifig prints, the wand's colour list) shares the stem, so they must all write the SAME
+     * set: until 2026-12-28 the minifig and colour-list emitters wrote only `<name>.png`, and whichever ran first
+     * decided whether a colour had a texture set at all.
+     */
+    const emitSwatch = (material: LdrawEntityMaterial, name: string): void => {
+        if (emittedSwatches.has(name)) return;
+        emittedSwatches.add(name);
+        const swatch = generateLegoMaterialSwatch(material, { pbr, textureName: name });
+        files.push({ name: `${rp}textures/entity/${name}.png`, data: swatch.colorPng });
+        if (swatch.merPng && swatch.normalPng && swatch.vibrantColorPng && swatch.textureSetJson) {
+            files.push(
+                { name: `${rp}textures/entity/${name}_vv.png`, data: swatch.vibrantColorPng },
+                { name: `${rp}textures/entity/${name}_mer.png`, data: swatch.merPng },
+                { name: `${rp}textures/entity/${name}_normal.png`, data: swatch.normalPng },
+                { name: `${rp}textures/entity/${name}.texture_set.json`, data: text(swatch.textureSetJson) },
+            );
+        }
+    };
     // The engine default stays `none` (unit tests and golden packs pin the bare
     // form); the PRODUCT default is `hull` at the pipeline/CLI entry since the
     // 2026-09-19 device round: switch seen at 26-28 blocks for the then-default 32,
@@ -3101,17 +3122,21 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
             emittedFaceAtlases.add(name);
             files.push({ name: `${rp}textures/entity/${name}.png`, data: m.faceAtlas.png });
             if (pbr) {
-                // Printed ink remains the compiler's exact RGBA atlas. It is
-                // plastic too, so only declare the same uniform ABS surface
-                // response as the head below it. Microsoft permits an inline
-                // MER value and an omitted normal; that avoids a differently
-                // sized companion image and preserves the deliberately flat
-                // face layer.
+                // Printed ink remains the compiler's exact RGBA atlas for Fancy.
+                // It is plastic too, so declare the same uniform ABS surface
+                // response as the head below it, and the same Vibrant Visuals
+                // albedo as the swatches (`<name>_vv.png`, FID-08), or a print
+                // would draw brighter than the head it is printed on.
+                // Microsoft permits an inline MER value and an omitted normal;
+                // that avoids a differently sized companion image and preserves
+                // the deliberately flat face layer.
                 const abs = MATERIAL_PBR.abs;
+                const vibrant = m.faceAtlas.vibrantPng !== undefined;
+                if (vibrant) files.push({ name: `${rp}textures/entity/${name}_vv.png`, data: m.faceAtlas.vibrantPng! });
                 files.push({ name: `${rp}textures/entity/${name}.texture_set.json`, data: json({
                     format_version: '1.16.100',
                     'minecraft:texture_set': {
-                        color: name,
+                        color: vibrant ? `${name}_vv` : name,
                         metalness_emissive_roughness: [abs.metalness, abs.emissive, abs.roughness].map(value => Math.round(value * 255)),
                     },
                 }) });
@@ -3170,18 +3195,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         // Shared by every entity in the pack that uses the colour.
         for (const mesh of geo.meshes) {
             if (mesh.faceAtlas) continue; // textured by its own atlas, above
-            const name = legoMaterialSwatchName(mesh.material);
-            if (emittedSwatches.has(name)) continue;
-            emittedSwatches.add(name);
-            const swatch = generateLegoMaterialSwatch(mesh.material, { pbr, textureName: name });
-            files.push({ name: `${rp}textures/entity/${name}.png`, data: swatch.colorPng });
-            if (swatch.merPng && swatch.normalPng && swatch.textureSetJson) {
-                files.push(
-                    { name: `${rp}textures/entity/${name}_mer.png`, data: swatch.merPng },
-                    { name: `${rp}textures/entity/${name}_normal.png`, data: swatch.normalPng },
-                    { name: `${rp}textures/entity/${name}.texture_set.json`, data: text(swatch.textureSetJson) },
-                );
-            }
+            emitSwatch(mesh.material, legoMaterialSwatchName(mesh.material));
         }
     };
     /**
@@ -3281,7 +3295,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
                     const textureKey = `print_${slot}_${emitted.length}_${layer}`;
                     const textureName = legoMaterialSwatchName(print.material);
                     printTextures[textureKey] = `textures/entity/${textureName}`;
-                    if (!emittedSwatches.has(textureName)) { emittedSwatches.add(textureName); const swatch = generateLegoMaterialSwatch(print.material, { pbr, textureName }); files.push({ name: `${rp}textures/entity/${textureName}.png`, data: swatch.colorPng }); }
+                    emitSwatch(print.material, textureName);
                     controllers[`controller.render.${PACK_NAMESPACE}.${id}_mf_${slot}_${emitted.length}_print_${layer}`] = { arrays: { geometries: { 'Array.p': ['Geometry.empty', `Geometry.${printKey}`] } }, geometry: `Array.p[q.property('craftmatic:${slot}') == ${emitted.length}]`, materials: [{ '*': materialOf(print.material) }], textures: [`Texture.${textureKey}`] };
                 }
                 emitted.push([entry.part, entry.label ?? entry.part, entry.group ?? 'Other']);
@@ -3311,7 +3325,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
             const name = legoMaterialSwatchName(colourMaterials[i]!);
             textures[`sw_${i}`] = `textures/entity/${name}`;
             swatchIcons.push(`textures/entity/${name}`);
-            if (!emittedSwatches.has(name)) { emittedSwatches.add(name); const swatch = generateLegoMaterialSwatch(colourMaterials[i]!, { pbr, textureName: name }); files.push({ name: `${rp}textures/entity/${name}.png`, data: swatch.colorPng }); }
+            emitSwatch(colourMaterials[i]!, name);
         }
         // Named colours with their swatch as the button icon: the wand's colour
         // list read "Colour 0 … Colour 378" on the device.

@@ -10,15 +10,12 @@ Parallel agents append ONE section each at the end of this file.
 ## Start here
 
 ### 2026-12-27: the user's own-phone test (7 shots) -> FID-08..11, FIG-12..14, VEH-24 in REQUIREMENTS.md
-- **FID-08 colour wash-out (the user's BIGGEST issue)**: light colours pale under Vibrant Visuals.
-  ROUGHNESS REFUTED: Pixel 27a (`output/device-round-2026-12-27a/pixel-b/notes.md`) drew ABS roughness 0.36/0.70/1.00
-  the same (within 6/255). Now testing ALBEDO: swatches are brighter than vanilla (White 255, Tan 228,205,158); each
-  texture set's `color` redirected to a `_vv` png scaled x1.00/0.80/0.65 (`output/albedo-ab-1228/make-variants.py`,
-  packs `v1/`, sha in `packs.txt`), Pixel round brief `output/device-round-2026-12-28a/brief-pixel.md` (same world
-  cm-1218, P 289,-60,286, 27a's views + a close V4). If A065 is not darker than A100 the redirect is not read.
-  NEXT: set the VV albedo from the result (texture-set colour layer in `ldraw-entity-atlas.ts`, Fancy untouched),
-  test, rebuild, share. Pixel now at 192.168.0.31 (mDNS; .210 dead since the battery died 12-28); Minecraft's own
-  imports `Neuschwans`..`(2)` left in its pack folders (adb cannot delete them).
+- **FID-08 DONE-OFFLINE (2026-12-28)**: the wash-out was ALBEDO, not gloss. Pixel 27a: roughness 0.36/0.70/1.00 drew
+  the same; Pixel 28a (`output/device-round-2026-12-28a/pixel/notes.md`): the VV colour layer at x0.80 matches white
+  concrete beside it (143,164,207 vs 142,162,208; x1.00 read brighter). Shipped: `VIBRANT_ALBEDO_SCALE` 0.8,
+  `<name>_vv.png` per swatch and face atlas, Fancy untouched, `emitSwatch` writes every colour's full set.
+  NEXT: rebuild the favourites from the commit, share; the user's phone mode (VV?) still unconfirmed. Pixel at
+  192.168.0.31 (mDNS); Minecraft's own imports `Neuschwans`..`(5)` left in its pack folders (adb cannot delete them).
 - **VEH-24 DONE-OFFLINE**: 60446's ground module flew with the ship (whole-model plane from the title). Fix:
   `vehicleApartFromScenery` splits titled planes too; under wings only loose bits join (a separate object of
   `MIN_PARTS`+ stays scenery). 60446 rebuild `output/veh24-1227/` (plane 401, shell 314, sim 13/0); 76286 unchanged;

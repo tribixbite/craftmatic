@@ -755,6 +755,7 @@ describe('playable add-on — brick-compiled entities', () => {
     for (const name of [
       'Craftmatic_senna_RP/models/entity/senna_car.geo.json',
       'Craftmatic_senna_RP/textures/entity/craftmatic_swatch_4.png',
+      'Craftmatic_senna_RP/textures/entity/craftmatic_swatch_4_vv.png',
       'Craftmatic_senna_RP/textures/entity/craftmatic_swatch_4_mer.png',
       'Craftmatic_senna_RP/textures/entity/craftmatic_swatch_4_normal.png',
       'Craftmatic_senna_RP/textures/entity/craftmatic_swatch_4.texture_set.json',
@@ -780,7 +781,13 @@ describe('playable add-on — brick-compiled entities', () => {
     expect(blended).toHaveLength(1);
     expect(blended[0]![1].textures).toEqual([`Texture.${keyOfTexture['textures/entity/craftmatic_swatch_47']}`]);
     const textureSet = JSON.parse(new TextDecoder().decode(await extractFile(buffer, 'Craftmatic_senna_RP/textures/entity/craftmatic_swatch_4.texture_set.json')));
-    expect(textureSet['minecraft:texture_set']).toEqual({ color: 'craftmatic_swatch_4', metalness_emissive_roughness: 'craftmatic_swatch_4_mer', normal: 'craftmatic_swatch_4_normal' });
+    expect(textureSet['minecraft:texture_set']).toEqual({ color: 'craftmatic_swatch_4_vv', metalness_emissive_roughness: 'craftmatic_swatch_4_mer', normal: 'craftmatic_swatch_4_normal' });
+    // Every colour swatch carries the whole set, whichever entity wrote it first (FID-08).
+    const swatchPngs = entries.filter(e => /textures\/entity\/craftmatic_swatch_\d+\.png$/.test(e));
+    expect(swatchPngs.length).toBeGreaterThan(0);
+    for (const png of swatchPngs) for (const suffix of ['_vv.png', '_mer.png', '_normal.png', '.texture_set.json']) {
+      expect(entries).toContain(png.replace(/\.png$/, suffix));
+    }
     // Opaque red is opaque end to end; trans-clear keeps its alpha.
     const alphas = pngAlphas(await extractFile(buffer, 'Craftmatic_senna_RP/textures/entity/craftmatic_swatch_4.png'));
     expect([...new Set(alphas)]).toEqual([255]);
@@ -853,7 +860,10 @@ describe('playable add-on — brick-compiled entities', () => {
     const pbrFace = new Uint8Array(await extractFile(pbrZip, pbrFacePath));
     const pbrFaceStem = pbrFacePath.slice(pbrFacePath.lastIndexOf('/') + 1, -4);
     const textureSet = JSON.parse(new TextDecoder().decode(await extractFile(pbrZip, pbrFacePath.replace(/\.png$/, '.texture_set.json'))));
-    expect(textureSet['minecraft:texture_set']).toEqual({ color: pbrFaceStem, metalness_emissive_roughness: [0, 0, 92] });
+    // Vibrant Visuals draws the print from its own darker copy, the same albedo as the head's swatch (FID-08).
+    expect(textureSet['minecraft:texture_set']).toEqual({ color: `${pbrFaceStem}_vv`, metalness_emissive_roughness: [0, 0, 92] });
+    const vibrantFace = new Uint8Array(await extractFile(pbrZip, pbrFacePath.replace(/\.png$/, '_vv.png')));
+    expect(vibrantFace).not.toEqual(pbrFace);
     expect(pbrEntries).not.toContain(pbrFacePath.replace(/\.png$/, '_normal.png'));
     expect(pbrEntries).not.toContain(pbrFacePath.replace(/\.png$/, '_mer.png'));
 
