@@ -10,13 +10,15 @@ Parallel agents append ONE section each at the end of this file.
 ## Start here
 
 ### 2026-12-27: the user's own-phone test (7 shots) -> FID-08..11, FIG-12..14, VEH-24 in REQUIREMENTS.md
-- **FID-08 colour wash-out (the user's BIGGEST issue)**: light colours pale blue-white under Vibrant Visuals.
-  Hypothesis: `MATERIAL_PBR.abs.roughness` 0.36 (ldraw-entity-materials.ts) = a sky mirror; a texture with no set
-  defaults to roughness 1.0 (minecraft.wiki "Vibrant Visuals"). Saga (Fancy) shots of 10316 are saturated, Pixel (VV)
-  11377 shots blue-grey. A/B packs built (21063, ABS roughness 0.36/0.70/1.00 as uniform texture-set MER, version
-  bumped, `output/rough-ab-1227/v1/`, `make-variants.ts`); round brief `output/device-round-2026-12-27a/brief-pixel.md`.
-  First attempt STOPPED: the Pixel was on its lock screen (the user unlocks); `options.txt` is not at the brief's path
-  (check Settings > Video by eye). NEXT: rerun the round, then set `abs` roughness from it, rebuild, share.
+- **FID-08 colour wash-out (the user's BIGGEST issue)**: light colours pale under Vibrant Visuals.
+  ROUGHNESS REFUTED: Pixel 27a (`output/device-round-2026-12-27a/pixel-b/notes.md`) drew ABS roughness 0.36/0.70/1.00
+  the same (within 6/255). Now testing ALBEDO: swatches are brighter than vanilla (White 255, Tan 228,205,158); each
+  texture set's `color` redirected to a `_vv` png scaled x1.00/0.80/0.65 (`output/albedo-ab-1228/make-variants.py`,
+  packs `v1/`, sha in `packs.txt`), Pixel round brief `output/device-round-2026-12-28a/brief-pixel.md` (same world
+  cm-1218, P 289,-60,286, 27a's views + a close V4). If A065 is not darker than A100 the redirect is not read.
+  NEXT: set the VV albedo from the result (texture-set colour layer in `ldraw-entity-atlas.ts`, Fancy untouched),
+  test, rebuild, share. Pixel now at 192.168.0.31 (mDNS; .210 dead since the battery died 12-28); Minecraft's own
+  imports `Neuschwans`..`(2)` left in its pack folders (adb cannot delete them).
 - **VEH-24 DONE-OFFLINE**: 60446's ground module flew with the ship (whole-model plane from the title). Fix:
   `vehicleApartFromScenery` splits titled planes too; under wings only loose bits join (a separate object of
   `MIN_PARTS`+ stays scenery). 60446 rebuild `output/veh24-1227/` (plane 401, shell 314, sim 13/0); 76286 unchanged;
