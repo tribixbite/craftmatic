@@ -242,7 +242,7 @@ describe('runSchemPipeline — bricks source, playable add-on', () => {
     return JSON.parse(/^const CONFIG = (\{.*\});$/m.exec(script)![1]!);
   }
 
-  it('stands a figure on the drawn plate TOP, and one beside the model on the pin plane — not a plate under or over it', async () => {
+  it('stands a figure on the drawn plate TOP, and the line-up figure beside the model on it too — never a plate under it or in the grass', async () => {
     seedDatTexts(Object.entries(PARTS).map(([id, t]) => [`${id}.dat`, t] as const));
     const bricks: ParsedBrick[] = [
       { part: '3029.dat', color: 2, x: 0, y: PLATE_BOTTOM_LDU, z: 0, rot: I },
@@ -264,10 +264,13 @@ describe('runSchemPipeline — bricks source, playable add-on', () => {
     // colliders stand on (and inside the grass at 400 %).
     expect(sceneGridPoint(frame, [0, PLATE_BOTTOM_LDU, 0])[1]).toBeCloseTo(-plate, 6);
 
-    // Measured up from the model's underside instead, the figure beside the
-    // model stands exactly on the pin plane: never inside the grass.
-    expect(figs[1]!.y).toBeCloseTo(sceneFloorPoint(frame, PLATE_BOTTOM_LDU, [400, PLATE_BOTTOM_LDU, 0])[1], 6);
-    expect(figs[1]!.y).toBeCloseTo(0, 6);
+    // Measured up from the model's underside instead, a point on the ground
+    // beside the model is exactly the pin plane: never inside the grass.
+    expect(sceneFloorPoint(frame, PLATE_BOTTOM_LDU, [400, PLATE_BOTTOM_LDU, 0])[1]).toBeCloseTo(0, 6);
+    // Figure 2 stands on no part beside the model: the box-art line-up, which spawns ON the model since FIG-13
+    // (2026-12-30, `planLineUpSpawns`), on the baseplate's collider top like figure 1, never in the grass.
+    expect(Math.abs(figs[1]!.y - plate)).toBeLessThanOrEqual(1 / 16);
+    expect(figs[1]!.y).toBeGreaterThanOrEqual(plate - 1e-6);
     // The one on the baseplate stands a plate up (0.15). Until 2026-11-28 the shell and its colliders were laid in
     // the voxel GRID frame, where this baseplate was drawn from -0.15 to 0, under the pin plane, and the figure was
     // set down on the ground at 0. The export now grounds the entity frame on the model's underside (WAND-07,
