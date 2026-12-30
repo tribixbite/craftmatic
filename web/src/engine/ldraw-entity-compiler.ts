@@ -39,7 +39,7 @@ import { getPartDims } from './ldraw-part-dims.js';
 import { createPartGeometryProvider, type LdrawPartMesh, type LdrawStud, type PartGeometryProvider, type Vec3 } from './ldraw-part-geometry.js';
 import {
   clampFigureQuality, createPrototypeCache, planPartGrains, resolveEntityQuality,
-  type CompiledPartPrototype, type GrainPlan, type GrainPlanPart, type GrainPlanSummary, type LegoEntityQuality, type LegoEntityQualityName, type PartCuboid,
+  type CompiledPartPrototype, type GrainPlan, type GrainPlanPart, type GrainPlanSummary, type LegoEntityQuality, type LegoEntityQualityName, type PartCuboid, type PartSkin,
   type PartDecomposition, type PrototypeCache,
 } from './ldraw-part-prototype.js';
 import { resolveLdrawEntityMaterial, type LdrawEntityMaterial } from './ldraw-entity-materials.js';
@@ -420,6 +420,8 @@ export interface LegoGeometryDiagnostics {
   opaqueCubeCount: number;
   translucentCubeCount: number;
   studCubeCount: number;
+  /** Rotated cuboids drawing flat sloped faces over their steps (FID-10, `PartSkin`), over the cuboid budget. */
+  skinCubeCount: number;
   /**
    * Square-peg studs (`studFacets` 1) that lost the atlas's stud-top disc: box
    * UV maps all six faces from one origin, so a cube can only carry the one
@@ -1215,6 +1217,45 @@ const aabbOfCorners = (corners: Vec3[]): { min: Vec3; max: Vec3 } => {
   for (const c of corners) for (let i = 0; i < 3; i++) { if (c[i]! < min[i]!) min[i] = c[i]!; if (c[i]! > max[i]!) max[i] = c[i]!; }
   return { min, max };
 };
+
+/** Determinant of a row-major 3x3 matrix. */
+const det3 = (m: Mat3): number =>
+  m[0]! * (m[4]! * m[8]! - m[5]! * m[7]!) - m[1]! * (m[3]! * m[8]! - m[5]! * m[6]!) + m[2]! * (m[3]! * m[7]! - m[4]! * m[6]!);
+
+/**
+ * A sloped-face skin (`PartSkin`, part-local LDraw LDU) as a render cuboid: the box axis-aligned at its centre, turned
+ * by its own rotation about that centre (render-frame ZYX Euler, written to the JSON as a stud facet's is).
+ *
+ * An ALIGNED placement's cuboids are authored where they stand, so the skin goes through the placement (`R`, `t`)
+ * and the frame (`A`). A turned placement's cuboids are authored unrotated at its pivot in its own `r<i>` bone, whose
+ * rotation places them, so the skin goes through `A` only and sits at `A·t` + `A·c`. `drawn` is the render-frame box
+ * of where it appears either way (the bounds and floor read it).
+ */
+function skinRenderCuboid(s: PartSkin, A: Mat3, R: Mat3, t: Vec3, aligned: boolean, bone: string, material: LdrawEntityMaterial): RenderCuboid {
+  const frame = aligned ? mul(A, R) : A;
+  const at = apply(A, t);
+  const local = apply(frame, s.centre);
+  const centre: Vec3 = [local[0] + at[0], local[1] + at[1], local[2] + at[2]];
+  const axes = s.axes.map(a => apply(frame, a));
+  // Columns are the box's axes in the render frame: Q maps the unturned box onto the face.
+  const Q: Mat3 = [axes[0]![0], axes[1]![0], axes[2]![0], axes[0]![1], axes[1]![1], axes[2]![1], axes[0]![2], axes[1]![2], axes[2]![2]];
+  const [a, b, c] = eulerZYX(Q);
+  // Where it is drawn: its corners through the placement and the frame, whatever bone holds it.
+  const worldFrame = mul(A, R);
+  const drawnCorners: Vec3[] = [];
+  for (let k = 0; k < 8; k++) {
+    const f = [k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1];
+    const p: Vec3 = [0, 1, 2].map(i => s.centre[i]! + f[0]! * s.half[0] * s.axes[0][i]! + f[1]! * s.half[1] * s.axes[1][i]! + f[2]! * s.half[2] * s.axes[2][i]!) as Vec3;
+    const w = apply(worldFrame, p);
+    drawnCorners.push([w[0] + at[0], w[1] + at[1], w[2] + at[2]]);
+  }
+  return {
+    min: [centre[0] - s.half[0], centre[1] - s.half[1], centre[2] - s.half[2]],
+    max: [centre[0] + s.half[0], centre[1] + s.half[1], centre[2] + s.half[2]],
+    material, bone, rotation: [a, b, c], pivot: centre, aligned: false,
+    drawn: aabbOfCorners(drawnCorners),
+  };
+}
 
 const cornersOf = (min: Vec3, max: Vec3): Vec3[] => [
   [min[0], min[1], min[2]], [max[0], min[1], min[2]], [min[0], max[1], min[2]], [max[0], max[1], min[2]],
@@ -2612,6 +2653,8 @@ export async function compileLdrawEntityGeometry(
     let facePrinted = 0, faceArtCount = 0, faceDefault = 0;
     /** Face decals (render frame), kept apart from `renderCuboids` so no carve, cull or merge touches them. */
     const faceDecalCuboids: RenderCuboid[] = [];
+    /** Sloped-face skins (FID-10), turned cubes added after the cull and the merge, as the stud facets are. */
+    const skinCuboids: RenderCuboid[] = [];
     /** `renderCuboids` index range each placement's body cuboids occupy (for the head carve). */
     const cuboidRange: Array<[number, number]> = [];
 
@@ -2706,6 +2749,16 @@ export async function compileLdrawEntityGeometry(
           });
         }
       }
+      // Flat sloped faces (FID-10): each skin is a box turned onto the face's plane, carried by its own per-cube
+      // rotation about its centre exactly as a stud facet is. A mirrored placement (det -1) has no proper rotation
+      // to write, so it keeps its steps.
+      if (proto.skins?.length && det3(R) > 0) {
+        for (const s of proto.skins) {
+          const skinMaterial = s.color === 16 && options.inheritMaterialId ? resolveLdrawEntityMaterial(16)
+            : s.color === 16 ? material : resolveLdrawEntityMaterial(s.color);
+          skinCuboids.push(skinRenderCuboid(s, A, R, t, aligned, bone, skinMaterial));
+        }
+      }
       if (faceDecal) {
         // Each decal goes through the same transform as the head's own cuboids.
         for (const { decal, oriented } of faceDecal.tiles) {
@@ -2770,7 +2823,7 @@ export async function compileLdrawEntityGeometry(
       // The planning pass: only the world boxes and stud candidates are needed
       // (for the stud reserve), so the cull and the merge are skipped.
       const cullPlan: HiddenCullPlan = { hidden: new Set(), cellLdu: 0, requestedCellLdu: 0, gridCells: 0, coarsened: false, skipped: false };
-      return { renderCuboids, worldBoxes, studCandidates, bones, aabbFallback, rotatedBoneCount, unresolvedCount, hiddenCubesCulled: 0, cullPlan, mergedCubes: 0, heaviestParts, defaultFaces, headCubesCarved, faceDecalCuboids, facePrinted, faceArtCount, faceDefault, finestMicrocellLdu };
+      return { renderCuboids, worldBoxes, studCandidates, bones, aabbFallback, rotatedBoneCount, unresolvedCount, hiddenCubesCulled: 0, cullPlan, mergedCubes: 0, heaviestParts, defaultFaces, headCubesCarved, faceDecalCuboids, facePrinted, faceArtCount, faceDefault, finestMicrocellLdu, skinCubeCount: 0 };
     }
 
     // Buried cuboids cost budget and draw calls for nothing: cull them. The
@@ -2799,8 +2852,10 @@ export async function compileLdrawEntityGeometry(
     const visibleCuboids = hidden.size ? renderCuboids.filter((_, i) => !hidden.has(i)) : renderCuboids;
     // Lossless: same-colour face-adjacent body boxes become one (see mergeAlignedCuboids).
     const mergedResult = mergeAlignedCuboids(visibleCuboids);
+    // The skins lie over the steps they cover; the cull and the merge never see them (a turned cube has no cell).
+    mergedResult.cuboids.push(...skinCuboids);
 
-    return { renderCuboids: mergedResult.cuboids, worldBoxes, studCandidates, bones, aabbFallback, rotatedBoneCount, unresolvedCount, hiddenCubesCulled: hidden.size, cullPlan, mergedCubes: mergedResult.merged, heaviestParts, defaultFaces, headCubesCarved, faceDecalCuboids, facePrinted, faceArtCount, faceDefault, finestMicrocellLdu };
+    return { renderCuboids: mergedResult.cuboids, worldBoxes, studCandidates, bones, aabbFallback, rotatedBoneCount, unresolvedCount, hiddenCubesCulled: hidden.size, cullPlan, mergedCubes: mergedResult.merged, heaviestParts, defaultFaces, headCubesCarved, faceDecalCuboids, facePrinted, faceArtCount, faceDefault, finestMicrocellLdu, skinCubeCount: skinCuboids.length };
   };
 
   // 5. Exposed studs: a stud whose top is inside another part's box is covered.
@@ -2904,7 +2959,7 @@ export async function compileLdrawEntityGeometry(
   } else if (grainPlan.partsCoarsened) {
     warnings.push(`${cid}: ${grainPlan.placementsCoarsened} placement${grainPlan.placementsCoarsened === 1 ? '' : 's'} of ${grainPlan.partsCoarsened} part${grainPlan.partsCoarsened === 1 ? '' : 's'} compiled coarser than ${grainPlan.requestedMicrocellLdu} LDU to fit the ${quality.maxModelCubes}-cuboid budget (silhouette fidelity ${grainPlan.fidelity} against ${grainPlan.fidelityAtRequested} at full grain); the other ${grainPlan.placementsAtGrain[grainPlan.requestedMicrocellLdu] ?? 0} keep ${grainPlan.requestedMicrocellLdu} LDU.`);
   }
-  const { renderCuboids, worldBoxes, studCandidates, bones, aabbFallback, rotatedBoneCount, hiddenCubesCulled, cullPlan, mergedCubes, heaviestParts, defaultFaces, headCubesCarved, faceDecalCuboids, facePrinted, faceArtCount, faceDefault } = built;
+  const { renderCuboids, worldBoxes, studCandidates, bones, aabbFallback, rotatedBoneCount, hiddenCubesCulled, cullPlan, mergedCubes, heaviestParts, defaultFaces, headCubesCarved, faceDecalCuboids, facePrinted, faceArtCount, faceDefault, skinCubeCount } = built;
   if (cullPlan.skipped) {
     warnings.push(`${cid}: buried-cuboid culling was skipped - the model spans ${Math.round(Math.cbrt(cullPlan.gridCells))} cells a side even at ${cullPlan.cellLdu} LDU, over the ${CULL_GRID_CELL_BUDGET / 1_000_000} M-cell occupancy budget; a few hundred never-visible cuboids ship with it.`);
   }
@@ -2949,7 +3004,10 @@ export async function compileLdrawEntityGeometry(
   // Facets are the first detail traded for budget: 4 → 3 → 1 → none.
   // A pinned part's extra cuboids sit OVER the budget (`planPartGrains` `pinned`), so they are not the studs'
   // to pay: counted against the allowance, 10303's smooth track took all 1,290 studs (FID-02, 2026-10-27).
-  const studBudget = Math.min(quality.maxStudCubes, Math.max(0, quality.maxModelCubes + grainPlan.pinnedExtraCuboids - renderCuboids.length));
+  // The sloped-face skins (FID-10) sit OVER the budget like a pinned part's extra cuboids: they are not the studs' to
+  // pay, or every slope would square off the studs beside it.
+  // TODO(skin-budget): the skins are not planned into `maxModelCubes`; the pack's total grows by `skinCubeCount`.
+  const studBudget = Math.min(quality.maxStudCubes, Math.max(0, quality.maxModelCubes + grainPlan.pinnedExtraCuboids + skinCubeCount - renderCuboids.length));
   let studFacets = 0;
   for (const facets of [requestedFacets, 3, 1]) {
     if (facets > requestedFacets) continue;
@@ -3327,6 +3385,7 @@ export async function compileLdrawEntityGeometry(
     opaqueCubeCount: renderCuboids.length - translucentCubeCount,
     translucentCubeCount,
     studCubeCount,
+    skinCubeCount,
     studTopTilesDropped,
     studsOmitted,
     rotatedBoneCount,
