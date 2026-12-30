@@ -2131,7 +2131,8 @@ one of these files fails the check until its row is written.
 | `modelBoxLdu` | function | Host only: the world AABB of what stays, the orbit's ring. |
 | `findMounts` | function | Host only: the connected cluster under a figure's feet in the canon style's colours, translucent parts never joining; with a canon `at` point and no figure on a mount, the cluster of the nearest part's own colour there, ridden by a figure standing on nothing. |
 | `orbitPathLdu` | function | Host only: the companion's closed lap (§4.7); given the mount's height, it swoops low once a lap (`ORBIT_SWOOP_SHARE`) within a child's tap. |
-| `flyerSeatTop` | function | Host only: the flyer seat's height, the drawn top over the seat column (`FLYER_SEAT_COLUMN_HALF`), not the mount's tallest point. |
+| `flyerSeatTop` | function | Host only: the flyer seat's height, the drawn top over the seat column (`FLYER_SEAT_COLUMN_HALF`, optionally off the origin), not the mount's tallest point. |
+| `companionSeatDrop` | function | Host only: how far the companion's orbit seat (and its whole lap) drops from the mount box's top to the drawn cloud over the seat's own column in the car's frame, so the figure sits ON the cloud (FIG-12: the official 11390's seat stood on the Kintoun's curl). |
 | `FLYER_SEAT_COLUMN_HALF` | const | Half a player (0.3 blocks): the seat column `flyerSeatTop` reads. |
 | `FlyerRuntimeMount`, `FlyerRuntimeConfig` | interface | One summonable mount (its cloud type and the types a tap on which summons it) and the runtime's config. |
 | `flyerScript` | function | SERIALISED. `BP/scripts/flyer.js`: the runtime (`flyerRuntime`) that summons a cloud on a tap, fades empty ones and floats down a rider who leaves one in the air. Its tests run this text on the headless simulator. |

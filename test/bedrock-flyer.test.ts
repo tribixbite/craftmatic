@@ -6,7 +6,7 @@
  * the summon-and-fade of the player's clouds, and the client bob.
  */
 import { describe, expect, it } from 'vitest';
-import { FLYER, findMounts, flyerScript, flyerSeatTop, modelBoxLdu, orbitPathLdu, type FlyerRuntimeConfig } from '../web/src/engine/bedrock-flyer.js';
+import { FLYER, findMounts, flyerScript, flyerSeatTop, companionSeatDrop, modelBoxLdu, orbitPathLdu, type FlyerRuntimeConfig } from '../web/src/engine/bedrock-flyer.js';
 import { RIDE, ridesScript } from '../web/src/engine/bedrock-rides.js';
 import { companionSeatBehavior, mountCarBehavior } from '../web/src/engine/playable-addon.js';
 import type { SimEntity } from '../web/src/sim/entity/entity.js';
@@ -479,5 +479,26 @@ describe('the flyer seat sits on the drawn surface over its column, not at the m
   });
   it('nothing drawn over the centre: the whole height (the old seat)', () => {
     expect(flyerSeatTop([box([1, 0, 1], [2, 2, 2])], 2)).toBe(2);
+  });
+});
+
+describe('the companion seat drops from the mount box top to the drawn cloud over its own column (FIG-12, the user\'s phone 2026-12-27)', () => {
+  const box = (min: [number, number, number], max: [number, number, number]) => ({ min, max });
+  // The official 11390 companion car (origin over the model): the cloud drawn -5.00..-1.54, its flat middle ~1.4 up
+  // from the underside, the curl at -z up to the box top; the seat on the box top, 0.19 off the origin in z.
+  const car = [box([-0.9, -5, -0.1], [0.9, -3.6, 1.8]), box([0, -5, -1.6], [0.8, -1.54, -0.2])];
+  it('a seat planned at the curl\'s height over the flat middle drops by the difference', () => {
+    expect(companionSeatDrop(car, [0.02, -1.54, 0.19])).toBeCloseTo(2.06, 6);
+  });
+  it('the column is the seat\'s own, not the origin\'s: a seat over the curl does not drop', () => {
+    expect(companionSeatDrop(car, [0.4, -1.54, -1.0])).toBe(0);
+  });
+  it('nothing drawn under the seat, or a seat already under the drawn top: no drop', () => {
+    expect(companionSeatDrop(car, [5, -1.54, 5])).toBe(0);
+    expect(companionSeatDrop(car, [0.02, -4, 0.19])).toBe(0);
+  });
+  it('flyerSeatTop reads a column off the origin when asked', () => {
+    expect(flyerSeatTop(car, 9, [0.02, 0.19])).toBeCloseTo(-3.6, 6);
+    expect(flyerSeatTop(car, 9)).toBeCloseTo(-1.54, 6);
   });
 });
