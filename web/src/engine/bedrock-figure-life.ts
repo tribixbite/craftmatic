@@ -14,7 +14,9 @@
  * engine's own collision, gravity and step-up then carry out.
  *
  * Behaviour, per figure (state machine in `figureLifeRuntime`):
- *  - HOME AREA: the placement's footprint box, a radius around its spawn
+ *  - HOME AREA: the MODEL's footprint (its collider cells' x/z extent) grown
+ *    by `FIGURE_AREA_MARGIN`, not the placement's grid, which also holds a
+ *    parked vehicle and margins (FIG-16), a radius around its spawn
  *    point and a height band around the floor it started on. It never plans a
  *    step outside it, never a rise above a step (0.6 blocks: no jumping, so a
  *    figure keeps to its floor) and never a drop below one (no falls).
@@ -158,11 +160,19 @@ export const FIGURE_SEATING_PROPERTY = 'craftmatic:fig_seating';
  */
 export const FIGURE_SEATING_GRACE_MS = 10 * 60 * 1000;
 
+/**
+ * How far (blocks at 100 %, sized with the model) past the MODEL's footprint a figure's home area reaches
+ * (`figureHomeArea`, bedrock-placement-pack.ts): a figure may step off the building onto the ground beside it, one
+ * block, and no further. The simulator's `figures-stay` allows `FIGURE_STAY_MARGIN` (2): this block plus the body's
+ * half-width and a step's overshoot past the last planned cell centre (FIG-16, 2026-12-30).
+ */
+export const FIGURE_AREA_MARGIN = 1;
+
 /** A figure's home record, written by the placement runtime at spawn. World blocks. */
 export interface FigureHome {
   /** Spawn feet position. */
   home: [number, number, number];
-  /** The placement's world box [x0, z0, x1, z1], exclusive max (block edges). */
+  /** The world box [x0, z0, x1, z1] it lives in, exclusive max (block edges): the model's footprint grown by `FIGURE_AREA_MARGIN`, holding the home's own cell (`figureHomeArea`; the placement's box for a pack with no colliders, FIG-16). */
   area: [number, number, number, number];
   /** The pin plane the model stands on (world y). */
   ground: number;

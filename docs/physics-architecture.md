@@ -497,7 +497,11 @@ a figure overlap on the device as here; the simulator's
 Figures walk by VELOCITY (`applyImpulse` to a target horizontal velocity);
 the engine's own collision, gravity and step-up carry it out. The planner
 (`exploreWalkable`, `standFeetAt`, `pathTo`, ...) plans over the real collider
-spans, never above a 0.6-block rise or below a 0.6-block drop. Speed
+spans, never above a 0.6-block rise or below a 0.6-block drop, inside its
+home AREA: the model's collider footprint grown by `FIGURE_AREA_MARGIN` (1
+block), turned and sized by the placement runtime and widened to hold the
+home's own cell (`figureHomeArea`, FIG-16; the grid box, which also holds a
+parked vehicle and margins, until 2026-12-30). Speed
 `FIGURE_TUNING.speed` 0.06 blocks/tick asked at 100 % (the Pixel realises
 0.0415, 0.83 blocks/s: ground friction takes the rest between impulses), × the size
 factor below 100 % (figures never grow above player size), slowed ×0.35 into
@@ -1399,6 +1403,7 @@ literal inside a function body (`§` marks the number).
 | `FIGURE_TUNING.maxUp` | `web/src/engine/bedrock-figure-life.ts` | 0.6 | blocks | Largest rise planned: a step, never a jump, so a figure keeps its floor. |
 | `FIGURE_TUNING.maxDown` | `web/src/engine/bedrock-figure-life.ts` | 0.6 | blocks | Largest drop planned: no falls. |
 | `FIGURE_TUNING.radius` | `web/src/engine/bedrock-figure-life.ts` | 7 | blocks | Stroll radius around home at 100 %. |
+| `FIGURE_AREA_MARGIN` | `web/src/engine/bedrock-figure-life.ts` | 1 | blocks | How far past the MODEL's footprint (the collider cells' x/z extent, `colliderFootprint`) a figure's home area reaches, sized with the model; the simulator's `figures-stay` allows 2 (this block + the body's half-width + a step's overshoot). The area was the whole grid until FIG-16 (2026-12-30), so ground figures strolled 2.4-2.7 blocks past 60380's drawn model and to 60446's parked plane. |
 | `FIGURE_TUNING.band` | `web/src/engine/bedrock-figure-life.ts` | 1.2 | blocks | Height band around the home floor. |
 | `FIGURE_TUNING.doorwayClearance` | `web/src/engine/bedrock-figure-life.ts` | 1.25 | blocks | Never stop this close to a door leaf. |
 | `SCRIPTED_NATIVE_SPEED` | `web/src/engine/playable-addon.ts` | 0 | Bedrock movement / flying_speed | A scripted vehicle's native speeds: only the script moves it. |
@@ -2070,6 +2075,7 @@ one of these files fails the check until its row is written.
 | Export | Kind | Role |
 |---|---|---|
 | `FIGURE_TUNING` | const | Every figure-life number (§4.5, §9). |
+| `FIGURE_AREA_MARGIN` | const | 1 block: a figure's home area is the model's collider footprint grown by this (`figureHomeArea`, shipped as the placement's `figureArea`; FIG-16). |
 | `FigureTuning` | interface | Its type, with units per field. |
 | `figureLifeRuntime` | function | SERIALISED. The per-tick state machine; walks by velocity. |
 | `figureLifeScript` | function | Serialises it and the planner into `BP/scripts/figures.js`. |
