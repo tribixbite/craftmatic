@@ -282,6 +282,13 @@ Generate · Import · Upload · Gallery · Comparison · Map · Tiles · **LEGO*
   set's `.ldr` shipped six of each. 10.9 % of corpus sources have this shape,
   and an MPD is the index's FIRST pick for some sets, so **a test that pins only
   the `.ldr` proves nothing about what users export** (`ce50c838`).
+- **A flat sloped face ships as rotated SKIN cuboids over its stair** (FID-10, `slopeFaces` / `trimToSlopeFaces`
+  / `faceSkins` in `ldraw-part-prototype.ts`). On the phone the axis-aligned stair's thin step tops aliased into
+  dashed stripes, and a corner slope stepped along two axes drew as a checkered pyramid. The strips lie on the face's
+  plane, lifted at most 3 LDU over the stair. The stair is cut back under a face where it stood further out (a
+  coarsened part), and the compiler places each strip with a pivot rotation, as it places stud facets. Skins sit
+  OVER the cuboid budget (`skinCubeCount`, `TODO(skin-budget)`). Curved and printed faces and translucent parts keep
+  their steps (`TODO(curved-slope)`). A test of a part's cuboid count must expect the skins.
 - **`exact-box` means "a single bbox-filling cuboid", NOT "this part is a box".**
   `compilePartPrototype` applies the label to any such cuboid, and its "reached
   only by coarsening" guard counts only its own internal loop — the grain
