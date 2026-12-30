@@ -484,14 +484,25 @@ describe('sloped-face skins', () => {
     expect(compilePartPrototype(mesh('glass', slope()), Q2, { hollow: true }).skins).toBeUndefined();
   });
 
-  it('lets a coarsened part keep its steps rather than draw its face lifted more than 3 LDU in front of the plane', () => {
-    // The lift grows with the cell: 31 degrees at 4 LDU stands 3.6 LDU proud, at 8 LDU more.
+  it('cuts a coarsened part\'s stair back so its skin stands at most 3 LDU proud, and reaches the skin down past the cut', () => {
+    // Uncut, the stair stands further past the face the coarser the cell (31 degrees: 3.6 LDU at 4 LDU, more at 8),
+    // and a skin lifted over it would float in front of the part.
     for (const q of [Q, { ...Q, microcellLdu: 8 }]) {
       const p = compilePartPrototype(mesh('slope', slope()), q);
-      for (const s of p.skins ?? []) expect(2 * s.half[2]).toBeLessThanOrEqual(3 + 1e-9);
-      if (!p.skins) expect(p.metrics.steppedSlopeArea).toBeGreaterThan(0);
+      expect(p.skins).toHaveLength(1);
+      const s = p.skins![0]!;
+      const outer = dotv(N, s.centre) + s.half[2], inner = dotv(N, s.centre) - s.half[2];
+      expect(outer - PLANE).toBeLessThanOrEqual(3 + 1e-9);
+      expect(inner).toBeLessThan(PLANE);
+      // No stair corner stands through the skin.
+      for (const cb of p.cuboids) for (let k = 0; k < 8; k++) {
+        const v: Vec3 = [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]];
+        expect(dotv(N, v)).toBeLessThanOrEqual(outer + 1e-6);
+      }
+      // And nothing between the skin and the stair is open: every cuboid corner above the skin's inner face is under it.
+      const gapCorners = p.cuboids.flatMap(cb => [0, 1, 2, 3, 4, 5, 6, 7].map(k => [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]] as Vec3));
+      expect(Math.max(...gapCorners.map(v => dotv(N, v)))).toBeGreaterThanOrEqual(inner - 1e-6);
     }
-    expect(compilePartPrototype(mesh('slope', slope()), Q).skins).toBeUndefined();
   });
 
   it('keeps a skin within its own geometry: no skin corner leaves the part AABB by more than its lift', () => {

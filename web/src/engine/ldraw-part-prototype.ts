@@ -184,7 +184,7 @@ export interface CompiledPartPrototype {
   microcellLdu: number;
   hollow: boolean;
   metrics: PrototypeMetrics;
-  /** Flat sloped faces drawn as rotated cuboids over the steps (`planeSkins`); absent when the part has none. */
+  /** Flat sloped faces drawn as rotated cuboids over the steps (`faceSkins`); absent when the part has none. */
   skins?: PartSkin[];
 }
 
@@ -687,22 +687,35 @@ function solidAt(lat: Lattice, p: Vec3): boolean {
   return lat.solid[(j * lat.nz + k) * lat.nx + i] === 1;
 }
 
+/** A flat sloped face of a part, in its own frame: what `faceSkins` covers and `trimToSlopeFaces` cuts back to. */
+export interface SlopeFace {
+  /** In-plane axes, then the OUTWARD normal; right-handed. */
+  axes: [Vec3, Vec3, Vec3];
+  /** `axes[2] · p` on the face. */
+  plane: number;
+  /** The outline's bounds in the face's (u, v) = (`axes[0]`, `axes[1]`) coordinates. */
+  u0: number; u1: number; v0: number; v1: number;
+  /** The outline on a microcell grid (`nu` x `nv`, row-major in u): 1 where the cell's centre is inside the face. */
+  nu: number; nv: number; occ: Uint8Array;
+  /** The outline merged into strips, cell ranges [i0, i1) x [j0, j1). */
+  rects: Array<[number, number, number, number]>;
+  color: number;
+  area: number;
+}
+
 /**
- * The skins of a part's FLAT sloped faces, and the sloped area covered and left stepped.
+ * A part's FLAT sloped faces, and the sloped area left stepped by reason.
  *
  * 1. Triangles whose normal is more than 5° off every lattice axis are grouped by plane (normal and offset).
  * 2. A plane is skipped - it keeps its stair - when it mixes colours (a print), is narrower than
  *    `SKIN_MIN_FACE_LDU` across, or meets a neighbouring facet at under 25° (one facet of a curved surface).
- * 3. Its OUTWARD side is the one the filled fine lattice leaves empty one microcell off the face; a face with air
- *    (or solid) on both sides is a thin sheet and is skipped.
+ * 3. Its OUTWARD side is the one the filled fine lattice leaves empty one microcell off the face; a face with air on
+ *    both sides is a thin sheet, with solid on both an inner face (a slope's hollow underside), and is skipped.
  * 4. The face's outline is laid on a microcell grid in its own plane and merged into strips: a rectangular face
  *    (every slope's ramp) is exactly one strip, a triangular one (a corner slope) a handful, all on one plane, so
  *    the shading is one colour across the face and only its outline is stepped.
- * 5. Each strip is lifted by the steps' largest protrusion past the plane inside the outline (at most
- *    `SKIN_MAX_PROUD_CELLS` cells and `SKIN_MAX_PROUD_LDU`), so its outer face covers every step corner, and reaches
- *    back to the true plane.
  */
-export function planeSkins(triangles: readonly LdrawTriangle[], fine: Lattice, cuboids: readonly PartCuboid[], cell: number): { skins: PartSkin[]; skinned: number; skinnedArea: number; steppedArea: number } {
+export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, cell: number): { faces: SlopeFace[]; keptBy: Record<string, number> } {
   interface Group { n: Vec3; d: number; tris: LdrawTriangle[]; area: number; colors: Set<number>; verts: Set<string> }
   const groups = new Map<string, Group>();
   const vkey = (v: Vec3): string => `${Math.round(v[0] * 100)},${Math.round(v[1] * 100)},${Math.round(v[2] * 100)}`;
@@ -725,8 +738,10 @@ export function planeSkins(triangles: readonly LdrawTriangle[], fine: Lattice, c
     for (const v of [t.a, t.b, t.c]) g.verts.add(vkey(v));
   }
   const list = [...groups.values()];
-  const skins: PartSkin[] = [];
-  let skinned = 0, skinnedArea = 0, steppedArea = 0;
+  const faces: SlopeFace[] = [];
+  /** Why each sloped face kept its steps, by area: the diagnostics' and `TODO(curved-slope)`'s census. */
+  const keptBy: Record<string, number> = {};
+  const kept = (g: Group, why: string): void => { keptBy[why] = (keptBy[why] ?? 0) + g.area; };
   const cosCurved = Math.cos(SKIN_CURVED_NEIGHBOUR_DEG * Math.PI / 180);
   for (const g of list) {
     // TODO(curved-slope): a curved slope or a round part keeps its stair; a skin per facet would cost a cuboid per
@@ -739,7 +754,7 @@ export function planeSkins(triangles: readonly LdrawTriangle[], fine: Lattice, c
       for (const v of o.verts) if (g.verts.has(v) && ++shared >= 2) return true;
       return false;
     });
-    if (curved || g.colors.size !== 1) { steppedArea += g.area; continue; }
+    if (curved || g.colors.size !== 1) { kept(g, curved ? 'curved' : 'printed'); continue; }
     // Outward normal: the side the filled lattice leaves empty one microcell off the face's centroid.
     let cx = 0, cy = 0, cz = 0, wsum = 0;
     for (const t of g.tris) {
@@ -749,7 +764,7 @@ export function planeSkins(triangles: readonly LdrawTriangle[], fine: Lattice, c
     const c: Vec3 = [cx / wsum, cy / wsum, cz / wsum];
     const plus = solidAt(fine, [c[0] + g.n[0] * cell, c[1] + g.n[1] * cell, c[2] + g.n[2] * cell]);
     const minus = solidAt(fine, [c[0] - g.n[0] * cell, c[1] - g.n[1] * cell, c[2] - g.n[2] * cell]);
-    if (plus === minus) { steppedArea += g.area; continue; }
+    if (plus === minus) { kept(g, plus ? 'inside' : 'sheet'); continue; }
     const e3: Vec3 = plus ? [-g.n[0], -g.n[1], -g.n[2]] : g.n;
     const plane = plus ? -g.d : g.d;
     // In-plane frame: a lattice axis lying in the face where there is one (every ordinary slope's edge), so the
@@ -764,7 +779,7 @@ export function planeSkins(triangles: readonly LdrawTriangle[], fine: Lattice, c
       for (const [u, v] of [a, b, cc]) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
       return [a, b, cc];
     });
-    if (Math.min(u1 - u0, v1 - v0) < SKIN_MIN_FACE_LDU) { steppedArea += g.area; continue; }
+    if (Math.min(u1 - u0, v1 - v0) < SKIN_MIN_FACE_LDU) { kept(g, 'narrow'); continue; }
     // The outline on a microcell grid in the face's own plane: a cell is in when its centre is inside a triangle.
     const nu = Math.max(1, Math.ceil((u1 - u0) / cell - 1e-9)), nv = Math.max(1, Math.ceil((v1 - v0) / cell - 1e-9));
     const inTri = (p: [number, number], [a, b, cc]: [[number, number], [number, number], [number, number]]): boolean => {
@@ -799,37 +814,92 @@ export function planeSkins(triangles: readonly LdrawTriangle[], fine: Lattice, c
       for (let ii = i; ii < i + si; ii++) for (let jj = j; jj < j + sj; jj++) seen[ii * nv + jj] = 1;
       rects.push([i, i + si, j, j + sj]);
     }
-    if (!rects.length || rects.length > SKIN_MAX_STRIPS_PER_FACE) { steppedArea += g.area; continue; }
-    // How far the steps stand proud of the plane inside the outline.
+    if (!rects.length || rects.length > SKIN_MAX_STRIPS_PER_FACE) { kept(g, 'strips'); continue; }
+    faces.push({ axes: [e1, e2, e3], plane, u0, u1, v0, v1, nu, nv, occ, rects, color: [...g.colors][0]!, area: g.area });
+  }
+  return { faces, keptBy };
+}
+
+/** True when the point's projection onto the face lands on its outline (a point on the rim counts for the cell it bounds). */
+function onOutline(f: SlopeFace, cell: number, p: Vec3): boolean {
+  const u = dot3(p, f.axes[0]), v = dot3(p, f.axes[1]);
+  if (u < f.u0 - 1e-6 || u > f.u1 + 1e-6 || v < f.v0 - 1e-6 || v > f.v1 + 1e-6) return false;
+  const i = Math.floor((u - f.u0) / cell), j = Math.floor((v - f.v0) / cell);
+  for (const [a, b] of [[i, j], [i - 1, j], [i, j - 1], [i - 1, j - 1]] as const) {
+    if (a >= 0 && b >= 0 && a < f.nu && b < f.nv && f.occ[a * f.nv + b]) return true;
+  }
+  return false;
+}
+
+/**
+ * Cut the coarse lattice back so no step stands more than `SKIN_MAX_PROUD_LDU` proud of a sloped face, and return
+ * how deep under each face the cut reached (LDU, 0 where nothing was cut).
+ *
+ * At 2 LDU nothing is cut: the stair stands 1.41-2.15 LDU past a slope face. A part the grain planner coarsened
+ * stands further out (3040b 2.83 LDU at 4, 8.49 at 8; 3678b 4.30 at 4), and a skin lifted over that would float in
+ * front of the part. A cell is cut when its outer corner is past the limit and its centre is within half a cell's
+ * reach of the face - a cell of the stair, not a feature standing on the face, which keeps its place and, standing
+ * through the skin, leaves the face stepped (`faceSkins`). The skin then reaches down past the cut.
+ */
+export function trimToSlopeFaces(lat: Lattice, faces: readonly SlopeFace[]): number[] {
+  const h = lat.cell / 2;
+  return faces.map(f => {
+    const e3 = f.axes[2];
+    const reach = h * (Math.abs(e3[0]) + Math.abs(e3[1]) + Math.abs(e3[2]));
+    let depth = 0;
+    for (let y = 0; y < lat.ny; y++) for (let z = 0; z < lat.nz; z++) for (let x = 0; x < lat.nx; x++) {
+      const n = (y * lat.nz + z) * lat.nx + x;
+      if (!lat.solid[n]) continue;
+      const centre: Vec3 = [lat.origin[0] + (x + 0.5) * lat.cell, lat.origin[1] + (y + 0.5) * lat.cell, lat.origin[2] + (z + 0.5) * lat.cell];
+      const w = dot3(centre, e3) - f.plane;
+      if (w + reach <= SKIN_MAX_PROUD_LDU + 1e-6 || w > reach || !onOutline(f, lat.cell, centre)) continue;
+      lat.solid[n] = 0;
+      depth = Math.max(depth, reach - w);
+    }
+    return depth;
+  });
+}
+
+/**
+ * One skin per strip of each face, lifted by the steps' largest protrusion past the plane inside the outline (at
+ * most `SKIN_MAX_PROUD_CELLS` cells and `SKIN_MAX_PROUD_LDU`), so its outer face covers every step corner, and
+ * reaching back to the true plane - or down past the cells `trimToSlopeFaces` cut (`cutDepth`). A face something
+ * stands proud through keeps its steps.
+ */
+export function faceSkins(faces: readonly SlopeFace[], cuboids: readonly PartCuboid[], cell: number, cutDepth: readonly number[] = []): { skins: PartSkin[]; skinned: number; skinnedArea: number; proudArea: number; rejected: number[] } {
+  const skins: PartSkin[] = [];
+  let skinned = 0, skinnedArea = 0, proudArea = 0;
+  /** Indices of the faces left stepped because something stands proud through them. */
+  const rejected: number[] = [];
+  faces.forEach((f, fi) => {
+    const [e1, e2, e3] = f.axes;
     let proud = 0;
     for (const cb of cuboids) {
       for (let k = 0; k < 8; k++) {
         const p: Vec3 = [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]];
-        const w = dot3(p, e3) - plane;
+        const w = dot3(p, e3) - f.plane;
         if (w <= proud || w > 2 * cell) continue;
-        const [u, v] = uv(p);
-        const i = Math.floor((u - u0) / cell), j = Math.floor((v - v0) / cell);
-        // A corner on the outline's rim counts for the cell it bounds, so a step at the edge is covered too.
-        const near = [[i, j], [i - 1, j], [i, j - 1], [i - 1, j - 1]].some(([a, b]) => a! >= 0 && b! >= 0 && a! < nu && b! < nv && occ[a! * nv + b!] && u >= u0 - 1e-6 && u <= u1 + 1e-6 && v >= v0 - 1e-6 && v <= v1 + 1e-6);
-        if (near) proud = w;
+        if (onOutline(f, cell, p)) proud = w;
       }
     }
-    if (proud > Math.min(SKIN_MAX_PROUD_CELLS * cell, SKIN_MAX_PROUD_LDU) + 1e-6) { steppedArea += g.area; continue; }
-    const outer = plane + proud, thickness = Math.max(proud, SKIN_MIN_THICKNESS_LDU), wc = outer - thickness / 2;
-    for (const [i0, i1, j0, j1] of rects) {
-      const ua = u0 + i0 * cell, ub = Math.min(u1, u0 + i1 * cell), va = v0 + j0 * cell, vb = Math.min(v1, v0 + j1 * cell);
+    if (proud > Math.min(SKIN_MAX_PROUD_CELLS * cell, SKIN_MAX_PROUD_LDU) + 1e-6) { proudArea += f.area; rejected.push(fi); return; }
+    const outer = f.plane + proud;
+    const inner = Math.min(outer - SKIN_MIN_THICKNESS_LDU, f.plane - (cutDepth[fi] ?? 0));
+    const thickness = outer - inner, wc = outer - thickness / 2;
+    for (const [i0, i1, j0, j1] of f.rects) {
+      const ua = f.u0 + i0 * cell, ub = Math.min(f.u1, f.u0 + i1 * cell), va = f.v0 + j0 * cell, vb = Math.min(f.v1, f.v0 + j1 * cell);
       const uc = (ua + ub) / 2, vc = (va + vb) / 2;
       skins.push({
         centre: [e1[0] * uc + e2[0] * vc + e3[0] * wc, e1[1] * uc + e2[1] * vc + e3[1] * wc, e1[2] * uc + e2[2] * vc + e3[2] * wc],
         axes: [e1, e2, e3],
         half: [(ub - ua) / 2, (vb - va) / 2, thickness / 2],
-        color: [...g.colors][0]!,
+        color: f.color,
       });
     }
     skinned++;
-    skinnedArea += g.area;
-  }
-  return { skins, skinned, skinnedArea, steppedArea };
+    skinnedArea += f.area;
+  });
+  return { skins, skinned, skinnedArea, proudArea, rejected };
 }
 
 // ─── Compilation ──────────────────────────────────────────────────────────────
@@ -876,7 +946,24 @@ export function compilePartPrototype(
     const fine = rasterizeSurface(mesh.triangles, min, max, cell / 2);
     fillInterior(fine, hollow);
     const coarse = downsample(fine, options.preserveSurface ?? false);
-    const cuboids = decomposeLattice(coarse, max, options.decomposition ?? 'greedy');
+    // Flat sloped faces (FID-10), found on the filled fine lattice; the stair is cut back under each before the merge
+    // so a skin is never lifted more than `SKIN_MAX_PROUD_LDU` over it. A translucent part keeps its stepped shell:
+    // TODO(curved-slope): its skin would have to replace the steps, not cover them, or the glass doubles up.
+    const sloped = hollow ? null : slopeFaces(mesh.triangles, fine, cell);
+    const uncut = sloped?.faces.length ? coarse.solid.slice() : null;
+    let cutDepth = sloped?.faces.length ? trimToSlopeFaces(coarse, sloped.faces) : [];
+    let cuboids = decomposeLattice(coarse, max, options.decomposition ?? 'greedy');
+    let skinned = sloped ? faceSkins(sloped.faces, cuboids, cell, cutDepth) : null;
+    if (sloped && uncut && skinned && skinned.rejected.some(fi => cutDepth[fi]! > 0)) {
+      // A face something stands proud through gets no skin, so its stair must not be cut either: cut again for the
+      // skinned faces only. Fewer cuts leave the skinned faces' own steps where they were.
+      coarse.solid.set(uncut);
+      const kept = sloped.faces.filter((_, fi) => !skinned!.rejected.includes(fi));
+      cutDepth = trimToSlopeFaces(coarse, kept);
+      cuboids = decomposeLattice(coarse, max, options.decomposition ?? 'greedy');
+      const again = faceSkins(kept, cuboids, cell, cutDepth);
+      skinned = { ...again, proudArea: again.proudArea + skinned.proudArea, rejected: skinned.rejected };
+    }
     if (cuboids.length <= quality.maxPartCubes || coarsened >= MAX_COARSENING) {
       if (cuboids.length > quality.maxPartCubes) return aabbFallback(mesh, cell, coarsened, hollow);
       let solidCells = 0;
@@ -887,9 +974,9 @@ export function compilePartPrototype(
         && cuboids[0]!.max.every((v, i) => Math.abs(v - max[i]!) < 1e-6);
       // A single AABB reached only by coarsening is a fallback, not a box part.
       const source: PrototypeSource = isBox ? (coarsened === 0 ? 'exact-box' : 'aabb-fallback') : 'mesh-decomposition';
-      // Flat sloped faces as rotated cuboids over the steps (FID-10). A translucent part keeps its stepped shell:
-      // TODO(curved-slope): its skin would have to replace the steps, not cover them, or the glass doubles up.
-      const faceSkins = source === 'mesh-decomposition' && !hollow ? planeSkins(mesh.triangles, fine, cuboids, cell) : null;
+      const skinMetrics = source === 'mesh-decomposition' && sloped && skinned
+        ? { skinnedFaces: skinned.skinned, skinnedSlopeArea: skinned.skinnedArea, steppedSlopeArea: skinned.proudArea + Object.values(sloped.keptBy).reduce((a, b) => a + b, 0) }
+        : null;
       return {
         partId: mesh.partId,
         cuboids,
@@ -898,8 +985,8 @@ export function compilePartPrototype(
         boundsLdu: { min: [...min], max: [...max] },
         microcellLdu: cell,
         hollow,
-        metrics: { solidCells, aabbCells, fill: solidCells / aabbCells, coarsened, ...(faceSkins ? { skinnedFaces: faceSkins.skinned, skinnedSlopeArea: faceSkins.skinnedArea, steppedSlopeArea: faceSkins.steppedArea } : {}) },
-        ...(faceSkins?.skins.length ? { skins: faceSkins.skins } : {}),
+        metrics: { solidCells, aabbCells, fill: solidCells / aabbCells, coarsened, ...(skinMetrics ?? {}) },
+        ...(skinMetrics && skinned!.skins.length ? { skins: skinned!.skins } : {}),
       };
     }
     cell *= 2;

@@ -749,7 +749,8 @@ describe('the cuboid budget is spent per part', () => {
     expect(r.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(4);
     const tighter = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality: { microcellLdu: 2, maxModelCubes: 120, maxPartCubes: 4096 } });
     expect(tighter.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(8);
-    expect(tighter.diagnostics.grainPlan).toMatchObject({ fits: true, cuboids: 48, steps: 2 });
+    // 36: at 8 LDU each slope is 2 cuboids, its third (the stair cell standing 8 LDU past the face) cut back under its skin (FID-10).
+    expect(tighter.diagnostics.grainPlan).toMatchObject({ fits: true, cuboids: 36, steps: 2 });
     expect(tighter.diagnostics.studFacets).toBe(4);
     // The stud reserve came off the body budget first: the twelve studs keep all four facets.
     expect(r.diagnostics.studFacets).toBe(4);
