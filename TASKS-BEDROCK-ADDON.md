@@ -29,9 +29,12 @@ Parallel agents append ONE section each at the end of this file.
   `planLineUpSpawns`; sim `figures-stay` judges the collider footprint +2), FID-11 (clego drops the 49308 dome row,
   44 sources republished). Index hashes synced from clego (e63ef9b6); the live index deploys from `web/public`.
   New OPEN: FIG-15 (Gondor helmets, LDD 7875, no LDraw mould). Possible next for Goku: torso print `973pzf`.
-  IN FLIGHT: FID-10 stripes = every sloped face compiled as stair-steps; worktree agent compiling flat slopes as one
-  rotated skin (`worktree-agent-a29c4e5dbdc2ae942`). THEN: full favourites rebuild (~13.5 h), sim + regressions,
-  share zip. Line-up sets not yet measured: 76457, 21360, 42639.
+  FID-10 MERGED fac2f4f5 (flat slopes ship as rotated skins on the true plane, `TODO(curved-slope)`,
+  `TODO(skin-budget)`); full suite at fac2f4f5 339 files pass. IN FLIGHT: favourites sweep
+  `bun scripts/_favorites_export_sweep.ts --out output/fav-all-fac2f4f5` (log `output/fav-all-fac2f4f5.log`; resume
+  with `--keep`). THEN `new-set.ts 11390` official, `sim.ts <dir> --md=`, `--scenario=regressions --new=<dir>`, faces
+  census vs the 12-26 share, `split.py`, send the zip (the user asked for it; supersedes the unsent c67d4c76 share).
+  Line-up sets not yet measured: 76457, 21360, 42639 (the sweep measures them).
   Box art (`output/fid08-user-1230/boxart/`) vs the user's 21063 shot: roofs black on the box (32,32,32), slate blue
   in game (82,94,119): VV sky light + haze, not yet measured against a vanilla black block. 12-27 shots:
   `output/user-shots-1227/`.
