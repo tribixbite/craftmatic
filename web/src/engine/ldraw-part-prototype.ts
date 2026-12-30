@@ -143,11 +143,13 @@ export interface PrototypeMetrics {
   /** Area (LDU squared) of the sloped faces `skins` cover. */
   skinnedSlopeArea?: number;
   /**
-   * Area (LDU squared) of the sloped faces left as stair-steps: facets of a curved surface, printed (multi-colour)
-   * faces, thin sheets, faces whose steps stand too far proud of the plane (a coarsened part) or whose outline needs
-   * too many strips. `TODO(curved-slope)`.
+   * Area (LDU squared) of the sloped faces left as stair-steps: a doubly curved surface or a round part's side,
+   * printed (multi-colour) faces, thin sheets, faces whose steps stand too far proud of the plane (a coarsened part)
+   * or whose outline needs too many strips (`steppedBy`).
    */
   steppedSlopeArea?: number;
+  /** `steppedSlopeArea` by reason (`curved`, `round`, `printed`, `narrow`, `inside`, `sheet`, `strips`, `proud`), LDU squared. */
+  steppedBy?: Record<string, number>;
 }
 
 /**
@@ -650,9 +652,10 @@ export function decomposeLattice(lat: Lattice, boundsMax: Vec3, strategy: PartDe
 /** A face within this angle of a lattice plane is axis-aligned already and keeps its cuboids. */
 const SKIN_AXIS_TOLERANCE_COS = Math.cos(5 * Math.PI / 180);
 /**
- * The narrowest a flat sloped face may be, across either in-plane direction, to get a skin. A curved slope or a
- * round part is a fan of facets 2-5 LDU across (16 segments round a 1 x 1 cylinder are 3.9 LDU each); those keep
- * their steps (`TODO(curved-slope)`). The narrowest flat slope face in the corpus, a 1 x 1 cheese slope, is 20 LDU wide.
+ * The narrowest a sloped face may be, across either in-plane direction, to get a skin. A curved slope's facets are 2-7
+ * LDU across, so they are joined into bands at least this wide (FID-12); a round part's facets (16 round a 1 x 1
+ * cylinder are 3.9 LDU each) keep their steps. The narrowest flat slope face in the corpus, a 1 x 1 cheese slope, is
+ * 20 LDU wide.
  */
 export const SKIN_MIN_FACE_LDU = 8;
 /**
@@ -679,8 +682,29 @@ export const SKIN_MIN_THICKNESS_LDU = 0.5;
 export const SKIN_OUTLINE_GRID_LDU = 4;
 /** A face whose outline needs more strips than this keeps its steps (a lacy print or a tiny-faceted outline). */
 export const SKIN_MAX_STRIPS_PER_FACE = 24;
-/** Two facets meeting at less than this angle are one curved surface, not two flat faces. */
+/** Two facets meeting at less than this angle are one surface (curved, or two flat faces at a shallow crease). */
 const SKIN_CURVED_NEIGHBOUR_DEG = 25;
+/**
+ * The furthest a facet vertex of a curved slope's band may lie off the band's plane, LDU (FID-12). A band is a chord
+ * of the curve, its plane through the facets' mean offset, so it bows both ways: on 15068 (radius 58) two 5.5 LDU
+ * facets bow 0.07 LDU, on 37352's curved top (radius 20) two 7.7 LDU facets 0.6. Under the stair's own stand-off
+ * (1.4 LDU at the 2 LDU grain), so the skin lifted over the steps stays within `SKIN_MAX_PROUD_LDU` of the curve.
+ */
+export const SKIN_BAND_MAX_BOW_LDU = 1;
+/** The most a band may turn across the facets it joins, degrees: a backstop to the bow on a tight curve of tiny facets. */
+export const SKIN_BAND_MAX_DEG = 45;
+/** How far (as |n · axis|, the sine of the angle) a facet's normal may lean off the surface's axis to count as turning about it. */
+const SKIN_BAND_AXIS_TOLERANCE = 0.05;
+/** A surface whose axis is within 20 degrees of vertical is a round part's side: its stair is columns, and it keeps it. */
+const SKIN_BAND_VERTICAL_AXIS_COS = Math.cos(20 * Math.PI / 180);
+/**
+ * A surface whose outward planes turn further round their axis than this, degrees, is a closed tube (a pin, a wheel),
+ * not a slope, and keeps its stair (`round`). Curved slopes turn 33-36 degrees, curved-top bricks 67 (37352), the
+ * double curved slope 79756 157 and an arch's barrel vault 180: all banded.
+ */
+const SKIN_BAND_MAX_SURFACE_DEG = 180;
+/** The same reach for a surface some of whose planes were set aside (inner faces, sheets), over all its planes' unsigned directions. */
+const SKIN_BAND_MAX_HOLLOW_REACH_DEG = 100;
 
 const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -713,16 +737,22 @@ export interface SlopeFace {
 }
 
 /**
- * A part's FLAT sloped faces, and the sloped area left stepped by reason.
+ * A part's sloped faces to skin - flat ones, and the bands of a curved slope - and the sloped area left stepped by
+ * reason.
  *
  * 1. Triangles whose normal is more than 5° off every lattice axis are grouped by plane (normal and offset).
- * 2. A plane is skipped - it keeps its stair - when it mixes colours (a print), is narrower than
- *    `SKIN_MIN_FACE_LDU` across, or meets a neighbouring facet at under 25° (one facet of a curved surface).
- * 3. Its OUTWARD side is the one the filled fine lattice leaves empty one microcell off the face; a face with air on
+ * 2. Its OUTWARD side is the one the filled fine lattice leaves empty one microcell off the plane; a plane with air on
  *    both sides is a thin sheet, with solid on both an inner face (a slope's hollow underside), and is skipped.
- * 4. The face's outline is laid on a microcell grid in its own plane and merged into strips: a rectangular face
- *    (every slope's ramp) is exactly one strip, a triangular one (a corner slope) a handful, all on one plane, so
- *    the shading is one colour across the face and only its outline is stepped.
+ * 3. Planes sharing an edge at under 25° are one surface. A single plane is a flat face. A surface turning about one
+ *    non-vertical axis (a curved slope, FID-12) is cut into bands, each at least `SKIN_MIN_FACE_LDU` across and
+ *    turning by at most `SKIN_BAND_MAX_DEG`, and each band is a flat face on its facets' mean plane. Any other surface
+ *    keeps its stair: `curved` (a dome, a cone), `round` (a vertical cylinder, a closed tube).
+ * 4. A face (or surface) mixing colours is a print and keeps its stair (`printed`). TODO(printed-slope): strips per
+ *    colour would keep a simple print; the four favourites hold 15 LDU squared of printed slope in all
+ *    (`_slope_skin_census.ts`, 2026-12-30), so it is not done.
+ * 5. The face's outline is laid on a grid in its own plane and merged into strips (`slopeFace`): a rectangular face
+ *    is exactly one strip, a triangular one (a corner slope) a handful, all on one plane, so the shading is one colour
+ *    across the face and only its outline is stepped.
  */
 export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, cell: number): { faces: SlopeFace[]; keptBy: Record<string, number> } {
   interface Group { n: Vec3; d: number; tris: LdrawTriangle[]; area: number; colors: Set<number>; verts: Set<string> }
@@ -746,25 +776,39 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
     g.colors.add(t.color);
     for (const v of [t.a, t.b, t.c]) g.verts.add(vkey(v));
   }
-  const list = [...groups.values()];
   const faces: SlopeFace[] = [];
-  /** Why each sloped face kept its steps, by area: the diagnostics' and `TODO(curved-slope)`'s census. */
+  /** Why each sloped face kept its steps, by area: the diagnostics' and the slope census's (`_slope_skin_census.ts`). */
   const keptBy: Record<string, number> = {};
-  const kept = (g: Group, why: string): void => { keptBy[why] = (keptBy[why] ?? 0) + g.area; };
+  const kept = (area: number, why: string): void => { keptBy[why] = (keptBy[why] ?? 0) + area; };
+
+  // 1. Planes that share an edge and turn by under `SKIN_CURVED_NEIGHBOUR_DEG` are one SURFACE: a curved slope's
+  //    facets, a round part's, or two flat faces meeting at a shallow crease. Union-find over shared vertices, on the
+  //    planes' unsigned normals, before anything is set aside: a dome's ring stays one surface even where some of its
+  //    facets turn out to be inner faces.
+  const list = [...groups.values()];
+  const parent = list.map((_, i) => i);
+  const find = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]!]!; i = parent[i]!; } return i; };
   const cosCurved = Math.cos(SKIN_CURVED_NEIGHBOUR_DEG * Math.PI / 180);
-  for (const g of list) {
-    // TODO(curved-slope): a curved slope or a round part keeps its stair; a skin per facet would cost a cuboid per
-    // 2-5 LDU strip and its neighbours meet at a few degrees, so the steps would still show between them.
-    const curved = list.some(o => {
-      if (o === g) return false;
-      const c = Math.abs(dot3(o.n, g.n));
-      if (c < cosCurved || c > 0.99999) return false;
-      let shared = 0;
-      for (const v of o.verts) if (g.verts.has(v) && ++shared >= 2) return true;
-      return false;
-    });
-    if (curved || g.colors.size !== 1) { kept(g, curved ? 'curved' : 'printed'); continue; }
-    // Outward normal: the side the filled lattice leaves empty one microcell off the face's centroid.
+  const byVertex = new Map<string, number[]>();
+  list.forEach((g, i) => { for (const v of g.verts) { const l = byVertex.get(v); if (l) l.push(i); else byVertex.set(v, [i]); } });
+  const sharedVerts = new Map<number, number>();
+  for (const at of byVertex.values()) {
+    for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length; b++) {
+      const i = at[a]!, j = at[b]!;
+      const key = i * list.length + j;
+      const n = (sharedVerts.get(key) ?? 0) + 1;
+      sharedVerts.set(key, n);
+      if (n !== 2) continue;
+      const c = Math.abs(dot3(list[i]!.n, list[j]!.n));
+      if (c >= cosCurved && c <= 0.99999) parent[find(i)] = find(j);
+    }
+  }
+
+  // 2. The outward side of every plane: the side the filled lattice leaves empty one microcell off its centroid. A
+  //    plane with air on both sides is a thin sheet, with solid on both an inner face (a slope's hollow underside).
+  interface Oriented { g: Group; out: Vec3; plane: number; centroid: Vec3 }
+  const patches = new Map<number, Oriented[]>();
+  list.forEach((g, i) => {
     let cx = 0, cy = 0, cz = 0, wsum = 0;
     for (const t of g.tris) {
       const a = Math.hypot(...cross3(sub3(t.b, t.a), sub3(t.c, t.a))) / 2;
@@ -773,62 +817,177 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
     const c: Vec3 = [cx / wsum, cy / wsum, cz / wsum];
     const plus = solidAt(fine, [c[0] + g.n[0] * cell, c[1] + g.n[1] * cell, c[2] + g.n[2] * cell]);
     const minus = solidAt(fine, [c[0] - g.n[0] * cell, c[1] - g.n[1] * cell, c[2] - g.n[2] * cell]);
-    if (plus === minus) { kept(g, plus ? 'inside' : 'sheet'); continue; }
-    const e3: Vec3 = plus ? [-g.n[0], -g.n[1], -g.n[2]] : g.n;
-    const plane = plus ? -g.d : g.d;
-    // In-plane frame: a lattice axis lying in the face where there is one (every ordinary slope's edge), so the
-    // strips run along the part's own edges; else the face's horizontal.
-    const flatAxis = [0, 1, 2].find(k => Math.abs(e3[k]!) < 1e-3);
-    const e1: Vec3 = flatAxis !== undefined ? ([0, 1, 2].map(k => (k === flatAxis ? 1 : 0)) as Vec3) : norm3(cross3([0, 1, 0], e3));
-    const e2 = cross3(e3, e1);
-    const uv = (p: Vec3): [number, number] => [dot3(p, e1), dot3(p, e2)];
-    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-    const tri2: Array<[[number, number], [number, number], [number, number]]> = g.tris.map(t => {
-      const a = uv(t.a), b = uv(t.b), cc = uv(t.c);
-      for (const [u, v] of [a, b, cc]) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-      return [a, b, cc];
-    });
-    if (Math.min(u1 - u0, v1 - v0) < SKIN_MIN_FACE_LDU) { kept(g, 'narrow'); continue; }
-    // The outline on a grid in the face's own plane: a cell is in when its centre is inside a triangle. A rectangle
-    // is one strip at any grid; a triangle's strips step along its slanted edge, at the microcell or 4 LDU.
-    const rectangular = g.area >= 0.98 * (u1 - u0) * (v1 - v0);
-    const grid = rectangular ? cell : Math.max(cell, SKIN_OUTLINE_GRID_LDU);
-    const nu = Math.max(1, Math.ceil((u1 - u0) / grid - 1e-9)), nv = Math.max(1, Math.ceil((v1 - v0) / grid - 1e-9));
-    const inTri = (p: [number, number], [a, b, cc]: [[number, number], [number, number], [number, number]]): boolean => {
-      const s1 = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-      const s2 = (cc[0] - b[0]) * (p[1] - b[1]) - (cc[1] - b[1]) * (p[0] - b[0]);
-      const s3 = (a[0] - cc[0]) * (p[1] - cc[1]) - (a[1] - cc[1]) * (p[0] - cc[0]);
-      const eps = 1e-6;
-      return (s1 >= -eps && s2 >= -eps && s3 >= -eps) || (s1 <= eps && s2 <= eps && s3 <= eps);
+    if (plus === minus) { kept(g.area, plus ? 'inside' : 'sheet'); return; }
+    const o: Oriented = { g, out: plus ? [-g.n[0], -g.n[1], -g.n[2]] : g.n, plane: plus ? -g.d : g.d, centroid: c };
+    const r = find(i);
+    const l = patches.get(r);
+    if (l) l.push(o); else patches.set(r, [o]);
+  });
+  /** Every plane of each surface, the set-aside inner faces and sheets included: a surface of one plane is a flat face. */
+  const surfaces = new Map<number, Group[]>();
+  list.forEach((g, i) => { const r = find(i); const l = surfaces.get(r); if (l) l.push(g); else surfaces.set(r, [g]); });
+
+  // 3. A plane alone is a flat face. A surface of several planes is drawn as BANDS when it turns about one axis that
+  //    is not vertical - a curved slope, a curved roof tile, an arch top (FID-12) - each band one flat face through
+  //    its facets, as a stud is fanned facets. A doubly curved surface (a dome, a cone), a vertical cylinder (a round
+  //    brick's side: its steps are columns, with no step tops to alias) and a closed tube keep their stair.
+  for (const [root, patch] of patches) {
+    const planes = surfaces.get(root)!;
+    if (planes.length === 1) {
+      const o = patch[0]!;
+      if (o.g.colors.size !== 1) { kept(o.g.area, 'printed'); continue; }
+      const face = slopeFace(o.g.tris, [...o.g.colors][0]!, o.g.area, o.out, o.plane, null, cell);
+      if (typeof face === 'string') kept(o.g.area, face); else faces.push(face);
+      continue;
+    }
+    const patchArea = patch.reduce((a, o) => a + o.g.area, 0);
+    // One outward facet left of a surface whose other planes are inner faces or sheets: no axis to band it by.
+    if (patch.length < 2) { kept(patchArea, 'curved'); continue; }
+    const colours = new Set(patch.flatMap(o => [...o.g.colors]));
+    if (colours.size !== 1) { kept(patchArea, 'printed'); continue; }
+    // The surface's axis, read off ALL its planes (the set-aside ones too, so a tube whose far side is an inner face
+    // still reads as a tube): across the two that differ most. Every plane must hold it.
+    let lo = { i: 0, j: 1, c: Infinity };
+    for (let i = 0; i < planes.length; i++) for (let j = i + 1; j < planes.length; j++) {
+      const c = Math.abs(dot3(planes[i]!.n, planes[j]!.n));
+      if (c < lo.c) lo = { i, j, c };
+    }
+    const axis = norm3(cross3(planes[lo.i]!.n, planes[lo.j]!.n));
+    if (planes.some(g => Math.abs(dot3(g.n, axis)) > SKIN_BAND_AXIS_TOLERANCE)) { kept(patchArea, 'curved'); continue; }
+    if (Math.abs(axis[1]) >= SKIN_BAND_VERTICAL_AXIS_COS) { kept(patchArea, 'round'); continue; }
+    // A curved slope turns about one of the part's own horizontal edges. A surface turning about an oblique axis is
+    // two or three facets of an organic mould (a horse, a plant) or a rounded wedge's cone: it keeps its stair.
+    if (Math.max(Math.abs(axis[0]), Math.abs(axis[2])) < SKIN_AXIS_TOLERANCE_COS) { kept(patchArea, 'curved'); continue; }
+    // Each outward plane's angle about the axis, from the first one's normal. Turning further than
+    // `SKIN_BAND_MAX_SURFACE_DEG` the surface is a closed tube (a pin, a wheel), not a slope.
+    const o0 = patch[0]!.out, o1 = cross3(axis, o0);
+    const sorted = patch.map(o => ({ o, theta: Math.atan2(dot3(o.out, o1), dot3(o.out, o0)) * 180 / Math.PI }))
+      .sort((a, b) => a.theta - b.theta);
+    if (sorted[sorted.length - 1]!.theta - sorted[0]!.theta > SKIN_BAND_MAX_SURFACE_DEG) { kept(patchArea, 'round'); continue; }
+    // A tube whose far side reads as inner faces or sheets (a hollow pin's slots) looks open from its outward planes
+    // alone: read its reach from ALL its planes' unsigned directions (0-180 degrees). A slope's surface has no
+    // set-aside plane (its underside is a surface of its own).
+    if (planes.length > patch.length) {
+      const r0 = planes[0]!.n, r1 = cross3(axis, r0);
+      const dirs = planes.map(g => { const t = Math.atan2(dot3(g.n, r1), dot3(g.n, r0)) * 180 / Math.PI; return ((t % 180) + 180) % 180; }).sort((a, b) => a - b);
+      let widestGap = 180 - dirs[dirs.length - 1]! + dirs[0]!;
+      for (let k = 1; k < dirs.length; k++) widestGap = Math.max(widestGap, dirs[k]! - dirs[k - 1]!);
+      if (180 - widestGap > SKIN_BAND_MAX_HOLLOW_REACH_DEG) { kept(patchArea, 'round'); continue; }
+    }
+    // A plane's width across the axis, in its own plane.
+    const widthOf = (o: Oriented): number => {
+      const across = cross3(axis, o.out);
+      let a = Infinity, b = -Infinity;
+      for (const t of o.g.tris) for (const v of [t.a, t.b, t.c]) { const w = dot3(v, across); a = Math.min(a, w); b = Math.max(b, w); }
+      return b - a;
     };
-    const occ = new Uint8Array(nu * nv);
-    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
-      // The centre of the cell as truncated by the outline's far edge.
-      const p: [number, number] = [Math.min(u0 + (i + 0.5) * grid, (u0 + i * grid + u1) / 2), Math.min(v0 + (j + 0.5) * grid, (v0 + j * grid + v1) / 2)];
-      if (rectangular || tri2.some(t => inTri(p, t))) occ[i * nv + j] = 1;
+    type Member = { o: Oriented; theta: number };
+    /**
+     * A band's plane: the area-weighted mean normal, square to the axis, through the facets' mean offset; and its bow,
+     * the furthest any facet vertex lies off that plane.
+     */
+    const bandPlane = (b: readonly Member[]): { e3: Vec3; plane: number; area: number; bow: number } => {
+      const sum: Vec3 = [0, 0, 0];
+      let area = 0;
+      for (const { o } of b) { for (let k = 0; k < 3; k++) sum[k] += o.g.area * o.out[k]!; area += o.g.area; }
+      const along = dot3(sum, axis);
+      const e3 = norm3([sum[0] - along * axis[0], sum[1] - along * axis[1], sum[2] - along * axis[2]]);
+      const plane = b.reduce((a, { o }) => a + o.g.area * dot3(e3, o.centroid), 0) / area;
+      let bow = 0;
+      for (const { o } of b) for (const t of o.g.tris) for (const v of [t.a, t.b, t.c]) bow = Math.max(bow, Math.abs(dot3(e3, v) - plane));
+      return { e3, plane, area, bow };
+    };
+    // Bands, in turn order: a band takes the next plane while it is narrower than `SKIN_MIN_FACE_LDU`, the two are
+    // neighbours (under `SKIN_CURVED_NEIGHBOUR_DEG` apart) and the band stays flat to within `SKIN_BAND_MAX_BOW_LDU`.
+    // A face already wide enough closes its band, so a wide flat face stays a band of its own, on its own true plane.
+    const joins = (b: readonly Member[], width: number, e: Member): boolean => {
+      const last = b[b.length - 1]!;
+      return width < SKIN_MIN_FACE_LDU && e.theta - last.theta <= SKIN_CURVED_NEIGHBOUR_DEG
+        && e.theta - b[0]!.theta <= SKIN_BAND_MAX_DEG && bandPlane([...b, e]).bow <= SKIN_BAND_MAX_BOW_LDU;
+    };
+    const bands: Member[][] = [];
+    let band: Member[] = [], bandWidth = 0;
+    for (const e of sorted) {
+      if (band.length && !joins(band, bandWidth, e)) { bands.push(band); band = []; bandWidth = 0; }
+      band.push(e);
+      bandWidth += widthOf(e.o);
     }
-    // Greedy strips: grow along v, then along u while the next column matches.
-    const seen = new Uint8Array(nu * nv);
-    const rects: Array<[number, number, number, number]> = [];
-    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
-      if (!occ[i * nv + j] || seen[i * nv + j]) continue;
-      let sj = 1;
-      while (j + sj < nv && occ[i * nv + j + sj] && !seen[i * nv + j + sj]) sj++;
-      let si = 1;
-      for (;;) {
-        if (i + si >= nu) break;
-        let ok = true;
-        for (let jj = j; jj < j + sj; jj++) if (!occ[(i + si) * nv + jj] || seen[(i + si) * nv + jj]) { ok = false; break; }
-        if (!ok) break;
-        si++;
-      }
-      for (let ii = i; ii < i + si; ii++) for (let jj = j; jj < j + sj; jj++) seen[ii * nv + jj] = 1;
-      rects.push([i, i + si, j, j + sj]);
+    // A narrow last band joins the one before it where it stays flat enough.
+    const prev = bands[bands.length - 1];
+    if (prev && bandWidth < SKIN_MIN_FACE_LDU && band[0]!.theta - prev[prev.length - 1]!.theta <= SKIN_CURVED_NEIGHBOUR_DEG
+      && band[band.length - 1]!.theta - prev[0]!.theta <= SKIN_BAND_MAX_DEG && bandPlane([...prev, ...band]).bow <= SKIN_BAND_MAX_BOW_LDU) prev.push(...band);
+    else bands.push(band);
+    const colour = [...colours][0]!;
+    for (const b of bands) {
+      const { e3, plane, area } = bandPlane(b);
+      const face = slopeFace(b.flatMap(e => e.o.g.tris), colour, area, e3, plane, axis, cell);
+      if (typeof face === 'string') kept(area, face); else faces.push(face);
     }
-    if (!rects.length || rects.length > SKIN_MAX_STRIPS_PER_FACE) { kept(g, 'strips'); continue; }
-    faces.push({ axes: [e1, e2, e3], plane, u0, u1, v0, v1, grid, nu, nv, occ, rects, color: [...g.colors][0]!, area: g.area });
   }
   return { faces, keptBy };
+}
+
+/**
+ * One flat face (a plane, or a band of a curved surface's facets) laid out as strips on its own plane, or the reason
+ * it keeps its stair (`narrow`, `strips`).
+ *
+ * The in-plane frame takes `e1` along the band's axis where one is given; for a single plane a lattice axis lying in
+ * it (every ordinary slope's edge), so the strips run along the part's own edges, else its horizontal. The outline is
+ * laid on a grid in the plane - a cell is in when its centre is inside a triangle projected onto it - and merged into
+ * strips: a rectangle (every ramp, every band of a straight curved slope) is one strip at any grid, a triangle's
+ * strips step along its slanted edge, at the microcell or `SKIN_OUTLINE_GRID_LDU`.
+ */
+function slopeFace(tris: readonly LdrawTriangle[], color: number, area: number, e3: Vec3, plane: number, axis: Vec3 | null, cell: number): SlopeFace | string {
+  const flatAxis = axis ? undefined : [0, 1, 2].find(k => Math.abs(e3[k]!) < 1e-3);
+  const e1: Vec3 = axis
+    ? norm3(sub3(axis, [e3[0] * dot3(axis, e3), e3[1] * dot3(axis, e3), e3[2] * dot3(axis, e3)]))
+    : flatAxis !== undefined ? ([0, 1, 2].map(k => (k === flatAxis ? 1 : 0)) as Vec3) : norm3(cross3([0, 1, 0], e3));
+  const e2 = cross3(e3, e1);
+  const uv = (p: Vec3): [number, number] => [dot3(p, e1), dot3(p, e2)];
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, projected = 0;
+  const tri2: Array<[[number, number], [number, number], [number, number]]> = tris.map(t => {
+    const a = uv(t.a), b = uv(t.b), cc = uv(t.c);
+    for (const [u, v] of [a, b, cc]) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    projected += Math.abs((b[0] - a[0]) * (cc[1] - a[1]) - (b[1] - a[1]) * (cc[0] - a[0])) / 2;
+    return [a, b, cc];
+  });
+  if (Math.min(u1 - u0, v1 - v0) < SKIN_MIN_FACE_LDU) return 'narrow';
+  const rectangular = projected >= 0.98 * (u1 - u0) * (v1 - v0);
+  const grid = rectangular ? cell : Math.max(cell, SKIN_OUTLINE_GRID_LDU);
+  const nu = Math.max(1, Math.ceil((u1 - u0) / grid - 1e-9)), nv = Math.max(1, Math.ceil((v1 - v0) / grid - 1e-9));
+  const inTri = (p: [number, number], [a, b, cc]: [[number, number], [number, number], [number, number]]): boolean => {
+    const s1 = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    const s2 = (cc[0] - b[0]) * (p[1] - b[1]) - (cc[1] - b[1]) * (p[0] - b[0]);
+    const s3 = (a[0] - cc[0]) * (p[1] - cc[1]) - (a[1] - cc[1]) * (p[0] - cc[0]);
+    const eps = 1e-6;
+    return (s1 >= -eps && s2 >= -eps && s3 >= -eps) || (s1 <= eps && s2 <= eps && s3 <= eps);
+  };
+  const occ = new Uint8Array(nu * nv);
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    // The centre of the cell as truncated by the outline's far edge.
+    const p: [number, number] = [Math.min(u0 + (i + 0.5) * grid, (u0 + i * grid + u1) / 2), Math.min(v0 + (j + 0.5) * grid, (v0 + j * grid + v1) / 2)];
+    if (rectangular || tri2.some(t => inTri(p, t))) occ[i * nv + j] = 1;
+  }
+  // Greedy strips: grow along v, then along u while the next column matches.
+  const seen = new Uint8Array(nu * nv);
+  const rects: Array<[number, number, number, number]> = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    if (!occ[i * nv + j] || seen[i * nv + j]) continue;
+    let sj = 1;
+    while (j + sj < nv && occ[i * nv + j + sj] && !seen[i * nv + j + sj]) sj++;
+    let si = 1;
+    for (;;) {
+      if (i + si >= nu) break;
+      let ok = true;
+      for (let jj = j; jj < j + sj; jj++) if (!occ[(i + si) * nv + jj] || seen[(i + si) * nv + jj]) { ok = false; break; }
+      if (!ok) break;
+      si++;
+    }
+    for (let ii = i; ii < i + si; ii++) for (let jj = j; jj < j + sj; jj++) seen[ii * nv + jj] = 1;
+    rects.push([i, i + si, j, j + sj]);
+  }
+  if (!rects.length || rects.length > SKIN_MAX_STRIPS_PER_FACE) return 'strips';
+  return { axes: [e1, e2, e3], plane, u0, u1, v0, v1, grid, nu, nv, occ, rects, color, area };
 }
 
 /** True when the point's projection onto the face lands on its outline (a point on the rim counts for the cell it bounds). */
@@ -984,7 +1143,8 @@ export function compilePartPrototype(
     const coarse = downsample(fine, options.preserveSurface ?? false);
     // Flat sloped faces (FID-10), found on the filled fine lattice; the stair is cut back under each before the merge
     // so a skin is never lifted more than `SKIN_MAX_PROUD_LDU` over it. A translucent part keeps its stepped shell:
-    // TODO(curved-slope): its skin would have to replace the steps, not cover them, or the glass doubles up.
+    // TODO(translucent-slope): its skin would have to replace the steps, not cover them, or the glass doubles up. The
+    // four favourites hold 0.0-1.2 percent of their sloped area in glass (`_slope_skin_census.ts`, 2026-12-30).
     const sloped = hollow ? null : slopeFaces(mesh.triangles, fine, cell);
     const uncut = sloped?.faces.length ? coarse.solid.slice() : null;
     let cutDepth = sloped?.faces.length ? trimToSlopeFaces(coarse, sloped.faces, max) : [];
@@ -1011,7 +1171,11 @@ export function compilePartPrototype(
       // A single AABB reached only by coarsening is a fallback, not a box part.
       const source: PrototypeSource = isBox ? (coarsened === 0 ? 'exact-box' : 'aabb-fallback') : 'mesh-decomposition';
       const skinMetrics = source === 'mesh-decomposition' && sloped && skinned
-        ? { skinnedFaces: skinned.skinned, skinnedSlopeArea: skinned.skinnedArea, steppedSlopeArea: skinned.proudArea + Object.values(sloped.keptBy).reduce((a, b) => a + b, 0) }
+        ? {
+          skinnedFaces: skinned.skinned, skinnedSlopeArea: skinned.skinnedArea,
+          steppedSlopeArea: skinned.proudArea + Object.values(sloped.keptBy).reduce((a, b) => a + b, 0),
+          steppedBy: { ...sloped.keptBy, ...(skinned.proudArea ? { proud: skinned.proudArea } : {}) },
+        }
         : null;
       return {
         partId: mesh.partId,
@@ -1238,7 +1402,25 @@ export interface GrainPlanOptions {
    * differ. Used for a coaster's track (FID-02, `trackGrainLdu`).
    */
   pinned?: ReadonlyMap<string, number>;
+  /**
+   * What one LDU squared of sloped face that loses its skin costs, in LDU squared of silhouette lost
+   * (`SKIN_AREA_LOSS_WEIGHT`; 0 plans as if the skins were worth nothing but their cuboids).
+   */
+  skinAreaWeight?: number;
 }
+
+/**
+ * The loss the grain planner books, per LDU squared, for a sloped face whose skin a coarser grain drops (FID-10): the
+ * face goes back to the stair that aliased into dashed stripes on the phone. A skinned face's silhouette is the same
+ * either way, so without this term the planner saw a slope's skins as cuboids it could save for nothing once the
+ * skins were counted in the budget (`skin-budget`, 2026-12-30). Measured on the four favourites' plans at their
+ * shipped budget pressure (`scripts/_skin_budget_policy.ts`, output/open-1230b/FID-10b/policy.txt): at weight 0 the
+ * plans kept 96.6 / 83.4 / 83.2 / 78.6 percent of the skinned area (21063 / 10316 / 77092 / 11377); at 0.25 they keep
+ * 100 / 101.5 / 101 / 96.6 for a silhouette fidelity +0.0003 / -0.0051 / -0.0014 / -0.0040; at 1 the last 3 percent
+ * of 11377 costs another 0.0067. A quarter: the defect is shading on one face, seen from the one or two of the six
+ * silhouette views that face it, where a silhouette loss is wrong shape in every view it shows in.
+ */
+export const SKIN_AREA_LOSS_WEIGHT = 0.25;
 
 /**
  * The coarsest cell the planner will push any part to: a plate's height. The
@@ -1276,6 +1458,12 @@ export interface GrainPlanSummary {
   pinnedExtraCuboids: number;
   /** Coarsening steps taken. */
   steps: number;
+  /** Sloped-face skins (FID-10) the plan counts, placements x skins per prototype; included in `cuboids`. */
+  skins: number;
+  skinsAtRequested: number;
+  /** Sloped area the skins cover (LDU squared, placements x area), after the plan and at the requested grain. */
+  skinnedSlopeArea: number;
+  skinnedSlopeAreaAtRequested: number;
 }
 
 export interface GrainPlan {
@@ -1326,11 +1514,16 @@ export function planPartGrains(parts: readonly GrainPlanPart[], quality: LegoEnt
     level: number;
     /** Whether the part is a box AT THE FINEST GRAIN — see `measure`. Lazily decided. */
     boxAtFinest: boolean | null;
-    /** Memoised (cuboids, IoU) per ladder level. */
-    at: Array<{ cuboids: number; iou: number } | undefined>;
+    /**
+     * Memoised per ladder level: cuboids INCLUDING the sloped-face skins (a skin ships as a cuboid the cull and the
+     * merge never remove, so a plan that left them out let a model pass the cap by its skin count), the skins alone,
+     * the area they cover and the IoU.
+     */
+    at: Array<{ cuboids: number; skins: number; skinnedArea: number; iou: number } | undefined>;
   }
   const states: State[] = parts.map(part => ({ part, ref: null, level: 0, boxAtFinest: null, at: [] }));
-  const measure = (s: State, level: number): { cuboids: number; iou: number } => {
+  const skinWeight = options.skinAreaWeight ?? SKIN_AREA_LOSS_WEIGHT;
+  const measure = (s: State, level: number): { cuboids: number; skins: number; skinnedArea: number; iou: number } => {
     const memo = s.at[level];
     if (memo) return memo;
     const proto = cache.get(s.part.mesh, { ...quality, microcellLdu: ladder[level]! }, { hollow: s.part.hollow, decomposition: options.decomposition, preserveSurface: s.part.preserveSurface ?? false });
@@ -1357,7 +1550,10 @@ export function planPartGrains(parts: readonly GrainPlanPart[], quality: LegoEnt
       s.ref ??= silhouetteReference(s.part.mesh);
       iou = silhouetteIoU(s.ref, proto.cuboids);
     }
-    const m = { cuboids: proto.cuboids.length, iou };
+    // A mirrored placement keeps its stair (no proper rotation to write a skin with), so this over-counts its skins:
+    // the conservative side of the cap.
+    const skins = proto.skins?.length ?? 0;
+    const m = { cuboids: proto.cuboids.length + skins, skins, skinnedArea: skins ? proto.metrics.skinnedSlopeArea ?? 0 : 0, iou };
     s.at[level] = m;
     return m;
   };
@@ -1366,6 +1562,8 @@ export function planPartGrains(parts: readonly GrainPlanPart[], quality: LegoEnt
   let total = fixed;
   for (const s of states) total += s.part.placements * measure(s, 0).cuboids;
   const cuboidsAtRequested = total;
+  const sumOf = (f: (m: { skins: number; skinnedArea: number }) => number): number => states.reduce((sum, s) => sum + s.part.placements * f(measure(s, s.level)), 0);
+  const skinsAtRequested = sumOf(m => m.skins), skinnedSlopeAreaAtRequested = sumOf(m => m.skinnedArea);
   const fidelityOf = (): number => {
     let num = 0, den = 0;
     for (const s of states) { const w = weight(s); num += w * measure(s, s.level).iou; den += w; }
@@ -1384,7 +1582,8 @@ export function planPartGrains(parts: readonly GrainPlanPart[], quality: LegoEnt
         const next = measure(s, level);
         const save = s.part.placements * (cur.cuboids - next.cuboids);
         if (save <= 0) continue;
-        const loss = weight(s) * Math.max(0, cur.iou - next.iou);
+        // Silhouette lost, plus the sloped face that goes back to its stair where the coarser grain drops a skin.
+        const loss = weight(s) * Math.max(0, cur.iou - next.iou) + skinWeight * s.part.placements * Math.max(0, cur.skinnedArea - next.skinnedArea);
         const priority = loss / save;
         if (!best || priority < best.priority || (priority === best.priority && s.part.key < best.s.part.key)) best = { s, level, priority };
         break;
@@ -1434,6 +1633,8 @@ export function planPartGrains(parts: readonly GrainPlanPart[], quality: LegoEnt
       cuboidsAtRequested, cuboids: total, fidelityAtRequested: round4(fidelityAtRequested), fidelity: round4(fidelityOf()),
       partsCoarsened, placementsCoarsened, partsAtGrain, placementsAtGrain, fits: fitsBudget, steps,
       pinnedParts, pinnedPlacements, pinnedExtraCuboids,
+      skins: sumOf(m => m.skins), skinsAtRequested,
+      skinnedSlopeArea: Math.round(sumOf(m => m.skinnedArea)), skinnedSlopeAreaAtRequested: Math.round(skinnedSlopeAreaAtRequested),
     },
   };
 }

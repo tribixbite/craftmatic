@@ -521,6 +521,141 @@ describe('sloped-face skins', () => {
     }
   });
 
+  // ── Curved slopes (FID-12): bands of skins following the curve ──
+
+  /**
+   * A curved slope like 15068: 40 wide (X), the top an arc of radius 58 centred over the back wall that falls 16 LDU
+   * over 40 (z -20 -> 20), `facets` flat facets, closed, solid. Profile in (z, y) with LDraw -Y up.
+   */
+  const R = 58, ZC = -20, YC = -16 + R;
+  function curvedSlope(facets = 8, x0 = -20, x1 = 20): LdrawTriangle[] {
+    const tMax = Math.asin(40 / R);
+    const arc: Array<[number, number]> = Array.from({ length: facets + 1 }, (_, i) => {
+      const t = tMax * i / facets;
+      return [ZC + R * Math.sin(t), YC - R * Math.cos(t)];
+    });
+    // Profile, counter-clockwise: the arc from the back top (-20, -16) to the front foot (20, 0), then back along the
+    // bottom and up the back wall.
+    const profile: Array<[number, number]> = [...arc, [-20, 0]];
+    const tris: LdrawTriangle[] = [];
+    for (let i = 0; i < profile.length; i++) {
+      const [za, ya] = profile[i]!, [zb, yb] = profile[(i + 1) % profile.length]!;
+      tris.push(...quad([x0, ya, za], [x1, ya, za], [x1, yb, zb], [x0, yb, zb]));
+    }
+    // End caps: a fan from the back foot (the profile is convex).
+    for (const x of [x0, x1]) for (let i = 0; i + 1 < arc.length; i++) {
+      tris.push({ a: [x, 0, -20], b: [x, arc[i]![1], arc[i]![0]], c: [x, arc[i + 1]![1], arc[i + 1]![0]], color: 16 });
+    }
+    return tris;
+  }
+  const radial = (p: Vec3): number => Math.hypot(p[2] - ZC, p[1] - YC);
+
+  it('draws a curved slope as bands of skins following the curve, over every step (FID-12)', () => {
+    const p = compilePartPrototype(mesh('curved', curvedSlope()), Q2);
+    // Eight facets of 5.5 degrees, 5.5 LDU across: the first is within 5 degrees of flat and stays a cuboid top; the
+    // rest merge into bands at least 8 LDU across, fewer skins than facets.
+    expect(p.skins?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(p.skins!.length).toBeLessThan(8);
+    for (const s of p.skins!) {
+      const n = s.axes[2];
+      // Each band turns about the curve's axis (X) only, and faces out: up (-Y) and forward (+Z).
+      expect(Math.abs(n[0])).toBeLessThan(1e-9);
+      expect(n[1]).toBeLessThan(0);
+      expect(n[2]).toBeGreaterThan(0);
+      // Spans the part's width along the axis.
+      const along = s.axes.findIndex(a => Math.abs(a[0]) > 0.999);
+      expect(along).toBeGreaterThanOrEqual(0);
+      expect(2 * s.half[along as 0 | 1]).toBeCloseTo(40, 6);
+      // Lies on the curve: every corner of its outer face within 3 LDU outside the arc and 1.5 inside it.
+      for (const v of skinCorners(s)) {
+        const w = dotv(n, v) - dotv(n, s.centre);
+        if (w < s.half[2] - 1e-9) continue;
+        expect(radial(v)).toBeLessThanOrEqual(R + 3 + 1e-6);
+        expect(radial(v)).toBeGreaterThanOrEqual(R - 1.5);
+      }
+      // No step corner over the band's outline stands proud of its outer face.
+      const outer = dotv(n, s.centre) + s.half[2];
+      const [e1, e2] = s.axes;
+      for (const cb of p.cuboids) for (let k = 0; k < 8; k++) {
+        const v: Vec3 = [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]];
+        const d: Vec3 = [v[0] - s.centre[0], v[1] - s.centre[1], v[2] - s.centre[2]];
+        if (Math.abs(dotv(d, e1)) > s.half[0] - 1e-6 || Math.abs(dotv(d, e2)) > s.half[1] - 1e-6) continue;
+        expect(dotv(n, v)).toBeLessThanOrEqual(outer + 1e-6);
+      }
+    }
+    // Neighbouring bands turn by under 25 degrees: one surface, not a crease.
+    const angles = p.skins!.map(s => Math.atan2(s.axes[2][2], -s.axes[2][1]) * 180 / Math.PI).sort((a, b) => a - b);
+    for (let i = 1; i < angles.length; i++) expect(angles[i]! - angles[i - 1]!).toBeLessThan(25);
+    // The bands cover the arc past its flat first facet: 7 of the 8 facets' 40 x 5.5 LDU.
+    const covered = p.skins!.reduce((a, s) => a + 4 * s.half[0] * s.half[1], 0);
+    const facet = 2 * R * Math.sin(Math.asin(40 / R) / 16) * 40;
+    expect(covered / (7 * facet)).toBeGreaterThan(0.9);
+    expect(covered / (7 * facet)).toBeLessThan(1.1);
+    expect(p.metrics.steppedBy?.curved ?? 0).toBe(0);
+  });
+
+  it('gives two flat faces meeting at under 25 degrees a skin each, on its own true plane (FID-12)', () => {
+    // A double-pitch roof face, 40 wide: 16 degrees over the back half, 34 over the front, both 20 LDU deep.
+    const y1 = -40 * 0 - 20 * Math.tan(34 * Math.PI / 180), y0 = y1 - 20 * Math.tan(16 * Math.PI / 180);
+    const profile: Array<[number, number]> = [[-20, y0], [0, y1], [20, 0], [-20, 0]];
+    const tris: LdrawTriangle[] = [];
+    for (let i = 0; i < profile.length; i++) {
+      const [za, ya] = profile[i]!, [zb, yb] = profile[(i + 1) % profile.length]!;
+      tris.push(...quad([-20, ya, za], [20, ya, za], [20, yb, zb], [-20, yb, zb]));
+    }
+    for (const x of [-20, 20]) tris.push({ a: [x, 0, -20], b: [x, y0, -20], c: [x, y1, 0], color: 16 }, { a: [x, 0, -20], b: [x, y1, 0], c: [x, 0, 20], color: 16 });
+    const p = compilePartPrototype(mesh('double-pitch', tris), Q2);
+    expect(p.skins).toHaveLength(2);
+    const tilts = p.skins!.map(s => Math.round(Math.atan2(s.axes[2][2], -s.axes[2][1]) * 180 / Math.PI * 1000) / 1000).sort((a, b) => a - b);
+    expect(tilts).toEqual([16, 34]);
+  });
+
+  it('keeps a closed cylinder (a wheel) and a round brick\'s side stepped, and counts them as round (FID-12)', () => {
+    const wheel = compilePartPrototype(mesh('wheel', cylinderX(24, -12, 12)), Q2);
+    expect(wheel.skins).toBeUndefined();
+    expect(wheel.metrics.steppedBy?.round ?? 0).toBeGreaterThan(1000);
+    // A 2 x 2 round brick: its side's axis is vertical, so its facets have no step tops to alias.
+    const tris: LdrawTriangle[] = [];
+    const segs = 16, r = 20;
+    for (let i = 0; i < segs; i++) {
+      const a0 = i / segs * 2 * Math.PI, a1 = (i + 1) / segs * 2 * Math.PI;
+      const p0: Vec3 = [r * Math.cos(a0), 0, r * Math.sin(a0)], p1: Vec3 = [r * Math.cos(a1), 0, r * Math.sin(a1)];
+      tris.push(...quad(p0, p1, [p1[0], -24, p1[2]], [p0[0], -24, p0[2]]));
+      tris.push({ a: [0, 0, 0], b: p0, c: p1, color: 16 }, { a: [0, -24, 0], b: [p0[0], -24, p0[2]], c: [p1[0], -24, p1[2]], color: 16 });
+    }
+    const round = compilePartPrototype(mesh('round', tris), Q2);
+    expect(round.skins).toBeUndefined();
+    expect(round.metrics.steppedBy?.round ?? 0).toBeGreaterThan(1000);
+  });
+
+  it('counts the skins in the grain plan and books a skin the coarser grain drops as a loss (skin-budget)', () => {
+    // Without the loss term the planner saw a slope's skins as cuboids to save for nothing: on the four favourites'
+    // plans at their shipped budget pressure it gave up 17-21 percent of the skinned slope area first
+    // (`_skin_budget_policy.ts`, output/open-1230b/FID-10b/policy.txt).
+    const parts: GrainPlanPart[] = [
+      { key: 'curved', mesh: mesh('curved', curvedSlope()), placements: 30, hollow: false },
+      { key: 'curved-wide', mesh: mesh('curved-wide', curvedSlope(12, -40, 40)), placements: 10, hollow: false },
+      { key: 'wheel', mesh: mesh('wheel', cylinderX(24, -12, 12)), placements: 20, hollow: false },
+      { key: 'slope', mesh: mesh('slope', slope()), placements: 20, hollow: false },
+    ];
+    const cache = createPrototypeCache();
+    const free = planPartGrains(parts, Q2, cache, { decomposition: 'greedy', budget: Number.MAX_SAFE_INTEGER });
+    // Every prototype's skins are in the plan's own cuboid sum.
+    const at2 = parts.reduce((a, p) => { const pr = cache.get(p.mesh, Q2, { hollow: false, decomposition: 'greedy', preserveSurface: false }); return a + p.placements * (pr.cuboids.length + (pr.skins?.length ?? 0)); }, 0);
+    expect(free.summary.cuboidsAtRequested).toBe(at2);
+    expect(free.summary.skinsAtRequested).toBeGreaterThan(0);
+    let strictly = 0;
+    for (const share of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+      const budget = Math.round(free.summary.cuboidsAtRequested * share);
+      const blind = planPartGrains(parts, Q2, cache, { decomposition: 'greedy', budget, skinAreaWeight: 0 });
+      const weighed = planPartGrains(parts, Q2, cache, { decomposition: 'greedy', budget });
+      for (const p of [blind, weighed]) if (p.summary.fits) expect(p.summary.cuboids).toBeLessThanOrEqual(budget);
+      expect(weighed.summary.skinnedSlopeArea).toBeGreaterThanOrEqual(blind.summary.skinnedSlopeArea);
+      if (weighed.summary.skinnedSlopeArea > blind.summary.skinnedSlopeArea) strictly++;
+    }
+    expect(strictly).toBeGreaterThan(0);
+  });
+
   it('keeps a skin within its own geometry: no skin corner leaves the part AABB by more than its lift', () => {
     const p = compilePartPrototype(mesh('slope', slope()), Q2);
     const s = p.skins![0]!;
