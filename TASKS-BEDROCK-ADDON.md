@@ -21,16 +21,20 @@ Parallel agents append ONE section each at the end of this file.
   `colliderTreads: false`.
 - FID-10 stripes: `_render_fault_audit.ts` finds ~no coplanar overlap (`output/hatch-1227/audit.txt`): not hatching;
   re-judge after FID-08 (gloss) and with `_pack_render.ts` at the striped spots.
-- IN FLIGHT 2026-12-30 (the user: "rebuild after addressing all open"): one worktree agent per row, brief
-  `output/open-1230/brief-common.md`, builds under `output/open-1230/<row>/`: FIG-12 (11390 rider above the Kintoun,
-  no hair), FIG-13 + FID-11 (11377 figure outside, green blob), FIG-14 (21360 doll head), FID-09 (21065 spire tips),
-  FID-10 (stripes; also on 21063's hillside in the user's 12-30 shot vs box art `output/fid08-user-1230/boxart/`).
-  Then: review + merge each branch, full favourites rebuild (~13.5 h), sim + regressions, share zip.
-  Box art vs the user's 21063 shot: roofs black on the box (32,32,32), slate blue in game (82,94,119): VV sky light
-  + haze, not yet measured against a vanilla black block. The user's 12-27 shots: `output/user-shots-1227/`.
-  Unrecorded (asked the user): 60446 mount hearts on the HUD, chase camera under the ship.
-
-### 2026-12-25: Saga rounds 25a + 25b DONE - FIG-10 cape and FIG-11 face both PASS on device
+- 2026-12-30 (the user: "rebuild after addressing all open"; brief `output/open-1230/brief-common.md`, evidence
+  `output/open-1230/<row>/`). MERGED to main, all DONE-OFFLINE, none on a device yet:
+  FIG-14 (loose plain heads = 21360's sweets get no default face), FIG-12 (companion seat on the cloud's drawn top;
+  Goku's hair = 53981 STAND-IN for 119140 `TODO(119140-ldraw)`, face art 3626pr0229 in `output/faces-art-1115`),
+  FID-09 (clego 28598 cone row inverse, 14 sources republished), FIG-13 (line-up figures spawn on reachable floors,
+  `planLineUpSpawns`; sim `figures-stay` judges the collider footprint +2), FID-11 (clego drops the 49308 dome row,
+  44 sources republished). Index hashes synced from clego (e63ef9b6); the live index deploys from `web/public`.
+  New OPEN: FIG-15 (Gondor helmets, LDD 7875, no LDraw mould). Possible next for Goku: torso print `973pzf`.
+  IN FLIGHT: FID-10 stripes = every sloped face compiled as stair-steps; worktree agent compiling flat slopes as one
+  rotated skin (`worktree-agent-a29c4e5dbdc2ae942`). THEN: full favourites rebuild (~13.5 h), sim + regressions,
+  share zip. Line-up sets not yet measured: 76457, 21360, 42639.
+  Box art (`output/fid08-user-1230/boxart/`) vs the user's 21063 shot: roofs black on the box (32,32,32), slate blue
+  in game (82,94,119): VV sky light + haze, not yet measured against a vanilla black block. 12-27 shots:
+  `output/user-shots-1227/`.
 - Saga 25a (1.26.70.3, 10316 at 10c92561 sha 66630773, `output/device-round-2026-12-25a/saga/notes.md`, world 925
   restored byte-equal): fig 1's cape HANGS down his back (`shots/C-fig1-back-b.jpg`, `C-fig1-side.jpg`) -> FIG-10
   DONE-DEVICE. Faces now judged: 1, 12 match their sheets; 7, 8, 13 drawn (3/4 view); 4, 5, 15 covered by hair/beard/hat
