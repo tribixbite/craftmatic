@@ -693,6 +693,16 @@ const SKIN_CURVED_NEIGHBOUR_DEG = 25;
  * (1.4 LDU at the 2 LDU grain), so the skin lifted over the steps stays within `SKIN_MAX_PROUD_LDU` of the curve.
  */
 export const SKIN_BAND_MAX_BOW_LDU = 1;
+/**
+ * The least face area, LDU squared, a region-grown surface must cover per skin it ships. Measured per mould at 2 LDU
+ * (`_slope_skin_census.ts`, output/open-1230b/FID-10b/census-growany): 50955's top 133 per skin, 41751's windscreen
+ * 119, 87559 128, 76795 188, 5711 107; the organic moulds 15-42 (40379 tail 19, 28870 plant stem 15, elbows 41,
+ * dishes 42). Without it 10316's prototype skins went 3,435 -> 15,330 for 40 percent more skinned area; at 80 they
+ * go to 3,619 and 77092's 2,282 -> 3,316.
+ */
+export const SKIN_REGION_MIN_AREA_PER_SKIN = 80;
+/** A region-grown facet whose normal is within this of horizontal, degrees, is a round part's side and keeps its stair (`round`). */
+const SKIN_REGION_MIN_TILT_DEG = 10;
 /** The most a band may turn across the facets it joins, degrees: a backstop to the bow on a tight curve of tiny facets. */
 export const SKIN_BAND_MAX_DEG = 45;
 /** How far (as |n · axis|, the sine of the angle) a facet's normal may lean off the surface's axis to count as turning about it. */
@@ -808,7 +818,7 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
 
   // 2. The outward side of every plane: the side the filled lattice leaves empty one microcell off its centroid. A
   //    plane with air on both sides is a thin sheet, with solid on both an inner face (a slope's hollow underside).
-  interface Oriented { g: Group; out: Vec3; plane: number; centroid: Vec3 }
+  interface Oriented { g: Group; out: Vec3; plane: number; centroid: Vec3; idx: number }
   const patches = new Map<number, Oriented[]>();
   list.forEach((g, i) => {
     let cx = 0, cy = 0, cz = 0, wsum = 0;
@@ -820,7 +830,7 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
     const plus = solidAt(fine, [c[0] + g.n[0] * cell, c[1] + g.n[1] * cell, c[2] + g.n[2] * cell]);
     const minus = solidAt(fine, [c[0] - g.n[0] * cell, c[1] - g.n[1] * cell, c[2] - g.n[2] * cell]);
     if (plus === minus) { kept(g.area, plus ? 'inside' : 'sheet'); return; }
-    const o: Oriented = { g, out: plus ? [-g.n[0], -g.n[1], -g.n[2]] : g.n, plane: plus ? -g.d : g.d, centroid: c };
+    const o: Oriented = { g, out: plus ? [-g.n[0], -g.n[1], -g.n[2]] : g.n, plane: plus ? -g.d : g.d, centroid: c, idx: i };
     const r = find(i);
     const l = patches.get(r);
     if (l) l.push(o); else patches.set(r, [o]);
@@ -828,6 +838,70 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
   /** Every plane of each surface, the set-aside inner faces and sheets included: a surface of one plane is a flat face. */
   const surfaces = new Map<number, Group[]>();
   list.forEach((g, i) => { const r = find(i); const l = surfaces.get(r); if (l) l.push(g); else surfaces.set(r, [g]); });
+
+  /** Planes sharing an edge (two vertices), by `list` index: the region growing below walks it. */
+  const neighbours = new Map<number, number[]>();
+  for (const [key, n] of sharedVerts) {
+    if (n < 2) continue;
+    const i = Math.floor(key / list.length), j = key % list.length;
+    for (const [a, b] of [[i, j], [j, i]] as const) { const l = neighbours.get(a); if (l) l.push(b); else neighbours.set(a, [b]); }
+  }
+  /** A set of planes' best plane: the area-weighted mean normal through the mean offset, and the furthest vertex off it. */
+  const fitPlane = (members: readonly Oriented[]): { e3: Vec3; plane: number; area: number; bow: number } => {
+    const sum: Vec3 = [0, 0, 0];
+    let area = 0;
+    for (const o of members) { for (let k = 0; k < 3; k++) sum[k] += o.g.area * o.out[k]!; area += o.g.area; }
+    const e3 = norm3(sum);
+    const plane = members.reduce((a, o) => a + o.g.area * dot3(e3, o.centroid), 0) / area;
+    let bow = 0;
+    for (const o of members) for (const t of o.g.tris) for (const v of [t.a, t.b, t.c]) bow = Math.max(bow, Math.abs(dot3(e3, v) - plane));
+    return { e3, plane, area, bow };
+  };
+  /**
+   * A curved surface that is not a horizontal-axis cylinder - a rounded wedge's warped top (50955 / 50956), a cone, a
+   * dome, an oblique fillet - cut into REGIONS grown over shared edges, each flat to within `SKIN_BAND_MAX_BOW_LDU`,
+   * and each region skinned on its own plane (FID-12). A region whose outline needs a skin per under
+   * `SKIN_REGION_MIN_AREA_PER_SKIN` of face (the small facets of an organic mould: a dragon tail section, a plant stem)
+   * keeps its stair (`sparse`). Kept as a stair, 50955 / 50956's cone aliased into a diagonal
+   * stipple on 77092's trunk once the grain plan moved them from 4 to 2 LDU (output/open-1230b/FID-10b/grain-diff.txt).
+   * A facet whose normal is within `SKIN_REGION_MIN_TILT_DEG` of horizontal (a round part's side) has no step top to
+   * alias and keeps its stair (`round`).
+   */
+  const growRegions = (patch: readonly Oriented[], colour: number): void => {
+    const minTilt = Math.sin(SKIN_REGION_MIN_TILT_DEG * Math.PI / 180);
+    const byIdx = new Map(patch.map(o => [o.idx, o]));
+    const free = new Set<number>();
+    for (const o of patch) {
+      if (Math.abs(o.out[1]) < minTilt) kept(o.g.area, 'round'); else free.add(o.idx);
+    }
+    const seeds = [...free].map(i => byIdx.get(i)!).sort((a, b) => b.g.area - a.g.area || a.idx - b.idx);
+    for (const seed of seeds) {
+      if (!free.has(seed.idx)) continue;
+      free.delete(seed.idx);
+      const region: Oriented[] = [seed];
+      let fit = fitPlane(region);
+      for (;;) {
+        // The free neighbour turning least off the region's normal, if the region stays flat with it.
+        let best: Oriented | null = null, bestDot = -Infinity;
+        for (const o of region) for (const j of neighbours.get(o.idx) ?? []) {
+          if (!free.has(j)) continue;
+          const c = byIdx.get(j)!;
+          const d = dot3(c.out, fit.e3);
+          if (d > bestDot) { bestDot = d; best = c; }
+        }
+        if (!best) break;
+        const next = fitPlane([...region, best]);
+        if (next.bow > SKIN_BAND_MAX_BOW_LDU) break;
+        region.push(best);
+        free.delete(best.idx);
+        fit = next;
+      }
+      const face = slopeFace(region.flatMap(o => o.g.tris), colour, fit.area, fit.e3, fit.plane, null, cell);
+      if (typeof face === 'string') kept(fit.area, face);
+      else if (face.area / face.rects.length < SKIN_REGION_MIN_AREA_PER_SKIN) kept(fit.area, 'sparse');
+      else faces.push(face);
+    }
+  };
 
   // 3. A plane alone is a flat face. A surface of several planes is drawn as BANDS when it turns about one axis that
   //    is not vertical - a curved slope, a curved roof tile, an arch top (FID-12) - each band one flat face through
@@ -855,11 +929,16 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
       if (c < lo.c) lo = { i, j, c };
     }
     const axis = norm3(cross3(planes[lo.i]!.n, planes[lo.j]!.n));
-    if (planes.some(g => Math.abs(dot3(g.n, axis)) > SKIN_BAND_AXIS_TOLERANCE)) { kept(patchArea, 'curved'); continue; }
+    if (planes.some(g => Math.abs(dot3(g.n, axis)) > SKIN_BAND_AXIS_TOLERANCE)) {
+      // Not a cylinder: a rounded wedge's warped top, a cone, a dome. Grown into flat regions (`growRegions`).
+      growRegions(patch, [...colours][0]!);
+      continue;
+    }
     if (Math.abs(axis[1]) >= SKIN_BAND_VERTICAL_AXIS_COS) { kept(patchArea, 'round'); continue; }
     // A curved slope turns about one of the part's own horizontal edges. A surface turning about an oblique axis is
     // two or three facets of an organic mould (a horse, a plant) or a rounded wedge's cone: it keeps its stair.
-    if (Math.max(Math.abs(axis[0]), Math.abs(axis[2])) < SKIN_AXIS_TOLERANCE_COS) { kept(patchArea, 'curved'); continue; }
+    // A cylinder about an oblique axis (a fillet, two or three facets of an organic mould) is grown into regions too.
+    if (Math.max(Math.abs(axis[0]), Math.abs(axis[2])) < SKIN_AXIS_TOLERANCE_COS) { growRegions(patch, [...colours][0]!); continue; }
     // Each outward plane's angle about the axis, from the first one's normal. Turning further than
     // `SKIN_BAND_MAX_SURFACE_DEG` the surface is a closed tube (a pin, a wheel), not a slope.
     const o0 = patch[0]!.out, o1 = cross3(axis, o0);
