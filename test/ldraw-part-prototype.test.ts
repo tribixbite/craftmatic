@@ -505,6 +505,22 @@ describe('sloped-face skins', () => {
     }
   });
 
+  it('leaves no hair-thin cuboid behind a cut stair cell (the far-sliver row goes with it)', () => {
+    // The ramp ends 0.05 LDU past a 4 LDU grid plane: that last row folds into the cell before it only while that
+    // cell is solid; with the cell cut, it shipped as a 0.05 LDU cuboid (11377: 25 -> 107 placed at 4 LDU).
+    const tris: LdrawTriangle[] = [
+      ...quad([-10, -24, 0], [10, -24, 0], [10, 0, 0], [-10, 0, 0]),
+      ...quad([-10, -24, 0], [10, -24, 0], [10, 0, 40.05], [-10, 0, 40.05]),
+      { a: [-10, -24, 0], b: [-10, 0, 0], c: [-10, 0, 40.05], color: 16 },
+      { a: [10, -24, 0], b: [10, 0, 0], c: [10, 0, 40.05], color: 16 },
+    ];
+    for (const q of [Q, { ...Q, microcellLdu: 8 }]) {
+      const p = compilePartPrototype(mesh('slope-sliver', tris), q);
+      expect(p.skins).toHaveLength(1);
+      for (const c of p.cuboids) expect(Math.min(c.max[0] - c.min[0], c.max[1] - c.min[1], c.max[2] - c.min[2])).toBeGreaterThanOrEqual(0.1);
+    }
+  });
+
   it('keeps a skin within its own geometry: no skin corner leaves the part AABB by more than its lift', () => {
     const p = compilePartPrototype(mesh('slope', slope()), Q2);
     const s = p.skins![0]!;

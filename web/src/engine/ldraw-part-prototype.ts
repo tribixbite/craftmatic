@@ -670,6 +670,13 @@ export const SKIN_MAX_PROUD_CELLS = 1.5;
 export const SKIN_MAX_PROUD_LDU = 3;
 /** The thinnest skin, LDU: where the steps already lie under the plane the skin still has a body. */
 export const SKIN_MIN_THICKNESS_LDU = 0.5;
+/**
+ * The grid a NON-rectangular sloped face's outline is laid on, LDU, where the microcell is finer. A triangular face
+ * (a corner slope, a hip) is strips stepping along its slanted edge; at the 2 LDU microcell 3045's two faces took 22
+ * strips and 3048b 46, at 4 LDU 12 and 24, the outline stepping 2 LDU either side of the true edge on one plane
+ * where the stair stepped 2 LDU on two (`output/open-1230/FID-10/`).
+ */
+export const SKIN_OUTLINE_GRID_LDU = 4;
 /** A face whose outline needs more strips than this keeps its steps (a lacy print or a tiny-faceted outline). */
 export const SKIN_MAX_STRIPS_PER_FACE = 24;
 /** Two facets meeting at less than this angle are one curved surface, not two flat faces. */
@@ -695,7 +702,9 @@ export interface SlopeFace {
   plane: number;
   /** The outline's bounds in the face's (u, v) = (`axes[0]`, `axes[1]`) coordinates. */
   u0: number; u1: number; v0: number; v1: number;
-  /** The outline on a microcell grid (`nu` x `nv`, row-major in u): 1 where the cell's centre is inside the face. */
+  /** Side of the outline's grid, LDU: the microcell, or `SKIN_OUTLINE_GRID_LDU` for a non-rectangular outline. */
+  grid: number;
+  /** The outline on that grid (`nu` x `nv`, row-major in u): 1 where the grid cell's centre is inside the face. */
   nu: number; nv: number; occ: Uint8Array;
   /** The outline merged into strips, cell ranges [i0, i1) x [j0, j1). */
   rects: Array<[number, number, number, number]>;
@@ -780,8 +789,11 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
       return [a, b, cc];
     });
     if (Math.min(u1 - u0, v1 - v0) < SKIN_MIN_FACE_LDU) { kept(g, 'narrow'); continue; }
-    // The outline on a microcell grid in the face's own plane: a cell is in when its centre is inside a triangle.
-    const nu = Math.max(1, Math.ceil((u1 - u0) / cell - 1e-9)), nv = Math.max(1, Math.ceil((v1 - v0) / cell - 1e-9));
+    // The outline on a grid in the face's own plane: a cell is in when its centre is inside a triangle. A rectangle
+    // is one strip at any grid; a triangle's strips step along its slanted edge, at the microcell or 4 LDU.
+    const rectangular = g.area >= 0.98 * (u1 - u0) * (v1 - v0);
+    const grid = rectangular ? cell : Math.max(cell, SKIN_OUTLINE_GRID_LDU);
+    const nu = Math.max(1, Math.ceil((u1 - u0) / grid - 1e-9)), nv = Math.max(1, Math.ceil((v1 - v0) / grid - 1e-9));
     const inTri = (p: [number, number], [a, b, cc]: [[number, number], [number, number], [number, number]]): boolean => {
       const s1 = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
       const s2 = (cc[0] - b[0]) * (p[1] - b[1]) - (cc[1] - b[1]) * (p[0] - b[0]);
@@ -790,10 +802,9 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
       return (s1 >= -eps && s2 >= -eps && s3 >= -eps) || (s1 <= eps && s2 <= eps && s3 <= eps);
     };
     const occ = new Uint8Array(nu * nv);
-    const rectangular = g.area >= 0.98 * (u1 - u0) * (v1 - v0);
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
       // The centre of the cell as truncated by the outline's far edge.
-      const p: [number, number] = [Math.min(u0 + (i + 0.5) * cell, (u0 + i * cell + u1) / 2), Math.min(v0 + (j + 0.5) * cell, (v0 + j * cell + v1) / 2)];
+      const p: [number, number] = [Math.min(u0 + (i + 0.5) * grid, (u0 + i * grid + u1) / 2), Math.min(v0 + (j + 0.5) * grid, (v0 + j * grid + v1) / 2)];
       if (rectangular || tri2.some(t => inTri(p, t))) occ[i * nv + j] = 1;
     }
     // Greedy strips: grow along v, then along u while the next column matches.
@@ -815,16 +826,16 @@ export function slopeFaces(triangles: readonly LdrawTriangle[], fine: Lattice, c
       rects.push([i, i + si, j, j + sj]);
     }
     if (!rects.length || rects.length > SKIN_MAX_STRIPS_PER_FACE) { kept(g, 'strips'); continue; }
-    faces.push({ axes: [e1, e2, e3], plane, u0, u1, v0, v1, nu, nv, occ, rects, color: [...g.colors][0]!, area: g.area });
+    faces.push({ axes: [e1, e2, e3], plane, u0, u1, v0, v1, grid, nu, nv, occ, rects, color: [...g.colors][0]!, area: g.area });
   }
   return { faces, keptBy };
 }
 
 /** True when the point's projection onto the face lands on its outline (a point on the rim counts for the cell it bounds). */
-function onOutline(f: SlopeFace, cell: number, p: Vec3): boolean {
+function onOutline(f: SlopeFace, p: Vec3): boolean {
   const u = dot3(p, f.axes[0]), v = dot3(p, f.axes[1]);
   if (u < f.u0 - 1e-6 || u > f.u1 + 1e-6 || v < f.v0 - 1e-6 || v > f.v1 + 1e-6) return false;
-  const i = Math.floor((u - f.u0) / cell), j = Math.floor((v - f.v0) / cell);
+  const i = Math.floor((u - f.u0) / f.grid), j = Math.floor((v - f.v0) / f.grid);
   for (const [a, b] of [[i, j], [i - 1, j], [i, j - 1], [i - 1, j - 1]] as const) {
     if (a >= 0 && b >= 0 && a < f.nu && b < f.nv && f.occ[a * f.nv + b]) return true;
   }
@@ -841,9 +852,10 @@ function onOutline(f: SlopeFace, cell: number, p: Vec3): boolean {
  * reach of the face - a cell of the stair, not a feature standing on the face, which keeps its place and, standing
  * through the skin, leaves the face stepped (`faceSkins`). The skin then reaches down past the cut.
  */
-export function trimToSlopeFaces(lat: Lattice, faces: readonly SlopeFace[]): number[] {
+export function trimToSlopeFaces(lat: Lattice, faces: readonly SlopeFace[], boundsMax?: Vec3): number[] {
   const h = lat.cell / 2;
-  return faces.map(f => {
+  const cut = new Uint8Array(lat.solid.length);
+  const depths = faces.map(f => {
     const e3 = f.axes[2];
     const reach = h * (Math.abs(e3[0]) + Math.abs(e3[1]) + Math.abs(e3[2]));
     let depth = 0;
@@ -852,12 +864,36 @@ export function trimToSlopeFaces(lat: Lattice, faces: readonly SlopeFace[]): num
       if (!lat.solid[n]) continue;
       const centre: Vec3 = [lat.origin[0] + (x + 0.5) * lat.cell, lat.origin[1] + (y + 0.5) * lat.cell, lat.origin[2] + (z + 0.5) * lat.cell];
       const w = dot3(centre, e3) - f.plane;
-      if (w + reach <= SKIN_MAX_PROUD_LDU + 1e-6 || w > reach || !onOutline(f, lat.cell, centre)) continue;
+      if (w + reach <= SKIN_MAX_PROUD_LDU + 1e-6 || w > reach || !onOutline(f, centre)) continue;
       lat.solid[n] = 0;
+      cut[n] = 1;
       depth = Math.max(depth, reach - w);
     }
     return depth;
   });
+  // A far-sliver row (`foldFarSlivers`) folds into the cell before it only while that cell is solid; behind a cut
+  // cell it would ship as a cuboid a hair thick (11377: 76 more of them, drawn 0-0.01 units, the z-fighting kind),
+  // so it goes with the cell it belonged to.
+  if (boundsMax) {
+    const dims = [lat.nx, lat.ny, lat.nz] as const;
+    for (const axis of [0, 1, 2] as const) {
+      const n = dims[axis];
+      if (n < 2) continue;
+      const overhang = boundsMax[axis]! - (lat.origin[axis]! + (n - 1) * lat.cell);
+      if (overhang <= 1e-9 || overhang >= FAR_SLIVER_LDU) continue;
+      const p = [0, 0, 0];
+      const o1 = (axis + 1) % 3, o2 = (axis + 2) % 3;
+      for (let i = 0; i < dims[o1]!; i++) for (let j = 0; j < dims[o2]!; j++) {
+        p[o1] = i; p[o2] = j;
+        p[axis] = n - 2;
+        const before = cellIndex(lat, p[0]!, p[1]!, p[2]!);
+        if (!cut[before]) continue;
+        p[axis] = n - 1;
+        lat.solid[cellIndex(lat, p[0]!, p[1]!, p[2]!)] = 0;
+      }
+    }
+  }
+  return depths;
 }
 
 /**
@@ -879,7 +915,7 @@ export function faceSkins(faces: readonly SlopeFace[], cuboids: readonly PartCub
         const p: Vec3 = [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]];
         const w = dot3(p, e3) - f.plane;
         if (w <= proud || w > 2 * cell) continue;
-        if (onOutline(f, cell, p)) proud = w;
+        if (onOutline(f, p)) proud = w;
       }
     }
     if (proud > Math.min(SKIN_MAX_PROUD_CELLS * cell, SKIN_MAX_PROUD_LDU) + 1e-6) { proudArea += f.area; rejected.push(fi); return; }
@@ -887,7 +923,7 @@ export function faceSkins(faces: readonly SlopeFace[], cuboids: readonly PartCub
     const inner = Math.min(outer - SKIN_MIN_THICKNESS_LDU, f.plane - (cutDepth[fi] ?? 0));
     const thickness = outer - inner, wc = outer - thickness / 2;
     for (const [i0, i1, j0, j1] of f.rects) {
-      const ua = f.u0 + i0 * cell, ub = Math.min(f.u1, f.u0 + i1 * cell), va = f.v0 + j0 * cell, vb = Math.min(f.v1, f.v0 + j1 * cell);
+      const ua = f.u0 + i0 * f.grid, ub = Math.min(f.u1, f.u0 + i1 * f.grid), va = f.v0 + j0 * f.grid, vb = Math.min(f.v1, f.v0 + j1 * f.grid);
       const uc = (ua + ub) / 2, vc = (va + vb) / 2;
       skins.push({
         centre: [e1[0] * uc + e2[0] * vc + e3[0] * wc, e1[1] * uc + e2[1] * vc + e3[1] * wc, e1[2] * uc + e2[2] * vc + e3[2] * wc],
@@ -951,7 +987,7 @@ export function compilePartPrototype(
     // TODO(curved-slope): its skin would have to replace the steps, not cover them, or the glass doubles up.
     const sloped = hollow ? null : slopeFaces(mesh.triangles, fine, cell);
     const uncut = sloped?.faces.length ? coarse.solid.slice() : null;
-    let cutDepth = sloped?.faces.length ? trimToSlopeFaces(coarse, sloped.faces) : [];
+    let cutDepth = sloped?.faces.length ? trimToSlopeFaces(coarse, sloped.faces, max) : [];
     let cuboids = decomposeLattice(coarse, max, options.decomposition ?? 'greedy');
     let skinned = sloped ? faceSkins(sloped.faces, cuboids, cell, cutDepth) : null;
     if (sloped && uncut && skinned && skinned.rejected.some(fi => cutDepth[fi]! > 0)) {
@@ -959,7 +995,7 @@ export function compilePartPrototype(
       // skinned faces only. Fewer cuts leave the skinned faces' own steps where they were.
       coarse.solid.set(uncut);
       const kept = sloped.faces.filter((_, fi) => !skinned!.rejected.includes(fi));
-      cutDepth = trimToSlopeFaces(coarse, kept);
+      cutDepth = trimToSlopeFaces(coarse, kept, max);
       cuboids = decomposeLattice(coarse, max, options.decomposition ?? 'greedy');
       const again = faceSkins(kept, cuboids, cell, cutDepth);
       skinned = { ...again, proudArea: again.proudArea + skinned.proudArea, rejected: skinned.rejected };
