@@ -16,7 +16,7 @@ export const VOCAB_BODY_CUBOIDS: Readonly<Record<string, number>> = {
  "2420.dat": 2,
  "24201.dat": 21,
  "2450.dat": 41,
- "272.dat": 907,
+ "272.dat": 955,
  "29119.dat": 39,
  "29120.dat": 38,
  "30044.dat": 44,
