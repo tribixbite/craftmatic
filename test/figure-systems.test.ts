@@ -703,4 +703,92 @@ describe.skipIf(!HAVE_11390)('11390 Shenron & Goku as published (a13f9e963b9e): 
     expect(scene.figures).toHaveLength(1);
     expect(scene.figures[0]!.bricks.map(b => b.part)).toContain('53981.dat');
   }, 120_000);
+
+  it('draws Goku\'s torso as its LDraw print 973pzf at the plain torso\'s placement', () => {
+    // The torso (LDD element 6646622, decoration 1086667) has an LDraw print, 973pzf "Black Belt and Black Turtle
+    // Hermit Symbol on Yellow Background" (unofficial 2026-11-12, `Set 11390`), but only HEADS were ever swapped
+    // for their print, so Goku's torso drew plain yellow. The print map now names the element (FIG-12, 2026-12-30).
+    // Parsed only: 973pzf is on the prod mirror, not yet in clego's offline `ldraw_ref/` snapshot.
+    const text = readFileSync(PUBLISHED_11390, 'utf8');
+    const torsos = text.split(/\r?\n/).filter(l => /^1 .* 973[a-z0-9]*\.dat$/i.test(l.trim()));
+    expect(torsos).toHaveLength(1);
+    expect(torsos[0]!.trim()).toMatch(/^1 402 -500 -67 50 1 0 0 -?0 1 -?0 -?0 0 1 973pzf\.dat$/);
+  });
+});
+
+// ─── The published 11377 (skipped where the corpus is absent, e.g. CI) ─────
+
+/** `CRAFTMATIC_11377_SOURCE` points the guard at another copy (a regenerated file before it is published). */
+const PUBLISHED_11377 = process.env['CRAFTMATIC_11377_SOURCE'] ?? 'C:/git/clego/lego_sets/DbixConvV3/11377.ldr';
+const HAVE_11377 = existsSync(LDRAW_ROOT) && existsSync(PUBLISHED_11377);
+
+describe.skipIf(!HAVE_11377)('11377 Minas Tirith as published: the Soldiers of Gondor wear helmets (FIG-15)', () => {
+  it('puts the 10054 stand-in for helmet 7875 on each of the four soldiers\' heads, as their headwear', async () => {
+    // The 2026 Gondor helmet (LDD 7875, element 6575787) has no LDraw part, so the converter dropped all four and
+    // the soldiers stood bare-headed. clego maps 7875 to 10054 "Helmet Castle Rohan with Cheek Protection & Comb"
+    // at identity (a documented stand-in, TODO(7875-ldraw)), so each helmet's origin is its head's.
+    const { parseLDrawDocument } = await import('../web/src/engine/ldraw-parser.js');
+    const { setLDrawRoot } = await import('../web/src/engine/ldraw-geometry.js');
+    setLDrawRoot(LDRAW_ROOT);
+    const text = readFileSync(PUBLISHED_11377, 'utf8');
+    expect(text).not.toMatch(/^0 \/\/ dropped .*\b7875 x\d+/m);
+    const doc = parseLDrawDocument(text);
+    const helmets = doc.bricks.filter(b => b.part === '10054.dat');
+    expect(helmets).toHaveLength(4);
+    const heads = doc.bricks.filter(b => b.part === '3626c.dat');
+    for (const h of helmets) {
+      expect(heads.some(head => head.x === h.x && head.y === h.y && head.z === h.z)).toBe(true);
+    }
+    // Grouped with its soldier and read as headwear, so the figure rig carries it on the head.
+    const parts = new Set(doc.bricks.filter(b => /^(10054|3626c|973|3815|3818|3819|3820|2587)/.test(b.part)).map(b => b.part));
+    const p = createPartGeometryProvider({ document: doc });
+    const m = new Map<string, LdrawPartMesh | null>();
+    await Promise.all([...parts].map(async part => { m.set(part, await p.getPartMesh(part)); }));
+    expect(classifyMinifigPart('10054.dat', m.get('10054.dat')?.description ?? '')).toBe('headwear');
+    const figureBricks = doc.bricks.filter(b => parts.has(b.part));
+    const groups = groupFigures(figureBricks, m);
+    const withHelmet = groups.filter(g => g.parts.some(i => figureBricks[i]!.part === '10054.dat'));
+    expect(withHelmet).toHaveLength(4);
+    for (const g of withHelmet) expect(g.parts.filter(i => figureBricks[i]!.part === '3626c.dat')).toHaveLength(1);
+  }, 120_000);
+});
+
+// ─── craftmatic's own LXFML reader on the same sources (skipped without the corpus) ─────
+
+const LXFML_DIR = 'C:/git/clego/lego_sets/DBIX_LXFML';
+const HAVE_LXFML = existsSync(`${LXFML_DIR}/11377.lxfml`) && existsSync(`${LXFML_DIR}/11390.lxfml`);
+
+describe.skipIf(!HAVE_LXFML)('the in-app LXFML reader agrees with clego on the 2026 stand-ins (FIG-15, FIG-12)', () => {
+  it('draws 11377\'s four 7875 helmets as 10054 on their heads and 11390\'s torso as 973pzf', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { writeFileSync } = await import('node:fs');
+    const dir = mkdtempSync(join(tmpdir(), 'fig15-'));
+    const lines = (src: string, stem: string): string[] => {
+      const out = join(dir, `${stem}.ldr`);
+      execFileSync('bun', ['scripts/_lxfml_to_ldr.ts', src, out, '--quiet'], { encoding: 'utf8' });
+      return readFileSync(out, 'utf8').split(/\r?\n/).filter(l => l.startsWith('1 '));
+    };
+    const at = (l: string): string => l.split(/\s+/).slice(2, 5).join(' ');
+    // 11377 whole takes ~4 min through the reader; its heads and helmets alone place the same way (each record is
+    // placed by its own row), so the test reads an LXFML cut down to those bricks (and none of the 10 MB of
+    // building instructions after them).
+    const full = readFileSync(`${LXFML_DIR}/11377.lxfml`, 'utf8');
+    const keep = full.match(/<Brick designID="(?:7875|3626);[\s\S]*?<\/Brick>/g) ?? [];
+    expect(keep.length).toBeGreaterThanOrEqual(8);
+    const cut = join(dir, '11377-heads.lxfml');
+    const head = full.slice(0, full.indexOf('<Bricks'));
+    writeFileSync(cut, `${head}<Bricks>\n${keep.join('\n')}\n</Bricks>\n</LXFML>\n`);
+    const g = lines(cut, '11377');
+    const helmets = g.filter(l => l.endsWith(' 10054.dat'));
+    expect(helmets).toHaveLength(4);
+    const headsAt = new Set(g.filter(l => l.endsWith(' 3626c.dat')).map(at));
+    for (const h of helmets) expect(headsAt.has(at(h))).toBe(true);
+    expect(g.some(l => / 7875\.dat$/.test(l))).toBe(false);
+    const goku = lines(`${LXFML_DIR}/11390.lxfml`, '11390');
+    expect(goku.filter(l => l.endsWith(' 973pzf.dat'))).toHaveLength(1);
+    expect(goku.some(l => l.endsWith(' 973.dat'))).toBe(false);
+  }, 120_000);
 });

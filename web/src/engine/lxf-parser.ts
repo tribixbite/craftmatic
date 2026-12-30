@@ -272,6 +272,8 @@ export interface LxfDiagnostics {
    * placement is the plain head's, only the file changes.
    */
   printedHeads?: number;
+  /** Torsos drawn as their PRINTED LDraw part (`TORSO_DESIGNS`), the same file-only overlay as `printedHeads`. */
+  printedTorsos?: number;
   /**
    * Heads the source says are decorated (it names a decoration) that no
    * printed LDraw part is known for. They draw as the plain mould, and the
@@ -339,6 +341,20 @@ export const HEAD_DESIGNS: Readonly<Record<string, 'minifig' | 'minidoll'>> = {
 };
 
 /**
+ * LDD torso designs whose print the table can name: part `3814` is the torso body inside LDD's `76382`
+ * torso-with-arms brick, which every table draws as LDraw `973`. Its printed files (`973p*.dat`) are framed like
+ * `973`, so like a head only the FILE changes. Only `e:`/`d:` rows apply: a torso has no print-id (`n:`) form.
+ * (11390's Goku, element 6646622 -> `973pzf.dat`, FIG-12, 2026-12-30.)
+ */
+export const TORSO_DESIGNS: Readonly<Record<string, 'torso'>> = { '3814': 'torso' };
+
+/** The figure system a printed file belongs to: a doll head, a minifig torso, else a minifig head. */
+function printSystemOf(file: string): 'minifig' | 'minidoll' | 'torso' {
+  if (/^(92198|92240|28649)/.test(file)) return 'minidoll';
+  return /^973p/i.test(file) ? 'torso' : 'minifig';
+}
+
+/**
  * `1029859;A` -> 1029859; else the first `Part@decoration` token's id; else ''. LDD writes an UNdecorated head as
  * `decoration="0,0,0"`, read here as '0': the head still goes through the print lookup (its ELEMENT id may name a
  * print), but it is not a decorated head (`isDecorated`).
@@ -377,9 +393,11 @@ export type PrintedHead =
  * never land on a minifig head.
  */
 export function printedHeadFor(rec: LxfPartRecord, printMap: LxfPrintTable | undefined): PrintedHead | null {
-  const kind = HEAD_DESIGNS[rec.designID];
+  // A torso (`TORSO_DESIGNS`) resolves the same way, refused across systems like a head: a torso print never lands
+  // on a head, nor a head print on a torso.
+  const kind = HEAD_DESIGNS[rec.designID] ?? TORSO_DESIGNS[rec.designID];
   if (!kind || !printMap || printMap.state !== 'ok') return null;
-  const system = (file: string): 'minifig' | 'minidoll' => (/^(92198|92240|28649)/.test(file) ? 'minidoll' : 'minifig');
+  const system = printSystemOf;
   const prints = [
     ...(rec.elementIds ?? []).map(e => printMap.entries[`e:${e}`]),
     rec.decorationId ? printMap.entries[`d:${rec.decorationId}`] : undefined,
@@ -955,6 +973,7 @@ export function buildLxfPlacements(
   let dualMaterialSplit = 0;
   let elementPlacements = 0;
   let printedHeads = 0;
+  let printedTorsos = 0;
   let unresolvedHeadPrints = 0;
 
   for (const rec of records) {
@@ -1011,6 +1030,12 @@ export function buildLxfPlacements(
         // `decoration="0,0,0"` head was counted as one).
         if (options.printMap?.state === 'ok' && (headPrint || isDecorated(rec.decorationId))) unresolvedHeadPrints++;
       }
+    } else if (TORSO_DESIGNS[rec.designID] && rec.decorationId) {
+      // A decorated torso with an LDraw print becomes it, the same file-only swap (its print is framed like 973).
+      // TODO(torso-prints): the table names only curated torso elements (gen-ldd-print-map.py CURATED_TORSO_ROWS);
+      // a generated join over Studio/Rebrickable/keyword data, as for heads, would print the corpus's other torsos.
+      const printed = printedHeadFor(rec, options.printMap);
+      if (printed?.kind === 'print') { part = printed.file; printedTorsos++; }
     }
 
     // THE THIRD CASE: a mini-doll mould, which neither table corrects. The
@@ -1091,6 +1116,7 @@ export function buildLxfPlacements(
       dualMaterialSplit,
       elementPlacements,
       printedHeads,
+      printedTorsos,
       unresolvedHeadPrints,
       unmappedPlacements,
       unmappedDesignIds: [...unmapped.entries()]

@@ -125,6 +125,19 @@ CURATED_ROWS: dict[str, list] = {
     # Same row as clego reconvert_dbix.py CURATED_ROWS. TODO(119140-ldraw): replace with the real part once
     # an LDraw file for 119140 exists.
     '119140': ['53981.dat', 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    # 7875 "MINI HELMET, NO. 550" (element 6575787, Rebrickable "Helmet, Castle / Fantasy with Sculpted Wings", Flat
+    # Silver; 11377's four Soldiers of Gondor, a 2026 mould). A STAND-IN, not this design: no LDraw file for 7875
+    # exists (library.ldraw.org part search "7875" and the direct official/unofficial URLs 404, ldraw_ref and its
+    # complete.zip/ldrawunf.zip, Studio's parts and UnOfficial/parts and all four Studio tables; 2026-12-30), and the
+    # converter dropped the helmet, so the soldiers stood bare-headed (FIG-15). 10054 "Minifig Helmet Castle Rohan
+    # with Cheek Protection & Comb" was picked against LEGO's own element photos, which share one camera pose:
+    # mask IoU with 7875's photo 48493 0.775, 10054 0.754, 60751 0.733, 88284 0.721, the rest <= 0.69
+    # (output/open-1230b/FIG-15/photo_compare.png); 10054 over 48493 because it keeps 7875's pointed crown and its
+    # T-shaped open face with front cheek guards, where 48493's crown is low and round. Its comb is the one feature
+    # 7875 lacks. Studio maps LDD 10054 -> 10054.dat at identity (as it does 48493, 3844, 3896 and 24088), so the
+    # helmet sits on its head by 7875's own LDD transform. Same row as clego reconvert_dbix.py CURATED_ROWS.
+    # TODO(7875-ldraw): replace the stand-in with the real part once an LDraw file for 7875 exists.
+    '7875': ['10054.dat', 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
     # 76417's LDD-only ids (audit 2026-11-15 A-07, TODO(ldd-hubcap-alias)); neither Studio table names them.
     # 1011124 / 1011115: the two covers of element 6336204, which Rebrickable's elements.csv files as part 72210
     #   "Wheel Covers [Complete Set]"; 76417's inventory has 72210a x4 (5 spoke) and 72210b x2 + 2 spare (9 spoke),

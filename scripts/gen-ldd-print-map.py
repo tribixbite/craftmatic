@@ -96,6 +96,19 @@ DOLL_PRINT_ID = re.compile(r'^(92198|28649)pr[0-9a-z]+$')
 CURATED_NAME_ROWS = {
     '6618370': '28621pr0229',   # 11390 Goku, "Minifig Head Goku, Black Eyebrows, Determined Crooked Smile / Nice Smile" (FIG-12, 2026-12-30; BrickLink db001 not inventoried)
 }
+# Minifig TORSO elements with an LDraw print, by element id -> printed torso file. An LXFML places a torso as part
+# design 3814 (in the 76382 torso-with-arms brick), which every table draws as `973.dat`; a `973p*` print shares
+# 973's frame by construction (its body is `s\973s01.dat` at identity, the pattern lies on the z = +-10 faces), so
+# the converters swap only the FILE, as for a head (`TORSO_DESIGNS` in lxf-parser.ts, `dbix_print_heads.py`).
+# CURATED: the head joins above look only at head files; TODO(torso-prints): a generated torso join (Studio
+# elementInfoList / Rebrickable / `!KEYWORDS` -> `973p*`) would print the corpus's other DBIX torsos.
+CURATED_TORSO_ROWS = {
+    # 11390 Goku, "Minifig Torso with Black Belt and Black Turtle Hermit Symbol on Yellow Background Pattern"
+    # (library.ldraw.org unofficial 2026-11-12, `!KEYWORDS ... Set 11390`); element 6646622 (decoration 1086667) is
+    # in neither Studio's element table nor Rebrickable's elements.csv. FIG-12, 2026-12-30. The file is on the prod
+    # mirror (HTTP 200) but not yet in clego's `ldraw_ref/` snapshot, so the frame check below cannot see it.
+    '6646622': '973pzf.dat',
+}
 FRAME_TOL_LDU = 0.6
 
 
@@ -282,6 +295,9 @@ def main() -> int:
         if f'e:{el}' not in rows and f'n:{el}' not in rows:
             rows[f'n:{el}'] = pid
             via['curated-name'] += 1
+    for el, file in CURATED_TORSO_ROWS.items():
+        rows.setdefault(f'e:{el}', file)
+        via['curated-torso'] += 1
     print(f'element rows: {sum(1 for k in rows if k.startswith("e:"))} printed, '
           f'{sum(1 for k in rows if k.startswith("n:"))} identity-only ({dict(via)})')
 
