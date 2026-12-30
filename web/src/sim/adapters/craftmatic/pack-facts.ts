@@ -33,12 +33,30 @@ export interface PlacementFacts {
    * was not. The model's own corner is this far in from the grid's (`Placed.corner`).
    */
   margin: GridMargin;
+  /**
+   * Figure types the export set on the ground beside the model because no floor on it had room for them
+   * (`craftmatic-diagnostics.json` `lineUp.groundTypes`, FIG-13's counted fallback): `figures-stay` lets them be.
+   */
+  lineUpGround: string[];
 }
 
 /** A grid's widening past the model, blocks per horizontal side. */
 export interface GridMargin { x0: number; x1: number; z0: number; z1: number }
 /** No widening. */
 export const NO_MARGIN: GridMargin = Object.freeze({ x0: 0, x1: 0, z0: 0, z1: 0 });
+
+/** The line-up's fallback figure types the export reports (`lineUp.groundTypes`), or none. */
+function lineUpGroundOf(pack: Pack): string[] {
+  const path = [...pack.files.keys()].find(p => !p.includes('/') && p.endsWith('-diagnostics.json'));
+  const text = path ? packText(pack, path) : undefined;
+  if (!text) return [];
+  try {
+    const t = (JSON.parse(text) as { lineUp?: { groundTypes?: unknown } }).lineUp?.groundTypes;
+    return Array.isArray(t) ? t.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The margin the export reports in the behaviour pack's `craftmatic-diagnostics.json` (`accessMargin`), or none. */
 function marginOf(pack: Pack): GridMargin {
@@ -126,6 +144,7 @@ export function readCraftmaticPack(addon: Addon): CraftmaticPack | undefined {
         resizable: !!placement['colliders'] || !((placement['tiles'] as unknown[] | undefined)?.length),
         colliders: (placement['colliders'] as PlacementColliders | undefined) ?? null,
         margin: marginOf(pack),
+        lineUpGround: lineUpGroundOf(pack),
       },
       interactives: ix && Array.isArray(ix.items) ? ix : null,
       rides: rides?.seatType ? { seatType: rides.seatType, rides: (rides.rides ?? []).map((r, index) => ({ index, kind: String(r.kind ?? '?'), ...(r.carType ? { carType: r.carType } : {}), ...(r.onVehicle ? { onVehicle: r.onVehicle } : {}) })) } : null,

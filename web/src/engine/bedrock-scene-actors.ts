@@ -35,7 +35,7 @@
 
 import type { ParsedBrick } from './ldraw-parser.js';
 import { classifiedDescription, createPartGeometryProvider, withClassifiedDescriptions, type LdrawPartMesh, type PartGeometryProvider, type Vec3 } from './ldraw-part-geometry.js';
-import { figureRole, groupFigures, isSeat, cleanPartId } from './ldraw-entity-compiler.js';
+import { figureRole, groupFigures, isSeat, cleanPartId, connectedClusters } from './ldraw-entity-compiler.js';
 import { assembleMinifig, figureAnchor, SEAT_BELOW_TORSO_LDU, seatedFigure } from './minifig-rig.js';
 import { assembleCreature, classifyCreature, creatureMembers, type AssembledCreature } from './creature-rig.js';
 import type { CanonCreature } from './set-canon.js';
@@ -1108,8 +1108,63 @@ export function sceneRowsNeeded(frame: SceneGridFrame): number | undefined {
 /** How far (LDU) a figure's floor may sit below the model's underside before it is raised: a plate's slack. */
 export const LINE_UP_RAISE_TOLERANCE_LDU = 4;
 
-/** What `raiseFiguresToModelUnderside` did: the bricks (raised figures' parts replaced by moved copies) and each move. */
-export interface LineUpRaise { bricks: ParsedBrick[]; raised: Array<{ dyLdu: number; parts: number; centreLdu: Vec3 }> }
+/**
+ * What `raiseFiguresToModelUnderside` did: the bricks (raised figures' parts replaced by moved copies), each move, and
+ * the box-art LINE-UP (`lineUp`: every placement of a figure that stands on no part beside the model, in `bricks`).
+ */
+export interface LineUpRaise {
+  bricks: ParsedBrick[];
+  raised: Array<{ dyLdu: number; parts: number; centreLdu: Vec3 }>;
+  /** The placements (members of `bricks`) of the figures `isLineUpFigure` names, and how many figures that is. */
+  lineUp: { bricks: Set<ParsedBrick>; figures: number };
+}
+
+/** How far (LDU) above or below a figure's floor a part's top may lie and still be what it stands on: a plate's slack. */
+export const LINE_UP_SUPPORT_SLACK_LDU = 8;
+/** Half the footprint (LDU) a standing figure's feet cover: a minifig's legs are 2 studs wide, 1 deep. */
+const LINE_UP_FEET_HALF_LDU = 10;
+
+/** A body piece (`connectedClusters`) counts toward the model's footprint from this many parts, or this share of them. */
+export const FOOTPRINT_MIN_PIECE_PARTS = 30, FOOTPRINT_MIN_PIECE_SHARE = 0.05;
+
+/**
+ * The model's horizontal footprint (LDraw x/z box; y unbounded) over its BODY: the connected pieces of at least
+ * `FOOTPRINT_MIN_PIECE_PARTS` parts or `FOOTPRINT_MIN_PIECE_SHARE` of them. A loose accessory lying by the line-up
+ * (11377's swords beside its figures, 6-24 blocks east of the city) is no part of the footprint, or it would stretch
+ * the box over the line-up it lies in. With no such piece, every box counts; with no box, null. Pure.
+ */
+export function modelFootprintLdu(boxes: ReadonlyArray<{ min: Vec3; max: Vec3 }>): { min: Vec3; max: Vec3 } | null {
+  if (!boxes.length) return null;
+  const pieces = connectedClusters([...boxes]);
+  const min = Math.max(FOOTPRINT_MIN_PIECE_PARTS, boxes.length * FOOTPRINT_MIN_PIECE_SHARE);
+  const body = pieces.filter(p => p.length >= min).flat();
+  const use = body.length ? body.map(i => boxes[i]!) : boxes;
+  return {
+    min: [Math.min(...use.map(b => b.min[0])), -Infinity, Math.min(...use.map(b => b.min[2]))],
+    max: [Math.max(...use.map(b => b.max[0])), Infinity, Math.max(...use.map(b => b.max[2]))],
+  };
+}
+
+/**
+ * Whether a standing figure is part of the box-art LINE-UP (FIG-13, 2026-12-30): its centre lies outside the model's
+ * horizontal footprint (`footprint`, the x/z box of every placement that is not a figure) AND no model part's top lies
+ * within `LINE_UP_SUPPORT_SLACK_LDU` of its floor under its feet. LEGO's finished-model page stands the figures in a
+ * row on the table beside the build (11377: 10 of 12 figures 6-24 blocks east of Minas Tirith; 76457, 76417, 21360,
+ * 42639, 43267, 77092); the export used to keep them there as walkers on the grass. A figure inside the footprint
+ * (on the floor of a courtyard, or a source fault under a floor) is never a line-up: `resolveFigureSpawn` puts that
+ * one right where it stands. Seated figures and creatures are never one. Pure.
+ */
+export function isLineUpFigure(figure: Pick<SceneFigure, 'centreLdu' | 'floorLdu' | 'seated' | 'creature'>,
+  footprint: { min: Vec3; max: Vec3 } | null, modelBoxes: ReadonlyArray<{ min: Vec3; max: Vec3 }>): boolean {
+  if (figure.seated || figure.creature || !footprint) return false;
+  const [cx, , cz] = figure.centreLdu;
+  const inside = cx >= footprint.min[0] && cx <= footprint.max[0] && cz >= footprint.min[2] && cz <= footprint.max[2];
+  if (inside) return false;
+  // LDraw y is down: a box's TOP is its min y.
+  return !modelBoxes.some(b => b.min[0] <= cx + LINE_UP_FEET_HALF_LDU && b.max[0] >= cx - LINE_UP_FEET_HALF_LDU
+    && b.min[2] <= cz + LINE_UP_FEET_HALF_LDU && b.max[2] >= cz - LINE_UP_FEET_HALF_LDU
+    && Math.abs(b.min[1] - figure.floorLdu) <= LINE_UP_SUPPORT_SLACK_LDU);
+}
 
 /**
  * Raise every upright, unseated figure whose floor is BELOW the model's underside (`SceneActors.groundLdu`, which
@@ -1121,21 +1176,40 @@ export interface LineUpRaise { bricks: ParsedBrick[]; raised: Array<{ dyLdu: num
  */
 export async function raiseFiguresToModelUnderside(bricks: readonly ParsedBrick[], provider: PartGeometryProvider): Promise<LineUpRaise> {
   const scene = await discoverSceneActors([...bricks], provider);
-  if (!Number.isFinite(scene.groundLdu)) return { bricks: [...bricks], raised: [] };
+  if (!Number.isFinite(scene.groundLdu)) return { bricks: [...bricks], raised: [], lineUp: { bricks: new Set(), figures: 0 } };
   const moved = new Map<ParsedBrick, ParsedBrick>();
   const raised: LineUpRaise['raised'] = [];
+  // The model's own boxes (every placement no figure owns) and its horizontal footprint, for the line-up test.
+  const modelBoxes: Array<{ min: Vec3; max: Vec3 }> = [];
+  for (const b of bricks) {
+    if (scene.figureBricks.has(b)) continue;
+    const m = scene.meshes.get(b.part);
+    if (m && m.triangles.length) modelBoxes.push(worldBounds(b, m));
+  }
+  const footprint = modelFootprintLdu(modelBoxes);
+  const lineUpOriginals: ParsedBrick[] = [];
+  let lineUpFigures = 0;
   for (const figure of scene.figures) {
     // LDraw y is down: a floor below the underside has the LARGER y.
     // The figure's lowest point is its rig floor or its lowest SOURCE part, whichever is lower: the rig re-assembles
     // the limbs at the body, but the voxel grid holds the parts where the source put them, so legs a source left
     // under their hips (76435's parked short legs, 24 LDU below) stayed under the base and laid the shell a cell up.
     const lowest = Math.max(figure.floorLdu, ...figure.bricks.map(b => { const m = scene.meshes.get(b.part); return m && m.triangles.length ? worldBounds(b, m).max[1] : -Infinity; }));
-    if (figure.seated || lowest <= scene.groundLdu + LINE_UP_RAISE_TOLERANCE_LDU) continue;
+    const sunk = !figure.seated && lowest > scene.groundLdu + LINE_UP_RAISE_TOLERANCE_LDU;
+    // A raised figure stands on the underside's plane: judged there, beside the model it stands on nothing.
+    if (isLineUpFigure(sunk ? { ...figure, floorLdu: scene.groundLdu } : figure, footprint, modelBoxes)) {
+      lineUpOriginals.push(...figure.bricks);
+      lineUpFigures++;
+    }
+    if (!sunk) continue;
     const dy = scene.groundLdu - lowest;
     for (const b of figure.bricks) moved.set(b, { ...b, y: b.y + dy });
     raised.push({ dyLdu: dy, parts: figure.bricks.length, centreLdu: figure.centreLdu });
   }
-  return { bricks: raised.length ? bricks.map(b => moved.get(b) ?? b) : [...bricks], raised };
+  return {
+    bricks: raised.length ? bricks.map(b => moved.get(b) ?? b) : [...bricks], raised,
+    lineUp: { bricks: new Set(lineUpOriginals.map(b => moved.get(b) ?? b)), figures: lineUpFigures },
+  };
 }
 
 /**

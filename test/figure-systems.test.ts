@@ -412,6 +412,22 @@ describe('figure systems: a line-up below the model stands on its underside (PRO
     const r = await raiseFiguresToModelUnderside([...floor, ...goblin(16)], provider());
     expect(r.raised).toEqual([]);
   });
+  it('names the box-art line-up: a figure on no part beside the model, not one on its floor (FIG-13, 11377)', async () => {
+    // 11377's source stands 10 of its 12 figures in a row 6-24 blocks east of the city, on nothing. The export kept
+    // them there and widened the grid to hold them; the line-up's placements are now named, so they are left out of
+    // the voxel grid and spawn on the model's floors.
+    const beside = goblin(16, 1500), onFloor = goblin(16, 800);
+    // The model's footprint ends at x 1120 (six 2 x 4 bricks from 700): x 1500 is 19 studs past it, at floor level.
+    const r = await raiseFiguresToModelUnderside([...floor, ...beside, ...onFloor], provider());
+    expect(r.lineUp.figures).toBe(1);
+    expect([...r.lineUp.bricks].map(b => b.x).every(x => x === 1500)).toBe(true);
+    expect(r.lineUp.bricks.size).toBe(beside.length);
+    // A line-up standing UNDER the base is raised AND named: the raised copies are what the set holds.
+    const sunk = goblin(56, 1500);
+    const s = await raiseFiguresToModelUnderside([...floor, ...sunk], provider());
+    expect(s.lineUp.figures).toBe(1);
+    for (const b of s.lineUp.bricks) expect(s.bricks).toContain(b);
+  });
 });
 
 describe('figure systems: faces and hair through the compiler', () => {
