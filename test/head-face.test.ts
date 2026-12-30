@@ -249,6 +249,34 @@ describe('printed heads from the LXFML element and decoration ids', () => {
   });
 });
 
+describe('printed torsos from the LXFML element id (11390 Goku, FIG-12)', () => {
+  // An LXFML places a minifig torso as part design 3814 (inside the 76382 torso-with-arms brick) with the print as an
+  // LDD decoration; 11390's Goku torso (element 6646622, decoration 1086667) has an LDraw print, 973pzf.dat, framed
+  // like the plain 973 it replaces. Until 2026-12-30 only HEADS were ever swapped, so Goku's torso drew plain.
+  const TORSO_PRINTS: LxfPrintTable = validateTable({
+    'e:6646622': '973pzf.dat',
+    'e:6405179': '3626cp1t.dat',
+  }, 'test', validatePrintRow) as LxfPrintTable;
+  const TORSO_ROW: LxfAlignmentTable = { state: 'ok', source: 't', rejected: 0, entries: { 3814: ['973.dat', -0.4, -1.28, 0, 0, 1, 0, 0] } };
+
+  it('swaps a decorated torso for its print by element id, and never crosses a head and a torso', () => {
+    expect(printedHeadFor(rec('3814', ['6646622'], '1086667'), TORSO_PRINTS)).toEqual({ file: '973pzf.dat', kind: 'print' });
+    // A head print on a torso record, or a torso print on a head record, is refused.
+    expect(printedHeadFor(rec('3814', ['6405179'], '1022396'), TORSO_PRINTS)).toBeNull();
+    expect(printedHeadFor(rec('3626', ['6646622'], '1086667'), TORSO_PRINTS)).toBeNull();
+  });
+
+  it('keeps the plain torso\'s placement: only the file changes', () => {
+    const recs = [rec('3814', ['6646622'], '1086667'), rec('3814', ['1234567'], '42')];
+    const plain = buildLxfPlacements(recs, TORSO_ROW, NO_MEASURED).bricks;
+    const { bricks } = buildLxfPlacements(recs, TORSO_ROW, NO_MEASURED, { printMap: TORSO_PRINTS });
+    expect(bricks.map(b => b.part)).toEqual(['973pzf.dat', '973.dat']);
+    bricks.forEach((b, i) => { expect([b.x, b.y, b.z]).toEqual([plain[i]!.x, plain[i]!.y, plain[i]!.z]); });
+    // A torso is not a head: no head print id and no unresolved-head count.
+    expect(bricks.map(b => b.headPrint)).toEqual([undefined, undefined]);
+  });
+});
+
 describe('old LDD head decorations name their print (generality census 2026-11-16)', () => {
   it('reads Studio\'s own <Decoration> rows for heads into the print table', async () => {
     const { readFileSync } = await import('node:fs');
