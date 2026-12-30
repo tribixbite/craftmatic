@@ -736,21 +736,22 @@ describe('the cuboid budget is spent per part', () => {
   });
 
   it('coarsens the parts that show least, keeps the studs their facets, and reports the plan', async () => {
-    // At 2 LDU the twelve slopes are 12 cuboids each (156 with the bricks) and the
-    // twelve studs reserve 48, so a 200 budget fits with the slopes at 4 LDU (6
-    // each) and a 120 budget needs 8 LDU (3 each). The plan counts prototype
+    // At 2 LDU the twelve slopes are 12 cuboids and a skin each (168 with the bricks) and the
+    // twelve studs reserve 48, so a 200 budget fits with the slopes at 4 LDU (6 and a skin
+    // each) and a 120 budget needs 8 LDU (2 and a skin). The plan counts prototype
     // cuboids BEFORE the merge, which is why the emitted count lands well under.
     const r = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality: { microcellLdu: 2, maxModelCubes: 200, maxPartCubes: 4096 } });
     expect(r.diagnostics.cubeCount).toBeLessThanOrEqual(200);
-    expect(r.diagnostics.grainPlan).toMatchObject({ fits: true, budget: 152, cuboidsAtRequested: 156, cuboids: 84, partsCoarsened: 1, placementsCoarsened: 12, steps: 1 });
+    expect(r.diagnostics.grainPlan).toMatchObject({ fits: true, budget: 152, cuboidsAtRequested: 168, cuboids: 96, skins: 12, skinsAtRequested: 12, partsCoarsened: 1, placementsCoarsened: 12, steps: 1 });
     // The slope is what gets coarsened; the 1x1 brick is a box at every grain and stays put.
     expect(r.diagnostics.modelCoarsened).toBe(1);
     expect(r.diagnostics.heaviestParts.find(p => p.part === '3005')!.microcellLdu).toBe(2);
     expect(r.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(4);
     const tighter = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality: { microcellLdu: 2, maxModelCubes: 120, maxPartCubes: 4096 } });
     expect(tighter.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(8);
-    // 36: at 8 LDU each slope is 2 cuboids, its third (the stair cell standing 8 LDU past the face) cut back under its skin (FID-10).
-    expect(tighter.diagnostics.grainPlan).toMatchObject({ fits: true, cuboids: 36, steps: 2 });
+    // 48: at 8 LDU each slope is 2 cuboids, its third (the stair cell standing 8 LDU past the face) cut back under its
+    // skin (FID-10), and the skin itself, counted in the plan since skin-budget.
+    expect(tighter.diagnostics.grainPlan).toMatchObject({ fits: true, cuboids: 48, steps: 2, skins: 12 });
     expect(tighter.diagnostics.studFacets).toBe(4);
     // The stud reserve came off the body budget first: the twelve studs keep all four facets.
     expect(r.diagnostics.studFacets).toBe(4);
@@ -762,9 +763,10 @@ describe('the cuboid budget is spent per part', () => {
   it('keeps a pinned part at its grain over the budget without taking the studs (FID-02)', async () => {
     // 10303 at --track-grain=2 (2026-10-27) lost all 1,290 studs: the pinned track's extra cuboids
     // were counted against the stud allowance, which is what the budget leaves after the body.
-    // At 60 the twelve slopes go to 8 LDU and the studs keep four facets (48); pinned back to 2 LDU they
-    // fell to three facets (36) before the stud allowance counted the pin's extra.
-    const quality = { microcellLdu: 2, maxModelCubes: 60, maxPartCubes: 4096 };
+    // At 72 the twelve slopes go to 8 LDU and the studs keep four facets (48); pinned back to 2 LDU they
+    // fell to three facets (36) before the stud allowance counted the pin's extra. (60 until the slopes' twelve
+    // skins were planned into the budget, skin-budget 2026-12-30.)
+    const quality = { microcellLdu: 2, maxModelCubes: 72, maxPartCubes: 4096 };
     const free = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality });
     const pinned = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality, pinGrain: { ldu: 2, parts: p => /^3040b/.test(p) } });
     expect(free.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(8);
@@ -816,6 +818,25 @@ describe('the cuboid budget is spent per part', () => {
     expect(free.originLdu).not.toEqual(whole.originLdu);
     expect(pinned.originLdu.map(v => Math.round(v * 1e6) / 1e6)).toEqual(whole.originLdu.map(v => Math.round(v * 1e6) / 1e6));
     expect(pinned.originLiftBlocks).toBe(whole.originLiftBlocks + 3);
+  });
+
+  it('plans the sloped-face skins INTO the budget: a model never ships more cuboids than the cap (skin-budget, FID-10)', async () => {
+    // Skins used to sit over `maxModelCubes` (21063 shipped 48,064 of 49,152 with 1,340 of them, 11377 2,170): a
+    // model whose body and studs filled the cap went over it by its skin count. Spaced apart and alternating colours
+    // so the lossless merge cannot hide the overrun.
+    const bricks: ParsedBrick[] = [];
+    for (let i = 0; i < 16; i++) bricks.push({ part: '3040b.dat', color: i % 2 ? 4 : 1, x: i * 40, y: -24, z: 0 });
+    let fitted = 0;
+    for (let cap = 40; cap <= 260; cap += 4) {
+      const r = await compileLdrawEntityGeometry('t', 'prop', bricks, { partGeometry: provider(), wholeModel: true, quality: { microcellLdu: 2, maxModelCubes: cap, maxPartCubes: 4096 } });
+      if (!r.diagnostics.grainPlan.fits) continue;
+      fitted++;
+      expect(r.diagnostics.skinCubeCount, `cap ${cap}`).toBeGreaterThan(0);
+      expect(r.diagnostics.cubeCount, `cap ${cap}`).toBeLessThanOrEqual(cap);
+      // The plan's own sum includes the skins it lets ship.
+      expect(r.diagnostics.grainPlan.cuboids, `cap ${cap}`).toBeLessThanOrEqual(r.diagnostics.grainPlan.budget);
+    }
+    expect(fitted).toBeGreaterThan(10);
   });
 
   it('says plainly when the budget cannot be met even at the coarsest cell', async () => {

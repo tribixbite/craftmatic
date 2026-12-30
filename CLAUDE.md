@@ -286,9 +286,18 @@ Generate · Import · Upload · Gallery · Comparison · Map · Tiles · **LEGO*
   / `faceSkins` in `ldraw-part-prototype.ts`). On the phone the axis-aligned stair's thin step tops aliased into
   dashed stripes, and a corner slope stepped along two axes drew as a checkered pyramid. The strips lie on the face's
   plane, lifted at most 3 LDU over the stair. The stair is cut back under a face where it stood further out (a
-  coarsened part), and the compiler places each strip with a pivot rotation, as it places stud facets. Skins sit
-  OVER the cuboid budget (`skinCubeCount`, `TODO(skin-budget)`). Curved and printed faces and translucent parts keep
-  their steps (`TODO(curved-slope)`). A test of a part's cuboid count must expect the skins.
+  coarsened part), and the compiler places each strip with a pivot rotation, as it places stud facets. A CURVED
+  slope (FID-12) is one surface of facets sharing edges at under 25 degrees; turning about one of the part's own
+  horizontal axes it is cut into bands >= 8 LDU across and flat to 1 LDU, each skinned on its mean plane; any other
+  curved surface (a rounded wedge's warped top, a cone, a dome) is grown into regions flat to 1 LDU, shipped where
+  each skin covers >= 80 LDU2 (`growRegions`). A part's frame is not the world's: 77092's trunk is 50955 / 50956
+  turned on their sides, and the surface left stepped read as a diagonal stipple there. Organic moulds' small
+  facets (`sparse`), round bricks' sides and closed tubes keep their stair, as do printed and translucent slopes
+  (`TODO(printed-slope)`, `TODO(translucent-slope)`: both near zero in the favourites).
+  `bun scripts/_slope_skin_census.ts <source>` prints the sloped area skinned / stepped by reason. Skins are IN the
+  cuboid budget: `planPartGrains` counts them per prototype and books a dropped skin as a loss
+  (`SKIN_AREA_LOSS_WEIGHT`; without it the plan shed 17-21 percent of the skinned area first,
+  `_skin_budget_policy.ts`). A test of a part's or a plan's cuboid count must expect the skins.
 - **`exact-box` means "a single bbox-filling cuboid", NOT "this part is a box".**
   `compilePartPrototype` applies the label to any such cuboid, and its "reached
   only by coarsening" guard counts only its own internal loop — the grain
