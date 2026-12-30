@@ -9,6 +9,7 @@ import { isAxisAligned, parallelepipedFromCorners } from './oriented-box.js';
 import { BOARD, type BoardPoint } from './bedrock-vehicle.js';
 import { JUMP_HEIGHT_BLOCKS, PLAYER_WIDTH_BLOCKS } from './addon-scale.js';
 import { PLAYER_HEIGHT_BLOCKS } from './lego-scale.js';
+import { FIGURE_AREA_MARGIN } from './bedrock-figure-life.js';
 
 declare const world: any;
 declare const system: any;
@@ -777,6 +778,39 @@ export function colliderSourceCells(c: Pick<PlacementColliders, 'width' | 'heigh
     out.push({ z: i % c.length, y: Math.floor(i / c.length) % c.height, x: Math.floor(i / (c.length * c.height)), lo: cell.lo, hi: cell.hi, ...(cell.v ? { v: cell.v } : {}) });
   }
   return out;
+}
+
+/** An x/z box in the 100 % grid: cell edges, max exclusive. */
+export interface FootprintBox { x0: number; z0: number; x1: number; z1: number }
+
+/**
+ * The MODEL's footprint in the 100 % grid: the x/z extent of the shipped collider cells, or null when the grid holds
+ * none. The grid itself is wider wherever the export placed something that ships no collider (a parked vehicle,
+ * a box-art line-up) or widened it (an access stair, a border margin), so it is not the model's footprint. The
+ * figure walker's home area (`figureHomeArea`) and the simulator's `figures-stay` judge (`figureStayBox`) both
+ * read this one definition (FIG-16). Pure.
+ */
+export function colliderFootprint(c: Pick<PlacementColliders, 'width' | 'height' | 'length' | 'runs'>): FootprintBox | null {
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const cell of colliderSourceCells(c)) {
+    if (cell.x < x0) x0 = cell.x;
+    if (cell.z < z0) z0 = cell.z;
+    if (cell.x + 1 > x1) x1 = cell.x + 1;
+    if (cell.z + 1 > z1) z1 = cell.z + 1;
+  }
+  return x0 === Infinity ? null : { x0, z0, x1, z1 };
+}
+
+/**
+ * The 100 % grid box a figure of this model lives in (`FigureHome.area` once turned, sized and pinned by the
+ * placement runtime): the model's footprint grown by `FIGURE_AREA_MARGIN` blocks, so a figure may step off the
+ * building onto the ground beside it but not stroll across the grass to its 7-block stroll radius (FIG-16: 60380's
+ * figures went 2.4-2.7 blocks past the drawn model, 60446's figure 2 to its parked plane's centre). Null when the
+ * grid holds no collider (the runtime then keeps the placement's box). Pure.
+ */
+export function figureHomeArea(c: Pick<PlacementColliders, 'width' | 'height' | 'length' | 'runs'>, margin: number = FIGURE_AREA_MARGIN): FootprintBox | null {
+  const f = colliderFootprint(c);
+  return f ? { x0: f.x0 - margin, z0: f.z0 - margin, x1: f.x1 + margin, z1: f.z1 + margin } : null;
 }
 
 /**
@@ -1577,6 +1611,24 @@ function placementRuntime(config: any, openVehicleControls: ((player: any) => Pr
   const worldPoint = (st: any, v: any) => {
     const q = pointAt(v, st.rotation), f = factor(st);
     return { x: st.anchor.x + q.x * f, y: st.anchor.y + q.y * f, z: st.anchor.z + q.z * f };
+  };
+  // A figure's home area (bedrock-figure-life.ts FigureHome.area, FIG-16): the model's footprint grown by the
+  // area margin (`config.figureArea`, 100 % grid) turned and sized like any model point, as the world box of its
+  // corners, widened to hold the home's own cell (a home outside it would be "out of the area" forever and put
+  // back home every return timeout). A pack without the box keeps the placement's whole world box.
+  const figureAreaAt = (st: any, home: any) => {
+    let x0, z0, x1, z1;
+    if (Array.isArray(config.figureArea)) {
+      const [ax0, az0, ax1, az1] = config.figureArea;
+      const corners = [[ax0, az0], [ax1, az0], [ax0, az1], [ax1, az1]].map(([x, z]) => worldPoint(st, { x, y: 0, z }));
+      x0 = Math.min(...corners.map(c => c.x)); z0 = Math.min(...corners.map(c => c.z));
+      x1 = Math.max(...corners.map(c => c.x)); z1 = Math.max(...corners.map(c => c.z));
+    } else {
+      const d = dims(st);
+      x0 = st.anchor.x; z0 = st.anchor.z; x1 = st.anchor.x + d.width; z1 = st.anchor.z + d.length;
+    }
+    const hx = Math.floor(home.x), hz = Math.floor(home.z);
+    return [Math.min(x0, hx), Math.min(z0, hz), Math.max(x1, hx + 1), Math.max(z1, hz + 1)];
   };
   // Inverse of the exact quarter-turn mappings above. Building packs turn in
   // quarter turns, so a marked chair stays on the same LEGO chair through a
@@ -2411,7 +2463,7 @@ If your last placement is in the way, undo it first.`)
             // scripts/figures.js keeps it on this model, on this floor, and can
             // re-adopt it after a reload. A source-seated figure stays seated.
             try {
-              entity.setDynamicProperty('craftmatic:fig', JSON.stringify({ home: [q.x, spawnY, q.z], area: [bounds.from.x, bounds.from.z, bounds.to.x + 1, bounds.to.z + 1], ground: st.anchor.y, f: factor(st), mode: actor.rideOf !== undefined ? 'seated' : 'roam' }));
+              entity.setDynamicProperty('craftmatic:fig', JSON.stringify({ home: [q.x, spawnY, q.z], area: figureAreaAt(st, q), ground: st.anchor.y, f: factor(st), mode: actor.rideOf !== undefined ? 'seated' : 'roam' }));
             } catch {}
             // A source-seated figure is seated by the pass after every actor is out; until then its
             // seat may not exist (10261 spawns its kiosk figure long before the seat), so the figure
@@ -2789,14 +2841,18 @@ export function buildPlacementPackAssets(spec: PlacementPackSpec): PlacementPack
   const treads = spec.colliders && spec.treads !== false
     ? spec.plannedTreads ?? withColliderTreads(spec.colliders, spec.reachTargets ?? [], spec.doorCells ?? [], spec.fineReach)
     : undefined;
+  const shippedColliders = treads ? treads.colliders : spec.colliders ?? null;
+  // The 100 % box a figure lives in (`figureHomeArea`, FIG-16): only a pack with figures and colliders names it.
+  const figureArea = shippedColliders && (spec.actors ?? []).some(a => /_fig[0-9]+$/.test(a.typeId)) ? figureHomeArea(shippedColliders) : null;
   const config = { id, shortAlias, vehicleControls: spec.vehicleControls === true, label: spec.label, itemId, width: spec.width, height: spec.height, length: spec.length, tiles: spec.tiles, actors: spec.actors ?? [], previewPoints: (spec.previewPoints ?? []).slice(0, 120),
-    preview: spec.preview ?? null, colliders: treads ? treads.colliders : spec.colliders ?? null, interactionNote: spec.interactionNote ?? '', access: spec.access ?? null, detail: spec.detail ?? null, manualSeatTypeId: spec.manualSeatTypeId ?? '', runtimeDoorCandidates: spec.runtimeDoorCandidates ?? [], sizes: [...SIZE_STEPS], sizeEventPrefix: SIZE_EVENT_PREFIX, settleTicks: spec.settleTicks ?? 8, finalHoldTicks: spec.finalHoldTicks ?? 40,
+    preview: spec.preview ?? null, colliders: shippedColliders, interactionNote: spec.interactionNote ?? '', access: spec.access ?? null, detail: spec.detail ?? null, manualSeatTypeId: spec.manualSeatTypeId ?? '', runtimeDoorCandidates: spec.runtimeDoorCandidates ?? [], sizes: [...SIZE_STEPS], sizeEventPrefix: SIZE_EVENT_PREFIX, settleTicks: spec.settleTicks ?? 8, finalHoldTicks: spec.finalHoldTicks ?? 40,
     // Last, so a reader keying on the older fields' order (a test's regex) reads unchanged.
     shellMigrations: spec.shellMigrations ?? [],
     // Only a marketplace pack names the key, so a dev pack's config is byte-identical to before.
     ...(spec.marketplacePlacement ? { marketplace: true } : {}),
     // Likewise only a pack with boarding points names them.
-    ...(spec.boardTypes?.length && spec.boardOwnerProperty ? { boardTypes: [...spec.boardTypes], boardOwner: spec.boardOwnerProperty, ...(spec.boardPointsProperty ? { boardPoints: spec.boardPointsProperty } : {}) } : {}) };
+    ...(spec.boardTypes?.length && spec.boardOwnerProperty ? { boardTypes: [...spec.boardTypes], boardOwner: spec.boardOwnerProperty, ...(spec.boardPointsProperty ? { boardPoints: spec.boardPointsProperty } : {}) } : {}),
+    ...(figureArea ? { figureArea: [figureArea.x0, figureArea.z0, figureArea.x1, figureArea.z1] } : {}) };
   const controlsImport = spec.vehicleControls ? 'import { showTimeMachineControls } from "./time-machine.js";\n' : '';
   const script = `${controlsImport}import { world, system, StructureSaveMode, BlockPermutation, BlockVolume } from "@minecraft/server";\nimport { ActionFormData, ModalFormData } from "@minecraft/server-ui";\nconst CONFIG = ${JSON.stringify(config)};\n(${placementRuntime.toString()})(CONFIG, ${spec.vehicleControls ? "showTimeMachineControls" : "undefined"}, (${colliderFormKit.toString()})(), ${sizeCarveAt.toString()});\n`;
   const item = {

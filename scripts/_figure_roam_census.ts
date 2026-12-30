@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { loadAddonPreviewModel } from '../web/src/ui/addon-preview-data.ts';
-import { exploreWalkable, FIGURE_TUNING, spawnLift, standFeetAt, startCell, type SpanLookup } from '../web/src/engine/bedrock-figure-life.ts';
+import { exploreWalkable, FIGURE_AREA_MARGIN, FIGURE_TUNING, spawnLift, standFeetAt, startCell, type SpanLookup } from '../web/src/engine/bedrock-figure-life.ts';
 import { simulateFigureLife, type SimWorld } from '../web/src/sim/adapters/craftmatic/figure-life.ts';
 
 const flag = (name: string): string | undefined => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -39,7 +39,13 @@ for (const file of files) {
   // The placement's spawn lift (bedrock-placement-pack.ts), at 100 %: raise the
   // 1.8-block body past any span it overlaps, within a 3-block budget.
   const lift = (x: number, y: number, z: number): number => (model.cells.length ? spawnLift(span, x, z, y, 1.8, 3) : y);
-  const area: [number, number, number, number] = [0, 0, model.dims.width, model.dims.length];
+  // The home area the placement ships (FIG-16): the collider footprint grown by FIGURE_AREA_MARGIN; the grid when none.
+  // (A reduce, not Math.min(...cells): a large grid's cell list passes the engine's argument limit.)
+  const m = FIGURE_AREA_MARGIN;
+  const fp = model.cells.reduce((b, c) => [Math.min(b[0], c.x), Math.min(b[1], c.z), Math.max(b[2], c.x + 1), Math.max(b[3], c.z + 1)], [Infinity, Infinity, -Infinity, -Infinity]);
+  const area: [number, number, number, number] = model.cells.length
+    ? [fp[0]! - m, fp[1]! - m, fp[2]! + m, fp[3]! + m]
+    : [0, 0, model.dims.width, model.dims.length];
   const world: SimWorld = {
     cells: model.cells, area, ground: 0,
     figures: figures.map(f => ({ typeId: f.typeId, at: { x: f.x, y: lift(f.x, f.y, f.z), z: f.z }, mode: f.rideOf !== undefined ? 'seated' as const : 'roam' as const })),

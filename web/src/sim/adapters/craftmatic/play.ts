@@ -49,7 +49,7 @@ import { cockpitCamera } from '../../../engine/vehicle-free-look.js';
 import { collisionScaleAudit, describeBoxRow, describeDrift, describePlace, describeSeatRow, seatOnDrawn, seatOnTop, seatScaleAudit, seatScaleDrift, seats100 } from './seat-scale.js';
 import { COLLIDER_KIT } from '../../../engine/collider-form.js';
 import { PLACED_KEY } from './wand.js';
-import { colliderSourceCells, treadBlocksFor } from '../../../engine/bedrock-placement-pack.js';
+import { colliderFootprint, treadBlocksFor } from '../../../engine/bedrock-placement-pack.js';
 import { relayRounding, type QuarterTurn } from '../../../engine/bedrock-collider-scale.js';
 import { CREATURE_FAMILY } from '../../../engine/creature-rig.js';
 
@@ -86,20 +86,16 @@ export const FIGURE_STAY_MARGIN = 2;
 
 /**
  * The world box (x/z; inclusive of a block's far side) `figures-stay` keeps a figure in: the MODEL's footprint -
- * the x/z extent of the collider cells the pack ships, else the grid less its margin - grown by
+ * the x/z extent of the collider cells the pack ships (`colliderFootprint`), else the grid less its margin - grown by
  * `FIGURE_STAY_MARGIN` blocks at the placed size, turned and sized like the placement (FIG-13, 2026-12-30). The
  * placement's own box was the GRID, which the export widened to hold a box-art line-up on the grass, so 11377's ten
  * figures 6-24 blocks east of the city stood "inside the model" to this check and `play-100-0` passed. Pure.
  */
 export function figureStayBox(facts: PlacementFacts, placed: Placed): { x0: number; z0: number; x1: number; z1: number } {
   let x0 = facts.margin.x0, z0 = facts.margin.z0, x1 = facts.width - facts.margin.x1, z1 = facts.length - facts.margin.z1;
-  if (facts.colliders) {
-    const cells = colliderSourceCells(facts.colliders);
-    if (cells.length) {
-      x0 = Math.min(...cells.map(c => c.x)); z0 = Math.min(...cells.map(c => c.z));
-      x1 = Math.max(...cells.map(c => c.x)) + 1; z1 = Math.max(...cells.map(c => c.z)) + 1;
-    }
-  }
+  // The one footprint definition the figure walker's home area is grown from too (FIG-16).
+  const footprint = facts.colliders ? colliderFootprint(facts.colliders) : null;
+  if (footprint) ({ x0, z0, x1, z1 } = footprint);
   const m = FIGURE_STAY_MARGIN;
   const corners = [[x0 - m, z0 - m], [x1 + m, z0 - m], [x0 - m, z1 + m], [x1 + m, z1 + m]].map(([x, z]) => modelToWorld(facts, placed, { x: x!, y: 0, z: z! }));
   return { x0: Math.min(...corners.map(c => c.x)), z0: Math.min(...corners.map(c => c.z)), x1: Math.max(...corners.map(c => c.x)), z1: Math.max(...corners.map(c => c.z)) };
