@@ -1058,10 +1058,46 @@ export function trimToSlopeFaces(lat: Lattice, faces: readonly SlopeFace[], boun
 }
 
 /**
- * One skin per strip of each face, lifted by the steps' largest protrusion past the plane inside the outline (at
- * most `SKIN_MAX_PROUD_CELLS` cells and `SKIN_MAX_PROUD_LDU`), so its outer face covers every step corner, and
- * reaching back to the true plane - or down past the cells `trimToSlopeFaces` cut (`cutDepth`). A face something
- * stands proud through keeps its steps.
+ * The furthest `e3 · p` reaches over the part of an axis-aligned box that projects into the strip
+ * [ua, ub] x [va, vb] of a face's (`e1`, `e2`) plane, or -Infinity where none of it does.
+ *
+ * A linear maximum over a convex polytope sits on one of its vertices, and each vertex is where three of the ten
+ * bounding planes (the box's six, the strip's four) meet: every triple is solved and the feasible points compared.
+ * The box's own corners are not enough - a long stair box crossing the strip's edge peaks where its edge leaves the
+ * strip, between its corners, and stood up to 2.4 LDU through the skin there (the curved slope at 4 LDU; 77092's
+ * trunk wedges read dotted).
+ */
+export function boxReachInStrip(box: { min: Vec3; max: Vec3 }, e1: Vec3, e2: Vec3, e3: Vec3, ua: number, ub: number, va: number, vb: number): number {
+  const eps = 1e-6;
+  const planes: Array<{ n: Vec3; d: number }> = [
+    { n: [1, 0, 0], d: box.min[0] }, { n: [1, 0, 0], d: box.max[0] },
+    { n: [0, 1, 0], d: box.min[1] }, { n: [0, 1, 0], d: box.max[1] },
+    { n: [0, 0, 1], d: box.min[2] }, { n: [0, 0, 1], d: box.max[2] },
+    { n: e1, d: ua }, { n: e1, d: ub }, { n: e2, d: va }, { n: e2, d: vb },
+  ];
+  let best = -Infinity;
+  for (let a = 0; a < planes.length; a++) for (let b = a + 1; b < planes.length; b++) for (let c = b + 1; c < planes.length; c++) {
+    const A = planes[a]!, B = planes[b]!, C = planes[c]!;
+    // Cramer's rule: p = (dA (nB x nC) + dB (nC x nA) + dC (nA x nB)) / (nA . (nB x nC)).
+    const bc = cross3(B.n, C.n);
+    const det = dot3(A.n, bc);
+    if (Math.abs(det) < 1e-9) continue;
+    const ca = cross3(C.n, A.n), ab = cross3(A.n, B.n);
+    const pt: Vec3 = [0, 1, 2].map(k => (A.d * bc[k]! + B.d * ca[k]! + C.d * ab[k]!) / det) as Vec3;
+    if (pt[0] < box.min[0] - eps || pt[0] > box.max[0] + eps || pt[1] < box.min[1] - eps || pt[1] > box.max[1] + eps || pt[2] < box.min[2] - eps || pt[2] > box.max[2] + eps) continue;
+    const u = dot3(pt, e1), v = dot3(pt, e2);
+    if (u < ua - eps || u > ub + eps || v < va - eps || v > vb + eps) continue;
+    best = Math.max(best, dot3(pt, e3));
+  }
+  return best;
+}
+
+/**
+ * One skin per strip of each face, lifted by the steps' largest protrusion past the plane over the strips
+ * (`boxReachInStrip`: anywhere on a box, not only its corners; at most `SKIN_MAX_PROUD_CELLS` cells and
+ * `SKIN_MAX_PROUD_LDU`), so its outer face covers every step, and reaching back to the true plane - or down past the
+ * cells `trimToSlopeFaces` cut (`cutDepth`). A box reaching more than two cells past the plane is a feature standing
+ * on the face and keeps its place through the skin; a face a nearer step stands too far through keeps its steps.
  */
 export function faceSkins(faces: readonly SlopeFace[], cuboids: readonly PartCuboid[], cell: number, cutDepth: readonly number[] = []): { skins: PartSkin[]; skinned: number; skinnedArea: number; proudArea: number; rejected: number[] } {
   const skins: PartSkin[] = [];
@@ -1071,12 +1107,17 @@ export function faceSkins(faces: readonly SlopeFace[], cuboids: readonly PartCub
   faces.forEach((f, fi) => {
     const [e1, e2, e3] = f.axes;
     let proud = 0;
+    // The strips' reach in the part frame, to skip boxes nowhere near them.
+    const strips = f.rects.map(([i0, i1, j0, j1]) => [f.u0 + i0 * f.grid, Math.min(f.u1, f.u0 + i1 * f.grid), f.v0 + j0 * f.grid, Math.min(f.v1, f.v0 + j1 * f.grid)] as const);
+    const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const [ua, ub, va, vb] of strips) for (const u of [ua, ub]) for (const v of [va, vb]) for (const w of [-2 * cell, 2 * cell]) {
+      for (let k = 0; k < 3; k++) { const x = e1[k]! * u + e2[k]! * v + e3[k]! * (f.plane + w); lo[k] = Math.min(lo[k]!, x); hi[k] = Math.max(hi[k]!, x); }
+    }
     for (const cb of cuboids) {
-      for (let k = 0; k < 8; k++) {
-        const p: Vec3 = [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]];
-        const w = dot3(p, e3) - f.plane;
-        if (w <= proud || w > 2 * cell) continue;
-        if (onOutline(f, p)) proud = w;
+      if (cb.max[0] < lo[0] || cb.min[0] > hi[0] || cb.max[1] < lo[1] || cb.min[1] > hi[1] || cb.max[2] < lo[2] || cb.min[2] > hi[2]) continue;
+      for (const [ua, ub, va, vb] of strips) {
+        const w = boxReachInStrip(cb, e1, e2, e3, ua, ub, va, vb) - f.plane;
+        if (w > proud && w <= 2 * cell) proud = w;
       }
     }
     if (proud > Math.min(SKIN_MAX_PROUD_CELLS * cell, SKIN_MAX_PROUD_LDU) + 1e-6) { proudArea += f.area; rejected.push(fi); return; }

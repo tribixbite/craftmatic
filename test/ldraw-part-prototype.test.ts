@@ -610,6 +610,38 @@ describe('sloped-face skins', () => {
     expect(p.metrics.steppedBy?.curved ?? 0).toBe(0);
   });
 
+  it('lets no step stand through a skin anywhere on its outer face, not only at the cuboids\' corners', () => {
+    // A long stair box crossing a skin's outline between its corners stood up to 3 LDU through it: on the device the
+    // face read dotted (77092's trunk wedges, output/open-1230b/FID-10b/r2/77092-v1spot-crop.png). Sampled on a
+    // 0.5 LDU grid, 0.05 LDU off the outer face; a step further than 2 cells out is a feature on the face (it keeps
+    // its place), anything closer must be under the skin.
+    const corner: LdrawTriangle[] = [
+      { a: [40, 0, 0], b: [0, 0, 40], c: [0, -24, 0], color: 16 },
+      { a: [0, 0, 0], b: [40, 0, 0], c: [0, -24, 0], color: 16 },
+      { a: [0, 0, 0], b: [0, 0, 40], c: [0, -24, 0], color: 16 },
+    ];
+    let samples = 0;
+    for (const [name, tris] of [['curved', curvedSlope()], ['curved-wide', curvedSlope(12, -40, 40)], ['slope', slope()], ['corner', corner], ['wedge', wedge()]] as const) {
+      for (const q of [Q2, Q]) {
+        const p = compilePartPrototype(mesh(name, [...tris]), q);
+        for (const s of p.skins ?? []) {
+          const [e1, e2, e3] = s.axes;
+          for (let a = -s.half[0]; a <= s.half[0] + 1e-9; a += 0.5) for (let b = -s.half[1]; b <= s.half[1] + 1e-9; b += 0.5) {
+            const pt = [0, 1, 2].map(i => s.centre[i]! + a * e1[i]! + b * e2[i]! + (s.half[2] + 0.05) * e3[i]!);
+            samples++;
+            const hit = p.cuboids.find(c => pt.every((v, i) => v > c.min[i]! + 1e-6 && v < c.max[i]! - 1e-6));
+            if (!hit) continue;
+            // How far the box reaches past the sample along the normal: a feature stands more than 2 cells out.
+            let reach = Infinity;
+            for (let i = 0; i < 3; i++) { const d = e3[i]!; if (d > 1e-9) reach = Math.min(reach, (hit.max[i]! - pt[i]!) / d); else if (d < -1e-9) reach = Math.min(reach, (hit.min[i]! - pt[i]!) / d); }
+            expect(reach, `${name} @${q.microcellLdu}`).toBeGreaterThan(2 * q.microcellLdu);
+          }
+        }
+      }
+    }
+    expect(samples).toBeGreaterThan(1000);
+  });
+
   it('gives two flat faces meeting at under 25 degrees a skin each, on its own true plane (FID-12)', () => {
     // A double-pitch roof face, 40 wide: 16 degrees over the back half, 34 over the front, both 20 LDU deep.
     const y1 = -40 * 0 - 20 * Math.tan(34 * Math.PI / 180), y0 = y1 - 20 * Math.tan(16 * Math.PI / 180);
