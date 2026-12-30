@@ -62,6 +62,11 @@ HEAD_NAME = re.compile(r'^0\s+!CRAFTMATIC\s+HEAD_PRINT\s+3626[bc]?pb(\d+)\b|\b36
 # A mini-doll head's print id (Rebrickable): the female mould 92198, the male 28649 (LDraw 92240).
 DOLL_HEAD = re.compile(r'^0\s+!CRAFTMATIC\s+HEAD_PRINT\s+((92198|28649)pr[0-9a-z]+)\b', re.I | re.M)
 DOLL_MOULD = {'92198': '92198', '28649': '92240'}
+# A MINIFIG head BrickLink has no print id for yet: Rebrickable's `28621pr<N>` / `3626cpr<N>`, written by the
+# converters as `3626pr<N>` (clego dbix_print_heads.print_id; head-face.ts faceKey reads the same key). Its art
+# comes from LEGO's element render (`doll_face_art.minifig_render_art`), as a doll's does (FIG-12, 11390's Goku).
+RENDER_MINIFIG_HEAD = re.compile(r'^0\s+!CRAFTMATIC\s+HEAD_PRINT\s+(3626[bc]?pr[0-9a-z]+)\b', re.I | re.M)
+PRINT_MAP = Path(__file__).resolve().parents[1] / 'web' / 'public' / 'ldd-print-map.json'
 ART_WIDTH = 128
 
 
@@ -192,6 +197,7 @@ def main(argv: list[str]) -> int:
         for m in HEAD_NAME.finditer(text):
             heads.add(m.group(1) or m.group(2))
         dolls.update(m.group(1).lower() for m in DOLL_HEAD.finditer(text))
+        dolls.update(minifig_render_key(m.group(1)) for m in RENDER_MINIFIG_HEAD.finditer(text))
     if ids_file:
         for line in Path(ids_file).read_text(encoding='utf-8').split():
             pid = line.strip().lower()
@@ -200,6 +206,8 @@ def main(argv: list[str]) -> int:
                 heads.add(fig.group(1))
             elif re.match(r'^(92198|28649)pr[0-9a-z]+$', pid):
                 dolls.add(pid)
+            elif re.match(r'^(3626[bc]?|28621)pr[0-9a-z]+$', pid):
+                dolls.add(minifig_render_key(pid))
     colours = bl_colours()
     made = missing = 0
     for n in sorted(heads, key=int):
@@ -223,13 +231,27 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def minifig_render_key(pid: str) -> str:
+    """`28621pr0229` / `3626cpr0229` / `3626pr0229` -> `3626pr0229`: one key per Rebrickable minifig print."""
+    m = re.match(r'^(?:3626[bc]?|28621)(pr[0-9a-z]+)$', pid.lower())
+    return f'3626{m.group(1)}' if m else pid.lower()
+
+
 def doll_elements() -> dict[str, list[str]]:
-    """Rebrickable part number (`92198pr0147`) -> the LEGO element ids that carry it."""
+    """Rebrickable part number (`92198pr0147`, a minifig's as `minifig_render_key`) -> the LEGO element ids that
+    carry it: a doll's from clego's `elements.csv`; a minifig's ONLY from the print map's `n:` rows, the rows the
+    converters wrote the id from. Rebrickable numbers prints per MOULD (its 3626cpr0229 is not 28621pr0229), so the
+    shared `3626pr<N>` key read from `elements.csv` fetched another head's render (element 4565277, 2026-12-30)."""
     out: dict[str, list[str]] = {}
     with open(CLEGO / 'elements.csv', newline='', encoding='utf-8', errors='replace') as f:
         for r in csv.DictReader(f):
-            if r['part_num'].lower().startswith(('92198pr', '28649pr')):
-                out.setdefault(r['part_num'].lower(), []).append(r['element_id'])
+            pn = r['part_num'].lower()
+            if pn.startswith(('92198pr', '28649pr')):
+                out.setdefault(pn, []).append(r['element_id'])
+    if PRINT_MAP.exists():
+        for k, v in json.loads(PRINT_MAP.read_text(encoding='utf-8')).items():
+            if k.startswith('n:') and re.match(r'^(3626[bc]?|28621)pr', v.lower()):
+                out.setdefault(minifig_render_key(v), []).append(k[2:])
     return out
 
 
@@ -237,18 +259,19 @@ def doll_heads(ids: list[str], out: Path, pause: float) -> tuple[int, int]:
     """Doll face art for each print id from LEGO's element render (`doll_face_art.py`)."""
     if not ids:
         return 0, 0
-    from doll_face_art import doll_art
+    from doll_face_art import doll_art, minifig_render_art
     elements = doll_elements()
     fits: dict[str, dict] = {}
     made = missing = 0
     for pid in ids:
-        mould = DOLL_MOULD[pid[:5]]
+        # A doll print is unwarped over the doll head's front; a minifig print (`3626pr<N>`) over 3626c's body.
+        minifig = pid.startswith('3626')
         art, info = None, {'error': 'no element render'}
         for el in elements.get(pid, []):
             raw = out / 'raw' / f'{pid}-{el}.jpg'
             if not fetch(f'https://cdn.rebrickable.com/media/parts/elements/{el}.jpg', raw, pause):
                 continue
-            art, info = doll_art(raw, mould)
+            art, info = minifig_render_art(raw, '3626c') if minifig else doll_art(raw, DOLL_MOULD[pid[:5]])
             info['element'] = el
             if art is not None:
                 break

@@ -667,3 +667,40 @@ describe.skipIf(!HAVE_76417)('76417 Gringotts as published (d3a02437401c): Hagri
     expect(scene.posedFigures).toHaveLength(0);
   }, 120_000);
 });
+
+// ─── The published 11390 (skipped where the corpus is absent, e.g. CI) ─────
+
+/** `CRAFTMATIC_11390_SOURCE` points the guard at another copy (the pre-fix file, to watch it fail). */
+const PUBLISHED_11390 = process.env['CRAFTMATIC_11390_SOURCE'] ?? 'C:/git/clego/lego_sets/DbixConvV3/11390.ldr';
+const HAVE_11390 = existsSync(LDRAW_ROOT) && existsSync(PUBLISHED_11390);
+
+describe.skipIf(!HAVE_11390)('11390 Shenron & Goku as published (a13f9e963b9e): Goku has hair and his face print (FIG-12)', () => {
+  it('Goku wears the 53981 stand-in for Wig No. 130 on his head and names his face print 3626pr0229', async () => {
+    // The user's phone 2026-12-27 showed a bare white head: the converter had dropped design 119140 (no LDraw
+    // file exists) and the head carried no print id. clego now maps 119140 to 53981 (a documented stand-in,
+    // TODO(119140-ldraw)) and writes the Rebrickable print id 28621pr0229 as `HEAD_PRINT 3626pr0229`.
+    const { parseLDrawDocument } = await import('../web/src/engine/ldraw-parser.js');
+    const { setLDrawRoot } = await import('../web/src/engine/ldraw-geometry.js');
+    const { faceKey } = await import('../web/src/engine/head-face.js');
+    setLDrawRoot(LDRAW_ROOT);
+    const doc = parseLDrawDocument(readFileSync(PUBLISHED_11390, 'utf8'));
+    const p = createPartGeometryProvider({ document: doc });
+    const m = new Map<string, LdrawPartMesh | null>();
+    await Promise.all([...new Set(doc.bricks.map(b => b.part))].map(async part => { m.set(part, await p.getPartMesh(part)); }));
+    const groups = groupFigures(doc.bricks, m);
+    expect(groups).toHaveLength(1);
+    const goku = groups[0]!.parts.map(i => doc.bricks[i]!);
+    const slot = (b: ParsedBrick): string | null => classifyMinifigPart(b.part, m.get(b.part)?.description ?? '');
+    const head = goku.find(b => slot(b) === 'head')!;
+    const hair = goku.filter(b => slot(b) === 'headwear');
+    expect(hair.map(b => b.part)).toEqual(['53981.dat']);
+    // Black, on the head: a hair's origin is its head's (Studio's identity LDD 53981 row).
+    expect(hair[0]!.color).toBe(0);
+    expect([hair[0]!.x, hair[0]!.y, hair[0]!.z]).toEqual([head.x, head.y, head.z]);
+    expect(faceKey(head.headPrint ?? '')).toBe('3626pr0229');
+    // The scene keeps the hair on the figure that rides the Kintoun.
+    const scene = await discoverSceneActors(doc.bricks, p);
+    expect(scene.figures).toHaveLength(1);
+    expect(scene.figures[0]!.bricks.map(b => b.part)).toContain('53981.dat');
+  }, 120_000);
+});

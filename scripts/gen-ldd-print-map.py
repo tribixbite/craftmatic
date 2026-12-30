@@ -89,6 +89,13 @@ BASE_MOULD = {'minifig': '3626c', 'minidoll': '92198', 'minidoll_male': '92240'}
 # head (`3626pb<N>`) it has no id derivable from the mould; Rebrickable's
 # `elements.csv` names every doll-head element's print.
 DOLL_PRINT_ID = re.compile(r'^(92198|28649)pr[0-9a-z]+$')
+# Minifig heads newer than every table here (no BrickLink `3626pb<N>` yet, not in clego's `elements.csv`), by
+# element id -> Rebrickable's print id, each read off rebrickable.com/elements/<id>/ (it redirects to the part).
+# The converters write `0 !CRAFTMATIC HEAD_PRINT 3626pr<N>` for these; face art comes from LEGO's element render
+# (`scripts/doll_face_art.py` `minifig_render_art`, `gen-face-art.py`). A later table that knows the element wins.
+CURATED_NAME_ROWS = {
+    '6618370': '28621pr0229',   # 11390 Goku, "Minifig Head Goku, Black Eyebrows, Determined Crooked Smile / Nice Smile" (FIG-12, 2026-12-30; BrickLink db001 not inventoried)
+}
 FRAME_TOL_LDU = 0.6
 
 
@@ -271,6 +278,10 @@ def main() -> int:
         if f'n:{el}' not in rows and DOLL_PRINT_ID.match(el_rb.get(el, '').lower()):
             rows[f'n:{el}'] = el_rb[el].lower()
             via['doll-name'] += 1
+    for el, pid in CURATED_NAME_ROWS.items():
+        if f'e:{el}' not in rows and f'n:{el}' not in rows:
+            rows[f'n:{el}'] = pid
+            via['curated-name'] += 1
     print(f'element rows: {sum(1 for k in rows if k.startswith("e:"))} printed, '
           f'{sum(1 for k in rows if k.startswith("n:"))} identity-only ({dict(via)})')
 

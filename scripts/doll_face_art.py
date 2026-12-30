@@ -181,14 +181,14 @@ def _project(Q: np.ndarray, persp: float) -> np.ndarray:
     return Q[:, :2] / (1.0 + persp * Q[:, 2:3])
 
 
-def _fit(tris, sil: np.ndarray):
+def _fit(tris, sil: np.ndarray, yaws=YAWS, pitches=PITCHES):
     V = np.concatenate(tris)
     ys, xs = np.where(sil)
     px0, px1, py1 = xs.min(), xs.max(), ys.max()
     best = None
     for persp in PERSPECTIVES:
-        for yaw in YAWS:
-            for pitch in PITCHES:
+        for yaw in yaws:
+            for pitch in pitches:
                 R = _rot(yaw, pitch)
                 Q = _project(V @ R.T, persp)
                 s = (px1 - px0) / (Q[:, 0].max() - Q[:, 0].min())
@@ -378,8 +378,13 @@ def _symmetry(art: np.ndarray) -> float:
     return float((dark & m).sum() / max(1, (dark | m).sum()))
 
 
-def doll_art(photo_path: Path, mould_stem: str) -> tuple[Image.Image | None, dict]:
-    """Face-on RGBA art over the mould's whole front bounds, and the fit that made it."""
+def doll_art(photo_path: Path, mould_stem: str, yaws=YAWS, pitches=PITCHES,
+             mirror: bool = True) -> tuple[Image.Image | None, dict]:
+    """Face-on RGBA art over the mould's whole front bounds, and the fit that made it.
+
+    `yaws` / `pitches` bound the camera search and `mirror` fills the far half from the near one
+    (`_mirror_far_side`); the defaults are the doll route's. `minifig_render_art` narrows them.
+    """
     mould = _mould(mould_stem)
     if mould is None:
         return None, {'error': f'no mesh for {mould_stem}'}
@@ -392,7 +397,7 @@ def doll_art(photo_path: Path, mould_stem: str) -> tuple[Image.Image | None, dic
     sil = ndimage.binary_fill_holes(~(photo.min(axis=2) > BACKGROUND_MIN))
     if sil.sum() < 500:
         return None, {'error': 'no head in the photo'}
-    iou, yaw, pitch, s, tx, ty, persp = _fit(_triangles(f'{mould_stem}.dat', studs=True), sil)
+    iou, yaw, pitch, s, tx, ty, persp = _fit(_triangles(f'{mould_stem}.dat', studs=True), sil, yaws, pitches)
     info = {'iou': round(float(iou), 3), 'pitch': round(math.degrees(pitch), 1), 'perspective': persp}
     if iou < MIN_FIT_IOU:
         return None, {**info, 'error': 'silhouette does not fit the mould'}
@@ -407,6 +412,72 @@ def doll_art(photo_path: Path, mould_stem: str) -> tuple[Image.Image | None, dic
     projected = lambda y: s * _project((_rot(y, pitch) @ centre)[None, :], persp)[0, 0] + tx - sil_x
     yaw = yaw if projected(yaw) * side >= projected(-yaw) * side else -yaw
     art, seen = _sample(photo, sil, mould, yaw, pitch, s, tx, ty, persp)
-    art, mirrored = _mirror_far_side(art, seen)
+    art, mirrored = _mirror_far_side(art, seen) if mirror else (art, 0.0)
     info.update(yaw=round(math.degrees(yaw), 1), mirrored=round(mirrored, 3), symmetry=round(_symmetry(_ink(art)), 3))
     return Image.fromarray(_ink(art), 'RGBA'), info
+
+
+# ---------------------------------------------------------------------------
+# A MINIFIG head no catalogue photographs face-on (FIG-12: the 2026-12 Goku head,
+# Rebrickable 28621pr0229, element 6618370; BrickLink had not inventoried its
+# figure, so `gen-face-art.py` has no `3626pb<N>` photo to crop). LEGO's own
+# three-quarter render of the element is fitted the doll way, with three
+# differences, each measured on that render (output/open-1230/FIG-12-face/):
+#   * the camera is searched only at a render's turn and from ABOVE
+#     (`RENDER_YAWS`, `RENDER_PITCHES`): a minifig head is nearly the same upside
+#     down, and over the doll grid the silhouette alone picked a view from below
+#     (pitch -20) or a 24-degree turn, both drawing the face low and off to one
+#     side at the same IoU (0.977);
+#   * nothing is mirrored: a minifig print is not symmetric (a crooked smile),
+#     and mirroring the near half drew a third eye;
+#   * the art is cut to the head's BODY rows (rows at least 80 % as wide as the
+#     widest: head-face.ts `headBodyRect`, what a minifig's art is mapped onto)
+#     and moved sideways so the midpoint of the two pupils' highlights sits on
+#     the middle column: a yaw a few degrees off moves the whole face sideways,
+#     and the eyes are a face's symmetric feature.
+# Stated limits: the far eye is read at ~45-60 degrees (fewer photo pixels than
+# the near one), and the art is for LOCAL builds only (the image is LEGO's).
+# ---------------------------------------------------------------------------
+RENDER_YAWS = np.radians(np.concatenate([np.arange(-50, -29, 2), np.arange(30, 51, 2)]))
+RENDER_PITCHES = np.radians(np.arange(10, 53, 2))
+BODY_ROW_SHARE = 0.8      # head-face.ts headBodyRect: rows at least this share of the widest row
+PUPIL_LIGHT = 170         # a pupil highlight: light ink (luminance over this) beside the dark eye
+
+
+def _pupil_midpoint(art: np.ndarray) -> float | None:
+    """The x midpoint of the two largest light-ink blobs beside dark ink (the pupils' highlights)."""
+    from scipy import ndimage
+    lum = art[..., :3].astype(float) @ np.array([0.299, 0.587, 0.114])
+    opaque = art[..., 3] > 0
+    light = opaque & (lum > PUPIL_LIGHT) & _dilate(opaque & (lum < 80), 2)
+    lab, n = ndimage.label(light)
+    if n < 2:
+        return None
+    sizes = ndimage.sum(light, lab, range(1, n + 1))
+    two = np.argsort(sizes)[-2:] + 1
+    xs = [float(np.nonzero(lab == k)[1].mean()) for k in two]
+    return (xs[0] + xs[1]) / 2
+
+
+def minifig_render_art(photo_path: Path, mould_stem: str = '3626c') -> tuple[Image.Image | None, dict]:
+    """Face-on RGBA art over a minifig head's BODY rect from LEGO's three-quarter render (see above)."""
+    img, info = doll_art(photo_path, mould_stem, RENDER_YAWS, RENDER_PITCHES, mirror=False)
+    if img is None:
+        return None, info
+    art = np.asarray(img).copy()
+    depth = _mould(mould_stem)[3]
+    widths = np.isfinite(depth).sum(axis=1)
+    rows = np.nonzero(widths >= BODY_ROW_SHARE * widths.max())[0]
+    cols = np.nonzero(np.isfinite(depth[rows]).any(axis=0))[0]
+    art = art[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    mid = _pupil_midpoint(art)
+    if mid is None:
+        return None, {**info, 'error': 'no two pupils found to centre the face on'}
+    shift = int(round(art.shape[1] / 2 - mid))
+    out = np.zeros_like(art)
+    if shift >= 0:
+        out[:, shift:] = art[:, :art.shape[1] - shift]
+    else:
+        out[:, :shift] = art[:, -shift:]
+    info.update(body_rows=[int(rows[0]), int(rows[-1])], centre_shift_px=shift, mould=mould_stem)
+    return Image.fromarray(out, 'RGBA'), info
