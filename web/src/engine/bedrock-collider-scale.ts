@@ -319,6 +319,12 @@ export interface ColumnBlock {
 }
 
 interface Column {
+  /**
+   * The column's blocks, ascending by row. While `shared` is set this IS the shared build's frozen list (copied on
+   * the first write, `ownBlocks`): a fresh grid over the same cells used to copy every column it read, and the
+   * planner builds hundreds of grids, each reading every column of the footprint - most of them empty ground on a
+   * small model beside a large one (7140's fuel cart, `TODO(tread-cost-sparse)`).
+   */
   blocks: ColumnBlock[];
   /** Standable tops (sixteenths above the pin), ascending; computed on demand. */
   surfaces?: number[];
@@ -339,8 +345,24 @@ interface SharedColumn {
   surfaces?: readonly number[];
 }
 
-/** Shared column builds per source-cell list, then per size / turn / dims / carve (`gridBuildKey`). */
-const sharedColumns = new WeakMap<readonly SourceCell[], Map<string, Map<number, SharedColumn>>>();
+/** One size / turn / dims / carve's shared column builds, by `colKey`: dense over the footprint and its ring, a `Map` off it. */
+interface SharedBuild {
+  readonly dense: Array<SharedColumn | undefined>;
+  readonly outside: Map<number, SharedColumn>;
+  /**
+   * The dense keys of every column with a block before anything is written, grouped by ring row (`zz` = z + 1):
+   * `rowXs[rowStart[zz] .. rowStart[zz + 1])` are their `xx` = x + 1, ascending. Built once, from the source cells
+   * (`occupiedColumns`), for `reachOf`.
+   */
+  occupied?: { rowStart: Int32Array; rowXs: Int32Array };
+  /** Some dense slot was built through a coordinate off the ring (`colKey` aliases there): `reachOf` then walks. */
+  aliased?: true;
+}
+/**
+ * Per source-cell list: its cells by 100 % column (read-only once built) and its shared column builds per size / turn
+ * / dims / carve (`gridBuildKey`). Both were per grid; the planner builds hundreds of grids a plan.
+ */
+const sharedColumns = new WeakMap<readonly SourceCell[], { byColumn: Map<number, Map<number, SourceCell[]>>; builds: Map<string, SharedBuild> }>();
 /** An identity per carve object, for the build key (a carve is never edited after it is planned). */
 const carveIds = new WeakMap<SizeCarve, number>();
 let nextCarveId = 1;
@@ -366,11 +388,21 @@ export class ScaledColliderGrid {
    */
   private readonly columns: Array<Column | undefined>;
   private readonly columnsOutside = new Map<number, Column>();
-  private readonly cellsByColumn = new Map<number, SourceCell[]>();
+  /** The source cells by 100 % column (`x · length + z`), shared by every grid over the same cells. */
+  private readonly cellsByColumn: Map<number, SourceCell[]>;
   /** The column builds this grid shares with every other grid over the same cells, size, turn and carve. */
-  private readonly shared: Map<number, SharedColumn>;
-  /** Surface key stride: tops run 0..16·height. */
-  private readonly keyT: number;
+  private readonly shared: SharedBuild;
+  /** Surface key stride: tops run 0..16·height (`key`). */
+  readonly keyT: number;
+  /**
+   * Per dense `colKey`, what `surfaces` last returned there in one number: 0 not read since built or written, top + 1
+   * for a column with exactly one standable top, -1 for none or several. The walk reads it (`singleTop`) instead of
+   * the column's object: on a wide footprint of empty ground (7140's fuel cart at 400 %, ~22,600 columns) those
+   * objects lie scattered over the heap, and reading them in the walk's breadth-first order cost more than the walk.
+   */
+  private readonly topCode: Int32Array;
+  /** The dense keys of every column written since the grid was built (`write`, `erase`), for `reachOf`. */
+  private readonly writtenKeys = new Set<number>();
 
   /** `carve`: the size's carve (`SizeCarve`), applied to every column as it is built. */
   constructor(readonly cells: readonly SourceCell[], readonly dims: GridDims, readonly f: number, readonly r: QuarterTurn, readonly carve?: SizeCarve) {
@@ -379,18 +411,25 @@ export class ScaledColliderGrid {
     this.width = d.width; this.height = d.height; this.length = d.length;
     this.keyT = 16 * this.height + 1;
     this.columns = new Array<Column | undefined>((this.width + 2) * (this.length + 2));
-    let byKey = sharedColumns.get(cells);
-    if (!byKey) sharedColumns.set(cells, byKey = new Map());
-    const buildKey = gridBuildKey(dims, f, r, carve);
-    let shared = byKey.get(buildKey);
-    if (!shared) byKey.set(buildKey, shared = new Map());
-    this.shared = shared;
-    for (const c of cells) {
-      const k = c.x * dims.length + c.z;
-      let list = this.cellsByColumn.get(k);
-      if (!list) this.cellsByColumn.set(k, list = []);
-      list.push(c);
+    this.topCode = new Int32Array(this.columns.length);
+    let perCells = sharedColumns.get(cells);
+    if (!perCells) sharedColumns.set(cells, perCells = { byColumn: new Map(), builds: new Map() });
+    // Keyed `x · dims.length + z` as `buildColumn` reads it, so one list per `dims.length` the cells are read with.
+    let byColumn = perCells.byColumn.get(dims.length);
+    if (!byColumn) {
+      perCells.byColumn.set(dims.length, byColumn = new Map());
+      for (const c of cells) {
+        const k = c.x * dims.length + c.z;
+        let list = byColumn.get(k);
+        if (!list) byColumn.set(k, list = []);
+        list.push(c);
+      }
     }
+    const buildKey = gridBuildKey(dims, f, r, carve);
+    let shared = perCells.builds.get(buildKey);
+    if (!shared) perCells.builds.set(buildKey, shared = { dense: new Array<SharedColumn | undefined>(this.columns.length), outside: new Map() });
+    this.shared = shared;
+    this.cellsByColumn = byColumn;
   }
 
   /** Inside the laid footprint (the pad ring around it is the player's own ground). */
@@ -417,17 +456,19 @@ export class ScaledColliderGrid {
     const dense = k >= 0 && k < this.columns.length;
     let col = dense ? this.columns[k] : this.columnsOutside.get(k);
     if (col) return col;
-    const built = this.shared.get(k);
+    // A dense slot read through a coordinate off the ring holds that coordinate's column for its ring one too.
+    if (dense && !this.inRing(x, z)) this.shared.aliased = true;
+    const built = dense ? this.shared.dense[k] : this.shared.outside.get(k);
     if (built) {
-      col = { blocks: built.blocks.slice(), shared: built, ...(built.surfaces ? { surfaces: built.surfaces as number[] } : {}) };
+      col = { blocks: built.blocks as ColumnBlock[], shared: built, ...(built.surfaces ? { surfaces: built.surfaces as number[] } : {}) };
       if (dense) this.columns[k] = col; else this.columnsOutside.set(k, col);
       return col;
     }
     col = this.buildColumn(x, z);
     if (dense) this.columns[k] = col; else this.columnsOutside.set(k, col);
     const fresh: SharedColumn = { blocks: Object.freeze(col.blocks.map(b => Object.freeze(b))) };
-    this.shared.set(k, fresh);
-    col.blocks = fresh.blocks.slice();
+    if (dense) this.shared.dense[k] = fresh; else this.shared.outside.set(k, fresh);
+    col.blocks = fresh.blocks as ColumnBlock[];
     col.shared = fresh;
     return col;
   }
@@ -530,6 +571,30 @@ export class ScaledColliderGrid {
    * each with the player's full height clear above it.
    */
   surfaces(x: number, z: number): number[] {
+    const tops = this.readSurfaces(x, z);
+    const k = this.colKey(x, z);
+    if (k >= 0 && k < this.topCode.length) this.topCode[k] = tops.length === 1 ? tops[0]! + 1 : -1;
+    return tops;
+  }
+
+  /** The column's only standable top (`surfaces`), or -1 when it has none or several: one typed read once known. */
+  singleTop(x: number, z: number): number {
+    const k = this.colKey(x, z);
+    if (k >= 0 && k < this.topCode.length) { const c = this.topCode[k]!; if (c !== 0) return c > 0 ? c - 1 : -1; }
+    const tops = this.surfaces(x, z);
+    return tops.length === 1 ? tops[0]! : -1;
+  }
+
+  /** `surfaces` itself. */
+  private readSurfaces(x: number, z: number): number[] {
+    // The walk's hot path: a column read before, or one any grid over the same build has read, with no Column
+    // object made for it (a fresh grid used to make one per column of the footprint).
+    const k = this.colKey(x, z);
+    if (k >= 0 && k < this.columns.length) {
+      const read = this.columns[k];
+      if (read) { if (read.surfaces) return read.surfaces; }
+      else { const built = this.shared.dense[k]; if (built?.surfaces) return built.surfaces as number[]; }
+    }
     const col = this.column(x, z);
     if (col.surfaces) return col.surfaces;
     const out: number[] = [];
@@ -575,7 +640,8 @@ export class ScaledColliderGrid {
 
   /** Replace (or add) a block of a column; the column's surfaces are recomputed on the next read. */
   write(x: number, z: number, block: ColumnBlock): void {
-    const col = this.column(x, z);
+    const col = this.ownBlocks(x, z);
+    this.forgetTops(x, z);
     const at = col.blocks.findIndex(b => b.row === block.row);
     if (at >= 0) col.blocks[at] = block; else { col.blocks.push(block); col.blocks.sort((p, q) => p.row - q.row); }
     col.surfaces = undefined;
@@ -584,10 +650,126 @@ export class ScaledColliderGrid {
 
   /** Remove a block from a column (undoing a tread's fill row). */
   erase(x: number, z: number, row: number): void {
-    const col = this.column(x, z);
+    const col = this.ownBlocks(x, z);
+    this.forgetTops(x, z);
     col.blocks = col.blocks.filter(b => b.row !== row);
     col.surfaces = undefined;
     col.shared = undefined;
+  }
+
+  /** A written column's tops are read again (`topCode`). */
+  private forgetTops(x: number, z: number): void {
+    const k = this.colKey(x, z);
+    if (k >= 0 && k < this.topCode.length) this.topCode[k] = 0;
+  }
+
+  /**
+   * A column about to be written: a fresh copy of its block list (`Column.blocks`), so a list once handed out - the
+   * shared build's frozen one, or one `snapshotWrites` kept - is never edited.
+   */
+  private ownBlocks(x: number, z: number): Column {
+    const col = this.column(x, z);
+    col.blocks = col.blocks.slice();
+    const k = this.colKey(x, z);
+    if (k >= 0 && k < this.columns.length) this.writtenKeys.add(k);
+    return col;
+  }
+
+  /**
+   * The dense keys of the ring and footprint whose column has a block now, as rows: `rows(zz)` gives the `xx`
+   * (x + 1) of row `zz` (z + 1), ascending. Undefined when a slot was read off the ring (`SharedBuild.aliased`), where
+   * a column's key is not its ring coordinate's alone. `reachOf`'s columns that are not plain ground.
+   */
+  occupiedRows(): ((zz: number) => ArrayLike<number>) | undefined {
+    const occupied = this.occupiedColumns();
+    if (this.shared.aliased) return undefined;
+    const stride = this.length + 2;
+    const built = (zz: number): Int32Array => occupied.rowXs.subarray(occupied.rowStart[zz]!, occupied.rowStart[zz + 1]!);
+    if (!this.writtenKeys.size) return built;
+    // Rows a write touched: the built row less its written columns, plus the written columns that have a block now.
+    const written = new Map<number, number[]>();
+    for (const k of this.writtenKeys) {
+      const zz = k % stride;
+      let xs = written.get(zz);
+      if (!xs) written.set(zz, xs = []);
+      xs.push((k - zz) / stride);
+    }
+    const touched = new Map<number, number[]>();
+    for (const [zz, wx] of written) {
+      const mine = new Set(wx);
+      const xs = [...built(zz)].filter(xx => !mine.has(xx));
+      for (const xx of wx) if (this.columns[xx * stride + zz]!.blocks.length) xs.push(xx);
+      touched.set(zz, xs.sort((a, b) => a - b));
+    }
+    return zz => touched.get(zz) ?? built(zz);
+  }
+
+  /**
+   * The columns with a block before any write (`SharedBuild.occupied`): only a world column whose centre lies in a
+   * source column that holds a cell can (`buildColumn`; a carve only edits blocks it finds), so those are built and
+   * the ones with a block kept - work in the model's own columns, not the footprint's.
+   */
+  private occupiedColumns(): { rowStart: Int32Array; rowXs: Int32Array } {
+    if (this.shared.occupied) return this.shared.occupied;
+    const W = this.width, L = this.length, stride = L + 2, f = this.f, r = this.r, dims = this.dims;
+    const rotW = r % 180 ? dims.length : dims.width, rotL = r % 180 ? dims.width : dims.length;
+    const keys = new Set<number>();
+    for (const sk of this.cellsByColumn.keys()) {
+      const sz = sk % dims.length, sx = (sk - sz) / dims.length;
+      const turned = rotatedCell(sx, sz, dims, r);
+      const [x0, x1] = cellColumns(turned.x, f), [z0, z1] = cellColumns(turned.z, f);
+      // One column wider each way than the span, and every column checked forwards as `buildColumn` maps it.
+      for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) {
+        const i = Math.floor((x + 0.5) / f);
+        if (i >= rotW) continue;
+        for (let z = Math.max(0, z0 - 1); z <= Math.min(L - 1, z1 + 1); z++) {
+          const j = Math.floor((z + 0.5) / f);
+          if (j >= rotL) continue;
+          const s = sourceCellOf(i, j, dims, r);
+          if (s.x !== sx || s.z !== sz) continue;
+          const k = this.colKey(x, z);
+          if (keys.has(k)) continue;
+          keys.add(k);
+        }
+      }
+    }
+    // Built through each column's own (ring) coordinate, as the walk reads it; the build is shared with every grid.
+    const byRow: number[][] = Array.from({ length: stride }, () => []);
+    for (const k of keys) {
+      const zz = k % stride, xx = (k - zz) / stride;
+      if (this.unwrittenBlocks(xx - 1, zz - 1).length) byRow[zz]!.push(xx);
+    }
+    const rowStart = new Int32Array(stride + 1);
+    for (let zz = 0; zz < stride; zz++) { byRow[zz]!.sort((a, b) => a - b); rowStart[zz + 1] = rowStart[zz]! + byRow[zz]!.length; }
+    const rowXs = new Int32Array(rowStart[stride]!);
+    for (let zz = 0; zz < stride; zz++) rowXs.set(byRow[zz]!, rowStart[zz]!);
+    return this.shared.occupied = { rowStart, rowXs };
+  }
+
+  /** A column's blocks as the source cells lay them, shared with every grid over the same build (`column`'s build). */
+  private unwrittenBlocks(x: number, z: number): readonly ColumnBlock[] {
+    const k = this.colKey(x, z);
+    const built = this.shared.dense[k];
+    if (built) return built.blocks;
+    const col = this.buildColumn(x, z);
+    const fresh: SharedColumn = { blocks: Object.freeze(col.blocks.map(b => Object.freeze(b))) };
+    this.shared.dense[k] = fresh;
+    return fresh.blocks;
+  }
+
+  /** The block lists of every column written since the grid was built, by dense key: what `replayed` lays again. */
+  snapshotWrites(): ReadonlyMap<number, readonly ColumnBlock[]> {
+    const out = new Map<number, readonly ColumnBlock[]>();
+    for (const k of this.writtenKeys) out.set(k, this.columns[k]!.blocks);
+    return out;
+  }
+
+  /** A grid of this one's class over the same build with `writes` (`snapshotWrites`) laid: this grid as it was then. */
+  replayed(writes: ReadonlyMap<number, readonly ColumnBlock[]>): ScaledColliderGrid {
+    const Kind = this.constructor as new (cells: readonly SourceCell[], dims: GridDims, f: number, r: QuarterTurn, carve?: SizeCarve) => ScaledColliderGrid;
+    const g = new Kind(this.cells, this.dims, this.f, this.r, this.carve);
+    for (const [k, blocks] of writes) { g.columns[k] = { blocks: blocks as ColumnBlock[] }; g.writtenKeys.add(k); }
+    return g;
   }
 
   /** Every laid block, for comparison with the runtime's output (tests). Keyed `x,y,z` from the pin, value `[lo, hi]`. */
@@ -679,6 +861,24 @@ export function walkScaledColliders(
   onBlocked?: (from: Surface, to: Surface, push: (s: Surface) => void, visited: SurfaceSet) => boolean,
   maxDrop16 = Infinity,
 ): ReachResult {
+  // Unwatched, only WHAT is reached matters until someone iterates it: `reachOf` finds that without walking the
+  // plain ground surface by surface, and walks in order only when the order is asked for.
+  if (!onBlocked) { const reach = reachOf(grid, maxDrop16); if (reach) return reach; }
+  return walkInOrder(grid, onBlocked, maxDrop16);
+}
+
+/** `walkScaledColliders` surface by surface, in its order. */
+function walkInOrder(
+  grid: ScaledColliderGrid,
+  onBlocked: ((from: Surface, to: Surface, push: (s: Surface) => void, visited: SurfaceSet) => boolean) | undefined,
+  maxDrop16: number,
+): ReachResult {
+  // The walk is breadth-first over EVERY standable surface, and on a small model beside a large one (7140's fuel
+  // cart in the X-wing's footprint, `TODO(tread-cost-sparse)`) nearly all of them are the ground of empty columns:
+  // ~22,600 of 22,700 at 400 %, walked ~700 times a plan. Its order is load-bearing (`visited` iterates in it, and
+  // `onBlocked` lays treads in it), so it is kept exactly; what is cut is the cost per surface - a move between two
+  // surfaces at the same height needs no `canMove` (a level move is always walked: no rise, no drop), and the counts
+  // below read each key arithmetically instead of through `unkey` and a `Set`.
   const space = grid.keySpace;
   const visited: SurfaceKeys | Set<number> = space <= SURFACE_BITMAP_MAX_KEYS ? new SurfaceKeys(space) : new Set<number>();
   const queue: Surface[] = [];
@@ -688,35 +888,313 @@ export function walkScaledColliders(
     visited.add(k);
     queue.push(s);
   };
-  for (let x = -1; x <= grid.width; x++) for (let z = -1; z <= grid.length; z++) {
-    if (x !== -1 && z !== -1 && x !== grid.width && z !== grid.length) continue;
-    for (const t of grid.surfaces(x, z)) push({ x, z, t });
+  const W = grid.width, L = grid.length;
+  // The ring, in the order the walk has always seeded it (x outer, z inner): whole columns x = -1 and x = W, and
+  // z = -1 / z = L between them.
+  for (let x = -1; x <= W; x++) {
+    if (x === -1 || x === W) { for (let z = -1; z <= L; z++) for (const t of grid.surfaces(x, z)) push({ x, z, t }); continue; }
+    for (const t of grid.surfaces(x, -1)) push({ x, z: -1, t });
+    for (const t of grid.surfaces(x, L)) push({ x, z: L, t });
   }
-  for (let h = 0; h < queue.length; h++) {
+  if (!onBlocked) walkQueue(grid, visited, queue, maxDrop16);
+  else for (let h = 0; h < queue.length; h++) {
     const s = queue[h]!;
     // +x, -x, +z, -z, the order the walk has always taken (and so the order `visited` iterates in).
     for (let d = 0; d < 4; d++) {
       const nx = s.x + WALK_DX[d]!, nz = s.z + WALK_DZ[d]!;
-      if (!grid.inRing(nx, nz)) continue;
-      for (const t of grid.surfaces(nx, nz)) {
+      if (nx < -1 || nz < -1 || nx > W || nz > L) continue;   // `grid.inRing`
+      // Read once: `onBlocked` may lay a tread here, which replaces the column's list (never edits it) - the loop
+      // goes on over the tops it started with, as the `for...of` it replaces did.
+      const tops = grid.surfaces(nx, nz);
+      for (let i = 0; i < tops.length; i++) {
+        const t = tops[i]!;
         if (visited.has(grid.key(nx, nz, t))) continue;
         // A bounded walk (`maxDrop16`) never steps down further than that: neither moves nor offers the edge.
         if (s.t - t > maxDrop16) continue;
-        if (grid.canMove(s.x, s.z, s.t, nx, nz, t)) { push({ x: nx, z: nz, t }); continue; }
+        if (t === s.t || grid.canMove(s.x, s.z, s.t, nx, nz, t)) { push({ x: nx, z: nz, t }); continue; }
         if (onBlocked && onBlocked(s, { x: nx, z: nz, t }, push, visited)) push({ x: nx, z: nz, t });
       }
     }
   }
-  let surfaces = 0, highest16 = 0;
-  const columns = new Set<number>();
+  // The counts, from the keys (`grid.key`: column (x + 1)·(L + 2) + (z + 1), times `keyT`, plus the top).
+  let surfaces = 0, highest16 = 0, columns = 0;
+  const keyT = grid.keyT, stride = L + 2;
+  const seen = new Uint8Array((W + 2) * stride);
   for (const k of visited) {
-    const { x, z, t } = grid.unkey(k);
-    if (!grid.inside(x, z)) continue;
+    // Integer arithmetic (keys are below 2^28): `%` on the doubles a `/` gives was most of this loop.
+    const col = Math.floor(k / keyT), t = k - col * keyT;
+    const xx = Math.floor(col / stride), zz = col - xx * stride;
+    if (xx < 1 || zz < 1 || xx > W || zz > L) continue;   // `grid.inside`
     surfaces++;
-    columns.add(x * grid.length + z);
+    if (!seen[col]) { seen[col] = 1; columns++; }
     if (t > highest16) highest16 = t;
   }
-  return { visited, surfaces, columns: columns.size, highest16 };
+  return { visited, surfaces, columns, highest16 };
+}
+
+/**
+ * The walk's breadth-first loop when no `onBlocked` watches it (all but a plan's laying walks: ~700 of 713 on 7140's
+ * 400 % plan): the same visits in the same order as the loop in `walkScaledColliders`, over plain number queues -
+ * nothing outside sees a queued surface, so none is made an object.
+ */
+function walkQueue(grid: ScaledColliderGrid, visited: SurfaceKeys | Set<number>, seeds: readonly Surface[], maxDrop16: number): void {
+  const W = grid.width, L = grid.length;
+  const qx: number[] = [], qz: number[] = [], qt: number[] = [];
+  for (const s of seeds) { qx.push(s.x); qz.push(s.z); qt.push(s.t); }
+  for (let h = 0; h < qx.length; h++) {
+    const x = qx[h]!, z = qz[h]!, st = qt[h]!;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + WALK_DX[d]!, nz = z + WALK_DZ[d]!;
+      if (nx < -1 || nz < -1 || nx > W || nz > L) continue;   // `grid.inRing`
+      // Nearly every column has one top (the ground of an empty one): read as a number, no array.
+      const one = grid.singleTop(nx, nz);
+      const tops = one >= 0 ? undefined : grid.surfaces(nx, nz);
+      const n = tops ? tops.length : 1;
+      for (let i = 0; i < n; i++) {
+        const t = tops ? tops[i]! : one;
+        const k = grid.key(nx, nz, t);
+        if (visited.has(k)) continue;
+        if (st - t > maxDrop16) continue;
+        // A level move is always walked (`canMove`: no rise, no drop).
+        if (t !== st && !grid.canMove(x, z, st, nx, nz, t)) continue;
+        visited.add(k);
+        qx.push(nx); qz.push(nz); qt.push(t);
+      }
+    }
+  }
+}
+
+/**
+ * The cross pass's GATEWAY count (`crossPass`): in the breadth-first walk from the ring's ground over `g` (no drop
+ * bound, no `onBlocked`), the surfaces first reached over one of `own` - a run's tread tops - bar those tops
+ * themselves. The walk's own order (seeds x outer, z inner; +x, -x, +z, -z), so which route reaches a surface first
+ * is the walk's. Over number queues and a bitmap, for the reason `walkQueue` gives (a `Map` per surface was most of it).
+ */
+function gatewayCount(g: ScaledColliderGrid, own: ReadonlySet<number>): number {
+  const space = g.keySpace, W = g.width, L = g.length;
+  const seen: SurfaceKeys | Set<number> = space <= SURFACE_BITMAP_MAX_KEYS ? new SurfaceKeys(space) : new Set<number>();
+  /** Each queued surface, and whether the route that reached it first came over one of `own`. */
+  const qx: number[] = [], qz: number[] = [], qt: number[] = [], qv: boolean[] = [];
+  const seed = (x: number, z: number): void => {
+    for (const t of g.surfaces(x, z)) { const k = g.key(x, z, t); if (!seen.has(k)) { seen.add(k); qx.push(x); qz.push(z); qt.push(t); qv.push(false); } }
+  };
+  for (let x = -1; x <= W; x++) {
+    if (x === -1 || x === W) { for (let z = -1; z <= L; z++) seed(x, z); continue; }
+    seed(x, -1); seed(x, L);
+  }
+  let count = 0;
+  for (let h = 0; h < qx.length; h++) {
+    const x = qx[h]!, z = qz[h]!, st = qt[h]!, through = qv[h]!;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + WALK_DX[d]!, nz = z + WALK_DZ[d]!;
+      if (nx < -1 || nz < -1 || nx > W || nz > L) continue;   // `g.inRing`
+      const one = g.singleTop(nx, nz);
+      const tops = one >= 0 ? undefined : g.surfaces(nx, nz);
+      const n = tops ? tops.length : 1;
+      for (let i = 0; i < n; i++) {
+        const t = tops ? tops[i]! : one;
+        const k = g.key(nx, nz, t);
+        // A level move is always walked (`canMove`: no rise, no drop).
+        if (seen.has(k) || (t !== st && !g.canMove(x, z, st, nx, nz, t))) continue;
+        const mine = own.has(k), v = through || mine;
+        seen.add(k);
+        if (v && !mine) count++;
+        qx.push(nx); qz.push(nz); qt.push(t); qv.push(v);
+      }
+    }
+  }
+  return count;
+}
+
+/**
+ * A walk's reached set from `reachOf`: membership and size exact at once, iteration in the walk's own order - walked
+ * then, on the grid as it stood (`replayed`), once.
+ */
+class ReachedSet implements SurfaceSet {
+  private ordered: SurfaceSet | undefined;
+  /** `unordered(test)`: whether any reached key passes `test`, visiting keys in no particular order. */
+  constructor(readonly size: number, private readonly member: (key: number) => boolean, private readonly inOrder: () => SurfaceSet, readonly unordered: (test: (key: number) => boolean) => boolean) {}
+  has(key: number): boolean { return this.member(key); }
+  [Symbol.iterator](): Iterator<number> { return (this.ordered ??= this.inOrder())[Symbol.iterator](); }
+}
+
+/**
+ * Whether any key of a walk's reached set passes `test`: the `for...of` with a `break` it replaces gives the same
+ * answer whatever the order, so a `ReachedSet` answers without walking in order (`reachOf`).
+ */
+export function someReached(set: SurfaceSet, test: (key: number) => boolean): boolean {
+  if (set instanceof ReachedSet) return set.unordered(test);
+  for (const k of set) if (test(k)) return true;
+  return false;
+}
+
+/**
+ * What an UNWATCHED walk (`walkScaledColliders` without `onBlocked`) reaches, without walking the plain ground surface
+ * by surface (`TODO(tread-cost-sparse)`, 2026-12-30). A column with no block is plain ground: its one surface is the
+ * ground (t = 0), and a walk always moves between two such columns side by side (a level move, `canMove`). So the
+ * ground of those columns is taken a row SEGMENT at a time - a maximal run of plain columns in one ring row - and only
+ * the columns with a block (the model's, `occupiedRows`, and what the planner wrote) are walked surface by surface,
+ * every move between the two kinds asked of the grid exactly as the walk asks it (`canMove`, `maxDrop16`). The set is
+ * the walk's: a reach closure does not depend on the order it is found in. 7140's fuel cart at 400 %: ~22,600 of
+ * ~22,700 surfaces are ground, in a few hundred segments.
+ *
+ * Membership, `size`, `surfaces`, `columns` and `highest16` are computed here; iterating `visited` walks in order
+ * then, on a grid replaying the writes as they stood (`snapshotWrites`). Undefined - walk in order now - where the key
+ * space takes a `Set` or a slot was read off the ring (`occupiedRows`).
+ */
+function reachOf(grid: ScaledColliderGrid, maxDrop16: number): ReachResult | undefined {
+  const space = grid.keySpace;
+  if (space > SURFACE_BITMAP_MAX_KEYS) return undefined;
+  const rows = grid.occupiedRows();
+  if (!rows) return undefined;
+  const W = grid.width, L = grid.length, stride = L + 2, keyT = grid.keyT, ringRows = L + 2, ringCols = W + 2;
+  // Ring coordinates as positions: xx = x + 1 in [0, W + 1], zz = z + 1 in [0, L + 1]; a dense key is xx·stride + zz.
+  // The BLOCKED columns (any block), each with its tops read once: `slot[key]` = its index + 1, its tops
+  // `tops[first[i] .. first[i + 1])`, ascending as `surfaces` gives them, and one reached flag per top.
+  const slot = new Int32Array(ringCols * stride);
+  const first: number[] = [0], tops: number[] = [];
+  const segStart = new Int32Array(ringRows + 1);
+  const segA: number[] = [], segB: number[] = [], segRow: number[] = [];
+  for (let zz = 0; zz < ringRows; zz++) {
+    const xs = rows(zz);
+    let from = 0;
+    for (let i = 0; i < xs.length; i++) {
+      const xx = xs[i]!;
+      slot[xx * stride + zz] = first.length;
+      for (const t of grid.surfaces(xx - 1, zz - 1)) tops.push(t);
+      first.push(tops.length);
+      if (xx > from) { segA.push(from); segB.push(xx - 1); segRow.push(zz); }
+      from = xx + 1;
+    }
+    if (from <= W + 1) { segA.push(from); segB.push(W + 1); segRow.push(zz); }
+    segStart[zz + 1] = segA.length;
+  }
+  /** The segment holding plain position (xx, zz). */
+  const segOf = (xx: number, zz: number): number => {
+    let lo = segStart[zz]!, hi = segStart[zz + 1]! - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (segA[mid]! <= xx) lo = mid; else hi = mid - 1; }
+    return lo;
+  };
+  const segReached = new Uint8Array(segA.length);
+  const topReached = new Uint8Array(tops.length);
+  /** Reached segments and blocked tops (index into `tops`, with their column) not yet walked from. */
+  const segQueue: number[] = [], qTop: number[] = [], qx: number[] = [], qz: number[] = [];
+  let reachedTops = 0;
+  const reachSeg = (g: number): void => { if (!segReached[g]) { segReached[g] = 1; segQueue.push(g); } };
+  const reachTop = (j: number, x: number, z: number): void => { topReached[j] = 1; reachedTops++; qTop.push(j); qx.push(x); qz.push(z); };
+  /** From plain ground at (x, z) into the blocked column (nx, nz): each of its tops the walk would step to. */
+  const fromGround = (x: number, z: number, nx: number, nz: number): void => {
+    const i = slot[(nx + 1) * stride + nz + 1]! - 1;
+    for (let j = first[i]!; j < first[i + 1]!; j++) {
+      const t = tops[j]!;
+      if (topReached[j] || -t > maxDrop16) continue;
+      if (t === 0 || grid.canMove(x, z, 0, nx, nz, t)) reachTop(j, nx, nz);
+    }
+  };
+  // The ring's surfaces, every one a start.
+  for (let xx = 0; xx <= W + 1; xx++) for (let zz = 0; zz <= L + 1; zz++) {
+    if (xx !== 0 && zz !== 0 && xx !== W + 1 && zz !== L + 1) { zz = L; continue; }
+    const i = slot[xx * stride + zz]! - 1;
+    if (i < 0) { reachSeg(segOf(xx, zz)); continue; }
+    for (let j = first[i]!; j < first[i + 1]!; j++) if (!topReached[j]) reachTop(j, xx - 1, zz - 1);
+  }
+  while (segQueue.length || qTop.length) {
+    const g = segQueue.pop();
+    if (g !== undefined) {
+      const zz = segRow[g]!, a = segA[g]!, b = segB[g]!, z = zz - 1;
+      // Along the row: the blocked column at each end (a segment is maximal).
+      if (a > 0) fromGround(a - 1, z, a - 2, z);
+      if (b < W + 1) fromGround(b - 1, z, b, z);
+      // Across: every column of the rows either side over the segment's span.
+      for (let side = -1; side <= 1; side += 2) {
+        const nzz = zz + side;
+        if (nzz < 0 || nzz > L + 1) continue;
+        // The row's segments ending at or after `a`, while they start by `b`.
+        let lo = segStart[nzz]!, hi = segStart[nzz + 1]!;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (segB[mid]! < a) lo = mid + 1; else hi = mid; }
+        for (let h = lo; h < segStart[nzz + 1]! && segA[h]! <= b; h++) reachSeg(h);
+        const xs = rows(nzz);
+        lo = 0; hi = xs.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (xs[mid]! < a) lo = mid + 1; else hi = mid; }
+        for (let i = lo; i < xs.length && xs[i]! <= b; i++) fromGround(xs[i]! - 1, z, xs[i]! - 1, nzz - 1);
+      }
+      continue;
+    }
+    const j0 = qTop.pop()!, x = qx.pop()!, z = qz.pop()!, t = tops[j0]!;
+    for (let d = 0; d < 4; d++) {
+      const nx = x + WALK_DX[d]!, nz = z + WALK_DZ[d]!;
+      if (nx < -1 || nz < -1 || nx > W || nz > L) continue;   // `grid.inRing`
+      const i = slot[(nx + 1) * stride + nz + 1]! - 1;
+      if (i < 0) {
+        // Plain ground: its one top, 0.
+        if (t > maxDrop16) continue;
+        if (t === 0 || grid.canMove(x, z, t, nx, nz, 0)) reachSeg(segOf(nx + 1, nz + 1));
+        continue;
+      }
+      for (let j = first[i]!; j < first[i + 1]!; j++) {
+        const t2 = tops[j]!;
+        if (topReached[j] || t - t2 > maxDrop16) continue;
+        if (t2 === t || grid.canMove(x, z, t, nx, nz, t2)) reachTop(j, nx, nz);
+      }
+    }
+  }
+  // The counts: plain columns reached a segment at a time, blocked ones by their tops.
+  let surfaces = 0, columns = 0, highest16 = 0, size = reachedTops;
+  for (let g = 0; g < segA.length; g++) {
+    if (!segReached[g]) continue;
+    size += segB[g]! - segA[g]! + 1;
+    const zz = segRow[g]!;
+    if (zz < 1 || zz > L) continue;
+    const inside = Math.min(segB[g]!, W) - Math.max(segA[g]!, 1) + 1;
+    if (inside > 0) { surfaces += inside; columns += inside; }
+  }
+  for (let zz = 1; zz <= L; zz++) {
+    const xs = rows(zz);
+    for (let n = 0; n < xs.length; n++) {
+      const xx = xs[n]!;
+      if (xx < 1 || xx > W) continue;   // `grid.inside`
+      const i = slot[xx * stride + zz]! - 1;
+      let any = false;
+      for (let j = first[i]!; j < first[i + 1]!; j++) {
+        if (!topReached[j]) continue;
+        any = true; surfaces++;
+        if (tops[j]! > highest16) highest16 = tops[j]!;
+      }
+      if (any) columns++;
+    }
+  }
+  // Membership reads only what was read here: the grid may be written after.
+  const member = (k: number): boolean => {
+    if (!(k >= 0 && k < space)) return false;
+    const col = Math.floor(k / keyT), t = k - col * keyT;
+    const i = slot[col]! - 1;
+    if (i >= 0) {
+      for (let j = first[i]!; j < first[i + 1]!; j++) if (tops[j] === t) return topReached[j] === 1;
+      return false;
+    }
+    if (t !== 0) return false;   // plain ground has one top, 0
+    const xx = Math.floor(col / stride);
+    return segReached[segOf(xx, col - xx * stride)] === 1;
+  };
+  /** Every reached key in no particular order: segment by segment, then the blocked columns' tops. */
+  const unordered = (test: (key: number) => boolean): boolean => {
+    for (let g = 0; g < segA.length; g++) {
+      if (!segReached[g]) continue;
+      const zz = segRow[g]!;
+      for (let xx = segA[g]!; xx <= segB[g]!; xx++) if (test((xx * stride + zz) * keyT)) return true;
+    }
+    for (let zz = 0; zz < ringRows; zz++) {
+      const xs = rows(zz);
+      for (let n = 0; n < xs.length; n++) {
+        const col = xs[n]! * stride + zz, i = slot[col]! - 1;
+        for (let j = first[i]!; j < first[i + 1]!; j++) if (topReached[j] && test(col * keyT + tops[j]!)) return true;
+      }
+    }
+    return false;
+  };
+  const writes = grid.snapshotWrites();
+  const visited = new ReachedSet(size, member, () => walkInOrder(grid.replayed(writes), undefined, maxDrop16).visited, unordered);
+  return { visited, surfaces, columns, highest16 };
 }
 
 // ─── Treads ──────────────────────────────────────────────────────────────────
@@ -1866,29 +2344,7 @@ function planTreadsOnce(cells: readonly SourceCell[], dims: GridDims, sizePct: n
      */
     const gateway = (e: RunEdit): number => {
       const g = withEveryRun().grid;
-      const own = new Set(e.treadSurfaces.map(q => g.key(q.x, q.z, q.t)));
-      const via = new Map<number, boolean>();
-      const queue: Surface[] = [];
-      for (let x = -1; x <= g.width; x++) for (let z = -1; z <= g.length; z++) {
-        if (x !== -1 && z !== -1 && x !== g.width && z !== g.length) continue;
-        for (const t of g.surfaces(x, z)) { const k = g.key(x, z, t); if (!via.has(k)) { via.set(k, false); queue.push({ x, z, t }); } }
-      }
-      let count = 0;
-      for (let h = 0; h < queue.length; h++) {
-        const q = queue[h]!, through = via.get(g.key(q.x, q.z, q.t))!;
-        for (const [nx, nz] of [[q.x + 1, q.z], [q.x - 1, q.z], [q.x, q.z + 1], [q.x, q.z - 1]] as const) {
-          if (!g.inRing(nx, nz)) continue;
-          for (const t of g.surfaces(nx, nz)) {
-            const k = g.key(nx, nz, t);
-            if (via.has(k) || !g.canMove(q.x, q.z, q.t, nx, nz, t)) continue;
-            const v = through || own.has(k);
-            via.set(k, v);
-            if (v && !own.has(k)) count++;
-            queue.push({ x: nx, z: nz, t });
-          }
-        }
-      }
-      return count;
+      return gatewayCount(g, new Set(e.treadSurfaces.map(q => g.key(q.x, q.z, q.t))));
     };
     let reverted = false;
     for (let i = edits.length - 1; i >= 0; i--) {
@@ -1943,9 +2399,7 @@ function planTreadsOnce(cells: readonly SourceCell[], dims: GridDims, sizePct: n
       // up instead of 8.1.
       const reachWith = formReach(), reachWithout = formReach(e);
       const own = new Set(e.treadSurfaces.map(s => fg.key(s.x, s.z, s.t)));
-      let lost = false;
-      for (const k of reachWith.visited) if (!own.has(k) && !reachWithout.visited.has(k)) { lost = true; break; }
-      if (lost) continue;
+      if (someReached(reachWith.visited, k => !own.has(k) && !reachWithout.visited.has(k))) continue;
       // Kept when it is the GATEWAY to enough of the model: 21063's east-flank run at 200 % is the first way to 115
       // surfaces (the road and the lawn the Pixel walked to in round 30zi); removed, the climb there stopped 3.7
       // blocks up instead of 8.1, though a grid walk found other ways round. 76419's boathouse run is the first way
