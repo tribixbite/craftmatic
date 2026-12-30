@@ -21,8 +21,13 @@ Parallel agents append ONE section each at the end of this file.
   `colliderTreads: false`.
 - FID-10 stripes: `_render_fault_audit.ts` finds ~no coplanar overlap (`output/hatch-1227/audit.txt`): not hatching;
   re-judge after FID-08 (gloss) and with `_pack_render.ts` at the striped spots.
-- Open from the shots, not started: FIG-12 (11390 rider above the Kintoun, no hair), FIG-13 (11377 figure outside the
-  model), FIG-14 (21360 doll head on the floor), FID-09 (21065 spire tips floating), FID-11 (11377 floating green blob).
+- IN FLIGHT 2026-12-30 (the user: "rebuild after addressing all open"): one worktree agent per row, brief
+  `output/open-1230/brief-common.md`, builds under `output/open-1230/<row>/`: FIG-12 (11390 rider above the Kintoun,
+  no hair), FIG-13 + FID-11 (11377 figure outside, green blob), FIG-14 (21360 doll head), FID-09 (21065 spire tips),
+  FID-10 (stripes; also on 21063's hillside in the user's 12-30 shot vs box art `output/fid08-user-1230/boxart/`).
+  Then: review + merge each branch, full favourites rebuild (~13.5 h), sim + regressions, share zip.
+  Box art vs the user's 21063 shot: roofs black on the box (32,32,32), slate blue in game (82,94,119): VV sky light
+  + haze, not yet measured against a vanilla black block. The user's 12-27 shots: `output/user-shots-1227/`.
   Unrecorded (asked the user): 60446 mount hearts on the HUD, chase camera under the ship.
 
 ### 2026-12-25: Saga rounds 25a + 25b DONE - FIG-10 cape and FIG-11 face both PASS on device
