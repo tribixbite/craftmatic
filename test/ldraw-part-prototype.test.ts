@@ -471,6 +471,22 @@ describe('sloped-face skins', () => {
     expect(area / tri).toBeLessThan(1.15);
   });
 
+  it('ships no sliver skin where a triangular outline ends just past its grid', () => {
+    // At 37.97 LDU the corner face's outline, on its own diagonal frame, ends 0.012 LDU past a 4 LDU grid line: the
+    // last row's strip was a sliver that shipped as a hair-thin skin (the kind 29119 has at 8 LDU).
+    const e = 37.97;
+    const tris: LdrawTriangle[] = [
+      { a: [e, 0, 0], b: [0, 0, e], c: [0, -24, 0], color: 16 },
+      { a: [0, 0, 0], b: [e, 0, 0], c: [0, -24, 0], color: 16 },
+      { a: [0, 0, 0], b: [0, 0, e], c: [0, -24, 0], color: 16 },
+    ];
+    {
+      const p = compilePartPrototype(mesh('corner-sliver', tris), Q2);
+      expect(p.skins?.length ?? 0).toBeGreaterThan(1);
+      for (const s of p.skins!) expect(Math.min(2 * s.half[0], 2 * s.half[1])).toBeGreaterThanOrEqual(0.1);
+    }
+  });
+
   it('leaves curved faces, axis-aligned faces and translucent parts stepped, and counts the curved ones', () => {
     const d = compilePartPrototype(mesh('dome', dome()), Q2);
     expect(d.skins).toBeUndefined();

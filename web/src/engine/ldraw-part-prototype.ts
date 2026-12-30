@@ -671,6 +671,8 @@ export const SKIN_MAX_PROUD_CELLS = 1.5;
  * of where it is. 3 LDU keeps every slope at 2 LDU and a 45° slope at 4 LDU; a coarser part keeps its steps.
  */
 export const SKIN_MAX_PROUD_LDU = 3;
+/** The narrowest strip of an outline that ships as a skin, LDU, along either in-plane axis. */
+export const SKIN_MIN_STRIP_LDU = 0.1;
 /** The thinnest skin, LDU: where the steps already lie under the plane the skin still has a body. */
 export const SKIN_MIN_THICKNESS_LDU = 0.5;
 /**
@@ -1083,6 +1085,9 @@ export function faceSkins(faces: readonly SlopeFace[], cuboids: readonly PartCub
     const thickness = outer - inner, wc = outer - thickness / 2;
     for (const [i0, i1, j0, j1] of f.rects) {
       const ua = f.u0 + i0 * f.grid, ub = Math.min(f.u1, f.u0 + i1 * f.grid), va = f.v0 + j0 * f.grid, vb = Math.min(f.v1, f.v0 + j1 * f.grid);
+      // A strip the outline's far edge truncates to a sliver (29119 at 8 LDU: under 0.05 LDU wide) would ship as a
+      // hair-thin cuboid, the z-fighting kind; the step under it already draws that edge.
+      if (ub - ua < SKIN_MIN_STRIP_LDU || vb - va < SKIN_MIN_STRIP_LDU) continue;
       const uc = (ua + ub) / 2, vc = (va + vb) / 2;
       skins.push({
         centre: [e1[0] * uc + e2[0] * vc + e3[0] * wc, e1[1] * uc + e2[1] * vc + e3[1] * wc, e1[2] * uc + e2[2] * vc + e3[2] * wc],
