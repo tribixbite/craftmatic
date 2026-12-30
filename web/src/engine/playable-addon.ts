@@ -13,7 +13,7 @@ import type { PlayableKind, VehicleFacing, VehicleMode } from './playable-compon
 import { classifyVehicleKind, isWholeVehicleLabel } from './playable-components.js';
 import type { PlacementDetail } from '../brickgen/levels/levels.js';
 import { boardPointsOf, buildPlacementPackAssets, colliderSourceCells, encodeColliderRuns, geometryEntityBoxes, geometryHitBox, hitTestAtSize, placementAlias, SIZE_EVENT_PREFIX, SIZE_STEPS, sizeHitBox, visibleBoundsFor, treadInputs, withColliderTreadsAsync, withSizeGroups, type CarveSource, type HitTestBox, type PlacementActor, type PlacementColliders, type ShellMigration } from './bedrock-placement-pack.js';
-import { FLYER, flyerScript, flyerSeatTop, type FlyerRuntimeConfig } from './bedrock-flyer.js';
+import { companionSeatDrop, FLYER, flyerScript, flyerSeatTop, type FlyerRuntimeConfig } from './bedrock-flyer.js';
 import type { CanonMount } from './set-canon.js';
 import { buildPreviewGhost, type PreviewComponentPlacement } from './bedrock-preview-entity.js';
 import { CONCRETE_COLORS, encodePngRgba, generateStudBlockPng, generateEntityLegoAtlasPng } from './lego-resource-pack.js';
@@ -4031,8 +4031,19 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
                 const carAt = sceneGridPoint(options.mounts!.frame, cgeo.originLdu);
                 const shift = [start[0] - m.top[0], start[1] - m.top[1], start[2] - m.top[2]] as const;
                 const carLabel = `${label} ${mountLabel} (companion)`;
-                actors.push({ typeId: carType, label: carLabel, x: carAt[0] + shift[0], y: carAt[1] + cgeo.originLiftBlocks + shift[1], z: carAt[2] + shift[2], yaw: yawForFacing(m.figure.facingLdu), ride: rideIndex });
-                actors.push({ typeId: seatType, label: `${label} ${mountLabel} orbit`, x: start[0], y: start[1], z: start[2], yaw: yawForFacing(m.figure.facingLdu), ride: rideIndex, ridePath: m.path });
+                const carYaw = yawForFacing(m.figure.facingLdu);
+                const car = { x: carAt[0] + shift[0], y: carAt[1] + cgeo.originLiftBlocks + shift[1], z: carAt[2] + shift[2] };
+                // The lap was planned at the mount box's TOP; the seat drops to the drawn surface over its own column
+                // (`companionSeatDrop`), so the figure sits ON the cloud, not over its tallest curl (FIG-12). The seat's
+                // column is read in the car's entity frame: the inverse of Bedrock's yaw turn (+X toward +Z).
+                const th = carYaw * Math.PI / 180, wx = start[0] - car.x, wz = start[2] - car.z;
+                const seatInCar: [number, number, number] = [wx * Math.cos(th) + wz * Math.sin(th), start[1] - car.y, -wx * Math.sin(th) + wz * Math.cos(th)];
+                const drop = companionSeatDrop(geometryEntityBoxes(cgeo.value), seatInCar);
+                const seatPath = m.path.map(p => [p[0], p[1] - drop, p[2]] as [number, number, number]);
+                const seatStart = seatPath[0]!;
+                actors.push({ typeId: carType, label: carLabel, x: car.x, y: car.y, z: car.z, yaw: carYaw, ride: rideIndex });
+                actors.push({ typeId: seatType, label: `${label} ${mountLabel} orbit`, x: seatStart[0], y: seatStart[1], z: seatStart[2], yaw: carYaw, ride: rideIndex, ridePath: seatPath });
+                if (drop > 0) warnings.push(`${label}: the ${mountLabel} companion's seat sits on the drawn cloud over its column, ${Math.round(drop * 100) / 100} blocks under the mount's top.`);
                 mountSeatActor.set(mi, actors.length - 1);
                 orbitRides.push({ carType, seatType, ...(riderType ? { riderType } : {}) });
                 extraComponents.push({ id: seatId, label: `${label} ${mountLabel} orbit`, kind: 'seat', provenance: `orbit: the figure flies its ${mountLabel} round the model on its own (${m.path.length} points, ${RIDE.ORBIT_SPEED} blocks/s at 100 percent)` });

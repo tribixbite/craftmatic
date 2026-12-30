@@ -207,12 +207,29 @@ export const FLYER_SEAT_COLUMN_HALF = 0.3;
  * the seat column (x = z = 0, the entity frame of `geometryEntityBoxes`), else the mount's whole `height`. The whole
  * height seated the official 11390's Goku 1.49 blocks over his Kintoun: a curl at its edge stands 3.46 high, the
  * cloud under him 1.97 (simulator `seat-on-vehicle`, 2026-12-14).
+ *
+ * `column` moves the column off the origin (entity frame x, z): the companion's orbit seat stands at the mount box's
+ * top centre, which is not its car's origin (FIG-12).
  */
-export function flyerSeatTop(boxes: ReadonlyArray<{ min: readonly number[]; max: readonly number[] }>, height: number): number {
-  const h = FLYER_SEAT_COLUMN_HALF;
+export function flyerSeatTop(boxes: ReadonlyArray<{ min: readonly number[]; max: readonly number[] }>, height: number, column: readonly [number, number] = [0, 0]): number {
+  const h = FLYER_SEAT_COLUMN_HALF, [cx, cz] = column;
   let top = -Infinity;
-  for (const b of boxes) if (b.min[0]! <= h && b.max[0]! >= -h && b.min[2]! <= h && b.max[2]! >= -h) top = Math.max(top, b.max[1]!);
+  for (const b of boxes) if (b.min[0]! <= cx + h && b.max[0]! >= cx - h && b.min[2]! <= cz + h && b.max[2]! >= cz - h) top = Math.max(top, b.max[1]!);
   return Number.isFinite(top) ? top : height;
+}
+
+/**
+ * How far (blocks) a companion's orbit seat drops from the mount box's top - where the lap was planned
+ * (`orbitPathLdu` from `SceneMount.topLdu`) - to the drawn surface over the seat's own column (`flyerSeatTop`), so
+ * its figure sits ON the cloud. `carBoxes` are the companion car's drawn boxes in its entity frame
+ * (`geometryEntityBoxes`); `seatInCar` the seat's column and height in that frame. 0 when nothing is drawn under the
+ * seat or the drawn top is not below it. The official 11390's seat stood on the Kintoun's curl, 3.46 up, over a
+ * column drawn ~1.4 up, and the user's phone showed Goku hanging over his cloud with sky between (FIG-12,
+ * 2026-12-27).
+ */
+export function companionSeatDrop(carBoxes: ReadonlyArray<{ min: readonly number[]; max: readonly number[] }>, seatInCar: readonly [number, number, number]): number {
+  const top = flyerSeatTop(carBoxes, Infinity, [seatInCar[0], seatInCar[2]]);
+  return Number.isFinite(top) && top < seatInCar[1] ? seatInCar[1] - top : 0;
 }
 
 /** How close (LDraw units) the canon point must come to a part's box for its cluster to be the mount. */

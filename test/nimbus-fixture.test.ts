@@ -19,9 +19,9 @@ import { parseLDrawDocument } from '../web/src/engine/ldraw-parser.js';
 import { seedDatTexts, setLDrawRoot } from '../web/src/engine/ldraw-geometry.js';
 import { runSchemPipeline, type SchemPipelineResult } from '../web/src/engine/schem-pipeline.js';
 import { discoverSceneActors } from '../web/src/engine/bedrock-scene-actors.js';
-import { FLYER, findMounts } from '../web/src/engine/bedrock-flyer.js';
+import { FLYER, FLYER_SEAT_COLUMN_HALF, findMounts } from '../web/src/engine/bedrock-flyer.js';
 import { RIDE } from '../web/src/engine/bedrock-rides.js';
-import { seatWorldOffset } from '../web/src/engine/bedrock-placement-pack.js';
+import { geometryEntityBoxes, seatWorldOffset } from '../web/src/engine/bedrock-placement-pack.js';
 import { SET_CANON } from '../web/src/engine/set-canon.js';
 import { modelExportStem } from '../web/src/engine/export-name.js';
 import { LDU_PER_BLOCK } from '../web/src/engine/lego-scale.js';
@@ -156,6 +156,27 @@ function nimbusPackTests(get: () => Pack): void {
     expect(Math.hypot(first[0]! - last[0]!, first[2]! - last[2]!)).toBeCloseTo(Math.hypot(second[0]! - first[0]!, second[2]! - first[2]!), 3);
     // The provenance says so.
     expect(result.mcpack!.components).toContain(`${LABEL} figure 1 (figure)`);
+  });
+
+  it('the companion seat sits on the cloud\'s drawn top over its own column, not the cloud\'s tallest point (FIG-12)', async () => {
+    // The user's phone 2026-12-27: Goku hung ~1.5 blocks over his Kintoun with sky between. The seat (and with it
+    // the whole lap) stood at the mount box's TOP - the official cloud's curl, 3.46 up - while the cloud under the
+    // seat is drawn ~1.4-2 up. Measured here from the car's shipped geometry, as the device draws it.
+    const { config, json, rp } = get();
+    const actors: any[] = config.actors;
+    const seat = actors.find(a => /_cloud_ride$/.test(a.typeId)), car = actors.find(a => /_cloud_ride_car$/.test(a.typeId));
+    const carId = car.typeId.replace(/^craftmatic:/, '');
+    const boxes = geometryEntityBoxes(await json(`${rp}models/entity/${carId}.geo.json`));
+    // The seat's column in the car's entity frame (Bedrock yaw: +X turns toward +Z; the inverse turn).
+    const th = car.yaw * Math.PI / 180, wx = seat.x - car.x, wz = seat.z - car.z;
+    const ex = wx * Math.cos(th) + wz * Math.sin(th), ez = -wx * Math.sin(th) + wz * Math.cos(th);
+    const h = FLYER_SEAT_COLUMN_HALF;
+    const column = boxes.filter(b => b.min[0]! <= ex + h && b.max[0]! >= ex - h && b.min[2]! <= ez + h && b.max[2]! >= ez - h);
+    expect(column.length).toBeGreaterThan(0);
+    const drawnTop = car.y + Math.max(...column.map(b => b.max[1]!));
+    expect(Math.abs(seat.y - drawnTop)).toBeLessThan(0.05);
+    // The whole lap moves with it: the seat still starts on the loop's first point.
+    expect([seat.x, seat.y, seat.z]).toEqual(seat.ridePath[0]);
   });
 
   it('the scripts: rides.js runs the orbit for the figure type, flyer.js summons the cloud on the figure, its cloud or its seat, main.js loads both', async () => {
