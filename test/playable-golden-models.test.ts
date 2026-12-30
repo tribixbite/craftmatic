@@ -34,8 +34,9 @@ async function exportGolden(g: typeof GOLDEN[number]) {
     source: { kind: 'bricks', bricks: doc.bricks, colorSpace: 'ldraw', options: { cellLDU: 20, maxDim: 700 } },
     format: 'mcaddon', packStem: g.stem, packLabel: g.label, profile: 'default', lightFill: false, shapes: false,
     vehicleMode: 'auto', vehicleFacing: 'auto', entityQuality: 'balanced',
-    // These goldens judge the vehicle path; 7140's fuel cart is a building since VEH-24, whose tread plan at these
-    // 1-stud cells alone took ~110 s an export (treads have their own suites).
+    // These goldens judge the vehicle path; 7140's fuel cart is a building since VEH-24, whose 16 tread plans at these
+    // 1-stud cells took ~160 s, ~75 s since PERF-06 (`reachOf`) - still past this export's 120 s budget beside its
+    // ~54 s export, so treads stay off here (they have their own suites; what is left: `TODO(tread-cost-runs)`).
     colliderTreads: false,
   });
 }

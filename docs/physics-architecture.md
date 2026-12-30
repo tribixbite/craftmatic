@@ -428,7 +428,10 @@ It is a 0.6 × 1.8 box, gravity
 air control, auto-step 9/16, collision per axis against the exact collider
 blocks the pack ships at that size (`ScaledColliderGrid`). `simulateReach`
 floods the surface graph with this continuous player and `compareReach`
-reports every disagreement with the reach BFS (`walkScaledColliders`). Used
+reports every disagreement with the reach BFS (`walkScaledColliders`; walked
+without an `onBlocked`, it takes the ground of columns with no block a row
+segment at a time, `reachOf`, and walks in order only when its result is
+iterated: the same set, counts and order, PERF-06). Used
 by the walk preview, `web/src/engine/interactive-walk.ts` (doorway
 passability) and `scripts/_addon_walk.ts`. Tests: `test/addon-walk.test.ts`.
 

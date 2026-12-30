@@ -4692,8 +4692,11 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
       const { writeFileSync } = await import('node:fs');
       writeFileSync(treadInputsFile, JSON.stringify(treadInputs(placementColliders, [], doorCells ?? [], fineReach, carveWith, doorApproaches)));
     }
-    // TODO(tread-cost-sparse): the planner walks the whole grid at every size step even where the shell is a small
-    // object beside a vehicle (7140's fuel cart: ~110 s at 1-stud cells, most of the grid the plane's empty footprint).
+    // A small shell in a wide footprint (7140's fuel cart in the X-wing's, at 1-stud cells) no longer costs its empty
+    // ground per walk (`reachOf`, PERF-06: 162 -> 75 s for its 16 plans, the plans identical).
+    // TODO(tread-cost-runs): what is left grows with the runs judged, not the footprint - the cross and lane passes'
+    // per-tick lane walks (`colliderLaneWalk`, ~30 % of a 400 % plan), the gateway walk per run (`gatewayCount`, in
+    // order, so still over every surface) and the swap pass's second plan (`TODO(tread-swap-cost)`).
     const plannedTreads = placementColliders && options.colliderTreads !== false ? await withColliderTreadsAsync(placementColliders, [], doorCells ?? [], fineReach, carveWith, doorApproaches) : undefined;
     // Board points (bedrock-vehicle.ts `BOARD`, VEH-17): one invisible rideable type per size step for every scripted vehicle
     // with drawn extremities. Named here, before the placement script, because Undo must remove them with their vehicle.
