@@ -4076,7 +4076,7 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
     /** The box-art line-up's figures (FIG-13): their actor index, body height and half width, spawned on the model below. */
     const lineUpActors: Array<{ actor: number; label: string; body: number; half: number }> = [];
     /** What became of the line-up (`craftmatic-diagnostics.json` `lineUp`), when the set had one. */
-    let lineUpReport: { figures: number; onModel: number; ground: number; candidates: number } | undefined;
+    let lineUpReport: { figures: number; onModel: number; ground: number; candidates: number; groundTypes: string[] } | undefined;
     for (const [k, fig] of (options.figures ?? []).entries()) {
         const rawFig = `${id}_fig${k + 1}`;
         const fcid = entityId(rawFig, 'f');
@@ -4147,14 +4147,14 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
             onModel: (x, y, z) => y >= 0 && figureCellAt(x, y, z) !== undefined,
             carriedAt: (x, z) => cellSpanLookup(figureCellAt, { x0: x + 0.5 - half, x1: x + 0.5 + half, z0: z + 0.5 - half, z1: z + 0.5 + half }),
         });
-        const grounded: string[] = [];
+        const grounded: string[] = [], groundTypes: string[] = [];
         lineUpActors.forEach((l, i) => {
             const spot = plan.spots[i];
             const a = actors[l.actor]!;
             if (spot) Object.assign(a, { x: spot.x, y: spot.y, z: spot.z });
-            else { Object.assign(a, lineUpGroundSpot(a, width, length, grounded.length)); grounded.push(l.label.replace(`${label} `, '')); }
+            else { Object.assign(a, lineUpGroundSpot(a, width, length, grounded.length)); grounded.push(l.label.replace(`${label} `, '')); groundTypes.push(a.typeId); }
         });
-        lineUpReport = { figures: lineUpActors.length, onModel: lineUpActors.length - grounded.length, ground: grounded.length, candidates: plan.candidates };
+        lineUpReport = { figures: lineUpActors.length, onModel: lineUpActors.length - grounded.length, ground: grounded.length, candidates: plan.candidates, groundTypes };
         warnings.push(`${label}: ${lineUpActors.length} figure${lineUpActors.length === 1 ? '' : 's'} of the box-art line-up beside the model spawn on its reachable floors (${lineUpActors.length - grounded.length} on the model, spread over ${plan.candidates} roomy floor spots${grounded.length ? `; ${grounded.length} found no floor with room and stand on the ground beside it: ${grounded.join(', ')}` : ''}).`);
     }
     // Two standing figures recorded on one spot spawn inside each other (76435's 1 and 8): move the later one aside.

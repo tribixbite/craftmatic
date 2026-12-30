@@ -752,7 +752,10 @@ export function playHandlers(pack: CraftmaticPack, appearance: AddonAppearance):
         }
         for (const fg of figs) {
           // A figure on a mount is where its mount takes it: the flyer companion's orbit runs outside the model on purpose.
-          if (!fg.valid || out.has(fg.id) || fg.ridingOn) continue;
+          // A canon creature (FIG-09) roams the ground the set puts it on (11389's Rocky, 22 studs from the ship):
+          // `creature-walks` / `creature-grounded` judge it, not the model's footprint.
+          // A line-up figure the export set on the ground beside the model (no floor had room) is its counted fallback.
+          if (!fg.valid || out.has(fg.id) || fg.ridingOn || walked.has(fg.id) || pack.placement.lineUpGround.includes(fg.typeId)) continue;
           const l = fg.location;
           if (l.x < stay.x0 || l.x > stay.x1 || l.z < stay.z0 || l.z > stay.z1 || l.y < placed.from.y - 1) {
             out.add(fg.id);
