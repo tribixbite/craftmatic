@@ -451,6 +451,25 @@ describe('figure systems: faces and hair through the compiler', () => {
     expect(printed.diagnostics.defaultFaces).toBe(0);
   });
 
+  it('draws no default face on a loose plain head that no figure wears (21360\'s candy heads, FIG-14)', async () => {
+    // 21360 Willy Wonka places two plain yellow heads on flower plates under trans-pink fishbowls, and plain
+    // trans-red / trans-orange heads as sweets: BrickLink lists all six as loose "Minifigure, Head (Plain)" parts,
+    // not figures. Drawn with the default face, the yellow one read on the user's phone as a figure's head sunk
+    // to the neck in the baseplate (2026-12-27). A figure in the same shell keeps its face.
+    const figure = [at('973', 4, 200, 0, 0), at('3626c', 14, 200, -24, 0), at('3815', 4, 200, 32, 0), at('3816', 4, 200, 44, 0), at('3817', 4, 200, 44, 0)];
+    const candy = [at('3001', 2, 0, 0, 0), at('3626c', 14, 0, -48, 0), at('3626c', 36, 40, -48, 0), at('92198', 78, -40, -50.5, 0)];
+    const shell = await compileLdrawEntityGeometry('shell', 'prop', [...candy, ...figure], {
+      partGeometry: provider(), frame: I, wholeModel: true, quality: { studFacets: 1 },
+    });
+    expect(shell.diagnostics.defaultFaces).toBe(1);
+    expect(shell.diagnostics.faceTextures?.default ?? 0).toBe(0);
+    // A loose plain head with a print id of its own (a decorated LXFML head) still wears that print's face.
+    const named = await compileLdrawEntityGeometry('shell', 'prop', [at('3001', 2, 0, 0, 0), { ...at('3626c', 78, 0, -48, 0), headPrint: '3626pb3484' }], {
+      partGeometry: provider(), frame: I, wholeModel: true, quality: { studFacets: 1 },
+    });
+    expect(named.diagnostics.defaultFaces).toBe(1);
+  });
+
   it('draws a printed head\'s face as ONE textured decal, and seeded art on a head no library prints', async () => {
     type Cube = { origin: number[]; size: number[]; uv: unknown };
     const body = [at('973', 4, 0, 0, 0), at('3815', 4, 0, 32, 0), at('3816', 4, 0, 44, 0), at('3817', 4, 0, 44, 0)];

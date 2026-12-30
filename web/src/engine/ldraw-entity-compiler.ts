@@ -1051,10 +1051,12 @@ const isPlainHead = (part: string, mesh: LdrawPartMesh): boolean =>
  * resort: the converters swap a decorated head for its printed LDraw part
  * (`ldd-print-map.json`), a printed head's face is a texture
  * (`texturedHeadFace`), and a head no library prints can carry seeded face
- * art. Only a head with none of those gets these cuboids.
- * # TODO: a genuinely UNdecorated head (a statue, 76417's gold and grey
- * busts) is blank in the set but still gets this face - the conversion
- * cannot yet tell it from a decorated head it could not resolve.
+ * art. Only a head with none of those gets these cuboids, and only one a
+ * FIGURE wears (`figureWornHeads`): a loose plain head - 21360's sweets - is
+ * blank in the set and stays blank (FIG-14).
+ * # TODO: a genuinely UNdecorated head ON a torso (a statue, 76417's gold
+ * and grey busts) is blank in the set but still gets this face - the
+ * conversion cannot yet tell it from a decorated head it could not resolve.
  */
 export function faceDecals(proto: CompiledPartPrototype, skin: LdrawEntityMaterial): PartCuboid[] {
   const cubes = proto.cuboids;
@@ -1163,14 +1165,15 @@ function tileFaceDecals(image: FaceImage, cuboids: readonly PartCuboid[]): Array
  * The print's cuboids on the FRONT half take the head's own colour - the
  * decal draws that print sharper - while a back print (a dual-sided head's
  * second face) keeps its cuboids. A doll head's face is tiled over its curved
- * front (`tileFaceDecals`); a minifig head's is one decal.
+ * front (`tileFaceDecals`); a minifig head's is one decal. `defaultFace` false
+ * withholds the default doll face (a loose head no figure wears, `figureWornHeads`).
  */
-function texturedHeadFace(part: string, mesh: LdrawPartMesh, proto: CompiledPartPrototype, frame: Mat3, headPrint?: string): TexturedHeadFace | null {
+function texturedHeadFace(part: string, mesh: LdrawPartMesh, proto: CompiledPartPrototype, frame: Mat3, headPrint?: string, defaultFace = true): TexturedHeadFace | null {
   if (!proto.cuboids.length) return null;
   const printed = rasterizeHeadFace(mesh);
   const art = printed ? null : faceArtImage(part, mesh, headPrint);
   const doll = isDollHead(part, mesh);
-  const fallback = !printed && !art && doll && mesh.triangles.length > 0 && mesh.triangles.every(t => t.color === 16) ? defaultDollFace(part, mesh) : null;
+  const fallback = defaultFace && !printed && !art && doll && mesh.triangles.length > 0 && mesh.triangles.every(t => t.color === 16) ? defaultDollFace(part, mesh) : null;
   const image: FaceImage | null = printed ?? art ?? fallback;
   if (!image) return null;
   const dir = (v: Vec3): Vec3 => apply(frame, v);
@@ -1754,6 +1757,21 @@ export function groupFigures(bricks: ParsedBrick[], meshes: Map<string, LdrawPar
     if (worn) groups[worn.k]!.parts.push(i);
   });
   return groups;
+}
+
+/**
+ * The indices of the heads a FIGURE wears: every head `groupFigures` puts in a group (a torso's, or a headless
+ * figure's whose hips or legs stand under it). Any other head is loose - a sweet, a gem, a bust on a shelf - and a
+ * plain one is blank in the set, so it gets no default face (`compileLdrawEntityGeometry`). 21360 places two plain
+ * yellow heads under trans-pink fishbowls and four trans-red / trans-orange ones as sweets, all listed by BrickLink
+ * as loose "Minifigure, Head (Plain)" parts; drawn with the default face, the fishbowl one read on the user's phone
+ * as a figure sunk to the neck in its baseplate (FIG-14, 2026-12-27).
+ */
+export function figureWornHeads(bricks: ParsedBrick[], meshes: Map<string, LdrawPartMesh | null>): Set<number> {
+  const desc = (b: ParsedBrick): string => meshes.get(b.part)?.description ?? '';
+  const worn = new Set<number>();
+  for (const g of groupFigures(bricks, meshes)) for (const i of g.parts) if (isHeadPart(bricks[i]!.part, desc(bricks[i]!))) worn.add(i);
+  return worn;
 }
 
 /** What `repairFigureTorsos` moved: the torso part and its move in world LDU. */
@@ -2590,7 +2608,12 @@ export async function compileLdrawEntityGeometry(
   /** Headwear is a thin shell: compile it surface-preserving (see `CompilePrototypeOptions.preserveSurface`). */
   const surfaceOf = (i: number): boolean => slotOf(i) === 'headwear';
   const faceTexturesOn = options.faceTextures !== false;
-  const instantiate = (grainOf: (key: string) => number, cullAndMerge: boolean) => {
+  // A rigged figure or creature wears every head it holds; elsewhere (a shell, a vehicle, a prop) a head is a
+  // figure's only when `groupFigures` puts it in one. A loose plain head is blank in the set (FIG-14).
+  const wornHeads = options.rig ? null : figureWornHeads(placed, meshes);
+  /** Whether a plain head at this PLACED index may get the default face: a figure wears it, or the source named its print. */
+  const defaultFaceAllowed = (i: number): boolean => !wornHeads || wornHeads.has(i) || !!placed[i]!.headPrint;
+  const instantiate =(grainOf: (key: string) => number, cullAndMerge: boolean) => {
     const renderCuboids: RenderCuboid[] = [];
     const worldBoxes: WorldBox[] = [];
     const studCandidates: Array<{ brick: number; s: LdrawStud; R: Mat3; t: Vec3; material: LdrawEntityMaterial; bone: string; aligned: boolean }> = [];
@@ -2669,13 +2692,13 @@ export async function compileLdrawEntityGeometry(
         const face = faceTexturesOn && isHeadPart(b.part, mesh.description)
           // A rotated part's cuboids are authored unrotated in its own bone,
           // so its face looks out along A·(−Z); an aligned one along A·R·(−Z).
-          ? texturedHeadFace(b.part, mesh, proto, aligned ? mul(A, R) : A, b.headPrint)
+          ? texturedHeadFace(b.part, mesh, proto, aligned ? mul(A, R) : A, b.headPrint, defaultFaceAllowed(brickIndex))
           : null;
         if (face) {
           proto = face.proto;
           faceDecal = face;
           if (face.source === 'printed') facePrinted++; else if (face.source === 'art') faceArtCount++; else faceDefault++;
-        } else if (isPlainHead(b.part, mesh)) {
+        } else if (isPlainHead(b.part, mesh) && defaultFaceAllowed(brickIndex)) {
           const decals = faceDecals(proto, material);
           if (decals.length) { proto = { ...proto, cuboids: [...proto.cuboids, ...decals] }; defaultFaces++; }
         }
