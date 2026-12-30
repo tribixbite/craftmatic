@@ -117,6 +117,14 @@ CURATED_ROWS: dict[str, list] = {
     # MINIDOLL_SLOT_CORRECTION for non-doll headgear in lxf-parser.ts; clego's
     # converter seats it with reconvert_dbix.seat_doll_headgear).
     '53117': ['bl_53117pb02.dat', 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    # 119140 "Wig, No. 130" (Rebrickable "Hair Spiky, Manga Style"; 11390's Goku, 2026). A STAND-IN, not this
+    # design: no LDraw file for 119140 exists (library.ldraw.org searched "119140"/"goku", Studio, LDCad, clego
+    # ldraw_ref, 2026-12-30). 53981 "Minifig Hair Spiky Short" was picked by silhouette over 53982 (its bangs
+    # hang over the face) and 62699 (narrow from the front) on output/open-1230/FIG-12-face/hair_compare.png;
+    # Studio maps LDD 53981 -> 53981.dat at identity, so a hair placed for 119140 sits on its head the same way.
+    # Same row as clego reconvert_dbix.py CURATED_ROWS. TODO(119140-ldraw): replace with the real part once
+    # an LDraw file for 119140 exists.
+    '119140': ['53981.dat', 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
     # 76417's LDD-only ids (audit 2026-11-15 A-07, TODO(ldd-hubcap-alias)); neither Studio table names them.
     # 1011124 / 1011115: the two covers of element 6336204, which Rebrickable's elements.csv files as part 72210
     #   "Wheel Covers [Complete Set]"; 76417's inventory has 72210a x4 (5 spoke) and 72210b x2 + 2 spare (9 spoke),
