@@ -40,7 +40,8 @@ function placements(text: string): Placement[] {
 }
 
 describe.skipIf(!existsSync(SOURCE_21065))('21065 Sagrada Familia source: spire cones (FID-09)', () => {
-  const all = placements(readFileSync(SOURCE_21065, 'utf8'));
+  // Read inside the tests: a skipped describe still runs its body at collection, and CI has no clego checkout.
+  const all = existsSync(SOURCE_21065) ? placements(readFileSync(SOURCE_21065, 'utf8')) : [];
   const cones = all.filter(p => p.stem === '28598' && p.colour === TAN);
   const onAxis = (cone: Placement, p: Placement): boolean => p !== cone && Math.abs(p.x - cone.x) <= ACROSS && Math.abs(p.z - cone.z) <= ACROSS;
 
