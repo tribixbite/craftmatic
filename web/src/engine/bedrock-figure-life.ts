@@ -167,6 +167,8 @@ export const FIGURE_SEATING_GRACE_MS = 10 * 60 * 1000;
  * half-width and a step's overshoot past the last planned cell centre (FIG-16, 2026-12-30).
  */
 export const FIGURE_AREA_MARGIN = 1;
+// TODO(figure-vehicle-keepout): the planner reads colliders only, and a parked vehicle entity ships none, so a figure
+// may still walk THROUGH a vehicle that lies inside its area (41395's bus overlaps the area at x 5-7.16, FIG-16).
 
 /** A figure's home record, written by the placement runtime at spawn. World blocks. */
 export interface FigureHome {
