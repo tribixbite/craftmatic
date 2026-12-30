@@ -10,34 +10,18 @@ Parallel agents append ONE section each at the end of this file.
 ## Start here
 
 ### 2026-12-27: the user's own-phone test (7 shots) -> FID-08..11, FIG-12..14, VEH-24 in REQUIREMENTS.md
-- **FID-08 DONE-DEVICE (2026-12-30)**: the user's own phone (Vibrant Visuals) on the 91a252e6 21063 pack: "I think
-  it's fixed"; walls 143,159,203 = the Pixel's x0.80 reading (`output/fid08-user-1230/`). NEXT: rebuild the favourites
-  from the current commit and share (supersedes `output/share-2026-12-26-c67d4c76/`). Pixel at 192.168.0.31 (mDNS).
-- **VEH-24 DONE-OFFLINE**: 60446's ground module flew with the ship (whole-model plane from the title). Fix:
-  `vehicleApartFromScenery` splits titled planes too; under wings only loose bits join (a separate object of
-  `MIN_PARTS`+ stays scenery). 60446 rebuild `output/veh24-1227/` (plane 401, shell 314, sim 13/0); 76286 unchanged;
-  7140's fuel cart + mechanic (119) now a building too. `TODO(tread-cost-sparse)`: the tread planner took ~110 s for
-  7140's small cart at the goldens' 1-stud cells (most of the grid is the plane's empty footprint); the goldens pass
-  `colliderTreads: false`.
-- FID-10 stripes: `_render_fault_audit.ts` finds ~no coplanar overlap (`output/hatch-1227/audit.txt`): not hatching;
-  re-judge after FID-08 (gloss) and with `_pack_render.ts` at the striped spots.
-- 2026-12-30 (the user: "rebuild after addressing all open"; brief `output/open-1230/brief-common.md`, evidence
-  `output/open-1230/<row>/`). MERGED to main, all DONE-OFFLINE, none on a device yet:
-  FIG-14 (loose plain heads = 21360's sweets get no default face), FIG-12 (companion seat on the cloud's drawn top;
-  Goku's hair = 53981 STAND-IN for 119140 `TODO(119140-ldraw)`, face art 3626pr0229 in `output/faces-art-1115`),
-  FID-09 (clego 28598 cone row inverse, 14 sources republished), FIG-13 (line-up figures spawn on reachable floors,
-  `planLineUpSpawns`; sim `figures-stay` judges the collider footprint +2), FID-11 (clego drops the 49308 dome row,
-  44 sources republished). Index hashes synced from clego (e63ef9b6); the live index deploys from `web/public`.
-  New OPEN: FIG-15 (Gondor helmets, LDD 7875, no LDraw mould). Possible next for Goku: torso print `973pzf`.
-  FID-10 MERGED fac2f4f5 (flat slopes ship as rotated skins on the true plane, `TODO(curved-slope)`,
-  `TODO(skin-budget)`); full suite at fac2f4f5 339 files pass. IN FLIGHT: favourites sweep
-  `bun scripts/_favorites_export_sweep.ts --out output/fav-all-fac2f4f5` (log `output/fav-all-fac2f4f5.log`; resume
-  with `--keep`). THEN `new-set.ts 11390` official, `sim.ts <dir> --md=`, `--scenario=regressions --new=<dir>`, faces
-  census vs the 12-26 share, `split.py`, send the zip (the user asked for it; supersedes the unsent c67d4c76 share).
-  Line-up sets not yet measured: 76457, 21360, 42639 (the sweep measures them).
-  Box art (`output/fid08-user-1230/boxart/`) vs the user's 21063 shot: roofs black on the box (32,32,32), slate blue
-  in game (82,94,119): VV sky light + haze, not yet measured against a vanilla black block. 12-27 shots:
-  `output/user-shots-1227/`.
+- **FID-08 DONE-DEVICE (2026-12-30)**: the user's own phone (Vibrant Visuals), 91a252e6 21063 pack, walls
+  143,159,203 = the Pixel's x0.80 reading (`output/fid08-user-1230/`). Pixel at 192.168.0.31 (mDNS).
+- **2026-12-30 SHARE SENT** `output/share-2026-12-30-fac2f4f5/` (2 parts, PACKS.md, SHA256SUMS unzip-verified): 45
+  favourites from the sweep at fac2f4f5 (45/45 OK) + official 11390 (`output/new-11390-fac2f4f5/`, seat 1.85 on the
+  cloud). Sim 299 scenarios, 5 failed = new OPEN FIG-16 (`figures-stay`, ground figures wander; the 12-26 packs fail
+  it as often); 11390 7/0; regressions 56, 0 failed, 27 not tested (fixtures); faces 242 = 12-26. Line-ups all on
+  the model (76457 12, 21360 9, 42639 9, 11377 10, 43267 5). DONE-OFFLINE, none on a device yet: VEH-24, FIG-12/13/14,
+  FID-09/10/11. NEXT on a phone: 21063/10316/77092/11377 slopes, Goku on the cloud, 21065 spire tips, 11377 dome and
+  figures, 21360 sweets, 60446 flight. Open: FIG-15 helmets (LDD 7875, no mould), FIG-16, Goku torso `973pzf`,
+  `TODO(curved-slope)`, `TODO(skin-budget)`, `TODO(tread-cost-sparse)`, 10316 white blotches (VV, unproven), roofs
+  slate blue vs box-art black (measure beside a vanilla black block), 11390 index `n` 1811 vs 1812.
+  Box art `output/fid08-user-1230/boxart/`; 12-27 shots `output/user-shots-1227/`.
 - Saga 25a (1.26.70.3, 10316 at 10c92561 sha 66630773, `output/device-round-2026-12-25a/saga/notes.md`, world 925
   restored byte-equal): fig 1's cape HANGS down his back (`shots/C-fig1-back-b.jpg`, `C-fig1-side.jpg`) -> FIG-10
   DONE-DEVICE. Faces now judged: 1, 12 match their sheets; 7, 8, 13 drawn (3/4 view); 4, 5, 15 covered by hair/beard/hat
