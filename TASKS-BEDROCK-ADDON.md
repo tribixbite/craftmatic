@@ -10,14 +10,9 @@ Parallel agents append ONE section each at the end of this file.
 ## Start here
 
 ### 2026-12-27: the user's own-phone test (7 shots) -> FID-08..11, FIG-12..14, VEH-24 in REQUIREMENTS.md
-- **FID-08 DONE-OFFLINE (2026-12-28)**: the wash-out was ALBEDO, not gloss. Pixel 27a: roughness 0.36/0.70/1.00 drew
-  the same; Pixel 28a (`output/device-round-2026-12-28a/pixel/notes.md`): the VV colour layer at x0.80 matches white
-  concrete beside it (143,164,207 vs 142,162,208; x1.00 read brighter). Shipped: `VIBRANT_ALBEDO_SCALE` 0.8,
-  `<name>_vv.png` per swatch and face atlas, Fancy untouched, `emitSwatch` writes every colour's full set.
-  Built and SENT to the user 2026-12-29: 21063/11377/10316/60446 at 91a252e6 (`output/fid08-91a252e6/`, sim 28 scenarios
-  0 failed, zip sha 727bbb5c). NEXT: the user's verdict on their phone; then a full favourites rebuild. Mode of the
-  user's phone (VV?) unconfirmed. Pixel at
-  192.168.0.31 (mDNS); Minecraft's own imports `Neuschwans`..`(5)` left in its pack folders (adb cannot delete them).
+- **FID-08 DONE-DEVICE (2026-12-30)**: the user's own phone (Vibrant Visuals) on the 91a252e6 21063 pack: "I think
+  it's fixed"; walls 143,159,203 = the Pixel's x0.80 reading (`output/fid08-user-1230/`). NEXT: rebuild the favourites
+  from the current commit and share (supersedes `output/share-2026-12-26-c67d4c76/`). Pixel at 192.168.0.31 (mDNS).
 - **VEH-24 DONE-OFFLINE**: 60446's ground module flew with the ship (whole-model plane from the title). Fix:
   `vehicleApartFromScenery` splits titled planes too; under wings only loose bits join (a separate object of
   `MIN_PARTS`+ stays scenery). 60446 rebuild `output/veh24-1227/` (plane 401, shell 314, sim 13/0); 76286 unchanged;
