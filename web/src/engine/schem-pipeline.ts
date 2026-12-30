@@ -342,6 +342,12 @@ export async function runSchemPipeline(
   /** The figures raised from below the model's base onto it (`raiseFiguresToModelUnderside`), for the warnings. */
   let lineUpLine: string | undefined;
   /**
+   * FIG-13: the placements of the box-art LINE-UP (figures standing on no part beside the model,
+   * `isLineUpFigure`). Left out of the voxel grid, so the grid is the model's and not widened to hold a row of
+   * figures on the table; their figures spawn on the model's reachable floors (playable-addon.ts `planLineUpSpawns`).
+   */
+  let lineUpBricks: ReadonlySet<ParsedBrick> = new Set();
+  /**
    * FIG-09: the brick-built creatures the set canon names (set-canon.ts `creatures`, creature-rig.ts). Their source
    * corrections are applied here, before the stray pass, which keeps their parts as it keeps a figure's, and
    * `discoverSceneActors` makes each one a walking figure. Only with the label heuristics allowed (dev mode): a
@@ -378,6 +384,7 @@ export async function runSchemPipeline(
     const bricksSource = input.source;
     if (bricksSource.kind === 'bricks') {
       const lineUp = await raiseFiguresToModelUnderside(bricksSource.bricks, createPartGeometryProvider());
+      lineUpBricks = lineUp.lineUp.bricks;
       if (lineUp.raised.length) {
         const one = lineUp.raised.length === 1;
         lineUpLine = `Ground: ${lineUp.raised.length} figure${one ? '' : 's'} stood below the model's base (up to ${Math.round(Math.max(...lineUp.raised.map(r => -r.dyLdu)))} LDU) and ${one ? 'was' : 'were'} raised onto it, so the model stands on the ground.`;
@@ -420,30 +427,32 @@ export async function runSchemPipeline(
       earlyMeshes = replanned.early;
       scalePlan = replanned.plan;
       const { planResolutionAtCell, spanOfBricks } = await import('./schem-settings.js');
-      const cell = planResolutionAtCell(spanOfBricks(s.bricks), replanned.plan.lduPerBlock).cellLDU;
+      const cell = planResolutionAtCell(spanOfBricks(s.bricks.filter(b => !lineUpBricks.has(b))), replanned.plan.lduPerBlock).cellLDU;
       if (Math.abs(cell - (s.options.cellLDU ?? NaN)) > 1e-9 || s.options.cellLDU === undefined) {
         s = { ...s, options: { ...s.options, cellLDU: cell } };
         input = { ...input, source: s, modelScale: Math.round(LDU_PER_BLOCK / cell * 1000) / 1000 };
       }
     }
     const options: VoxelizeOptions = wantShapes ? { ...s.options, shapes: true } : s.options;
+    // The line-up's figures are entities that spawn on the model (FIG-13): the grid is the model's alone.
+    const voxelBricks = lineUpBricks.size ? s.bricks.filter(b => !lineUpBricks.has(b)) : s.bricks;
     let hints: ShapeHints | undefined;
     try {
-      const r = await voxelizeLDrawGeometry(s.bricks, colorFn, options, onProgress);
+      const r = await voxelizeLDrawGeometry(voxelBricks, colorFn, options, onProgress);
       // Part geometry unavailable (most parts fell back) → bbox fallback. Judged
       // by the resolver's own fallback count, not by "fewer cells than bricks":
       // at minifig scale (53 LDU cells) a 192-part Senna is ~35 cells and the
       // old test threw the resolved geometry away - with its grid origin, so
       // every component and scene actor then failed to align.
-      if (r.grid.countNonAir() > 0 && r.fallbackPartCount < s.bricks.length * 0.5) {
+      if (r.grid.countNonAir() > 0 && r.fallbackPartCount < voxelBricks.length * 0.5) {
         grid = r.grid;
         sourceOrigin = r.gridOrigin;
         hints = r.shapeHints;
       } else {
-        grid = voxelizeLDraw(s.bricks, colorFn, options).grid;
+        grid = voxelizeLDraw(voxelBricks, colorFn, options).grid;
       }
     } catch {
-      grid = voxelizeLDraw(s.bricks, colorFn, options).grid;
+      grid = voxelizeLDraw(voxelBricks, colorFn, options).grid;
     }
     onProgress('closing surface holes');
     fillSingleVoxelGaps(grid);
@@ -513,7 +522,7 @@ export async function runSchemPipeline(
     if (strayLine) warnings.push(strayLine);
     if (lineUpLine) warnings.push(lineUpLine);
     const screens = [];
-    const figures: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number; creature?: import('./creature-rig.js').AssembledCreature }> = [];
+    const figures: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number; creature?: import('./creature-rig.js').AssembledCreature; lineUp?: true }> = [];
     /** Flyer mounts the set's canon names and the detector found (set-canon.ts, bedrock-flyer.ts), and the ones it did not. */
     let mounts: { frame: NonNullable<typeof sourceOrigin>; items: import('./playable-addon.js').PlayableMount[] } | undefined;
     const mountsMissing: Array<{ style: string; label: string; reason: string }> = [];
@@ -572,6 +581,8 @@ export async function runSchemPipeline(
       const source = { ...input.source, bricks: repaired.bricks };
       /** The resolved hint placements -> the placements this export now holds (a torso may have been repaired). */
       const finalOf = new Map(input.source.bricks.map((b, i) => [b, repaired.bricks[i]!] as const));
+      /** The line-up's placements as this export now holds them (FIG-13). */
+      const lineUpFinal = new Set([...lineUpBricks].map(b => finalOf.get(b) ?? b));
       census.source = { bricks: source.bricks, meshes: sourceMeshes };
       // X-17: `labelHeuristicsAllowed(input)` gates every title / set-number site in this function.
       const heuristics = labelHeuristicsAllowed(input);
@@ -901,7 +912,9 @@ export async function runSchemPipeline(
             // A mount's companion rides its orbit seat (playable-addon.ts), never a chair.
             const mountIndex = mountFigures.get(f);
             const seatIndex = mountIndex === undefined && f.seatIndex !== undefined ? seatIndexOf.get(f.seatIndex) : undefined;
-            figures.push({ bricks: f.bricks, x: p[0], y: p[1], z: p[2], facingLdu: f.facingLdu, ...(seatIndex !== undefined ? { seatIndex } : {}), ...(mountIndex !== undefined ? { mountIndex } : {}), ...(f.creature ? { creature: f.creature } : {}) });
+            // FIG-13: a box-art line-up figure spawns on the model's reachable floors (playable-addon.ts).
+            const lineUp = seatIndex === undefined && mountIndex === undefined && f.bricks.some(b => lineUpFinal.has(b));
+            figures.push({ bricks: f.bricks, x: p[0], y: p[1], z: p[2], facingLdu: f.facingLdu, ...(seatIndex !== undefined ? { seatIndex } : {}), ...(mountIndex !== undefined ? { mountIndex } : {}), ...(f.creature ? { creature: f.creature } : {}), ...(lineUp ? { lineUp: true as const } : {}) });
             for (const brick of f.bricks) movable.add(brick);
           }
           // A source-seated figure gives its seat up to a player who comes to it (bedrock-figure-life.ts), so it `yields`.

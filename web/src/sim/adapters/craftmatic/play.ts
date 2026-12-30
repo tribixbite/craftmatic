@@ -44,12 +44,12 @@ import { LINE_MIN_OUT, LINE_OUT, doorwayGeometry, jumpHelps } from '../../../eng
 import type { AddonAppearance } from './appearance.js';
 import type { VoxelWorld } from '../../world/voxel-world.js';
 import { driverViewWorld, drawnReaches, drawnTopOver, entityDrawn, type DrawnBox } from './drawn.js';
-import { modelToWorld, vehicleCameraEntry, type CraftmaticPack, type Placed } from './pack-facts.js';
+import { modelToWorld, vehicleCameraEntry, type CraftmaticPack, type PlacementFacts, type Placed } from './pack-facts.js';
 import { cockpitCamera } from '../../../engine/vehicle-free-look.js';
 import { collisionScaleAudit, describeBoxRow, describeDrift, describePlace, describeSeatRow, seatOnDrawn, seatOnTop, seatScaleAudit, seatScaleDrift, seats100 } from './seat-scale.js';
 import { COLLIDER_KIT } from '../../../engine/collider-form.js';
 import { PLACED_KEY } from './wand.js';
-import { treadBlocksFor } from '../../../engine/bedrock-placement-pack.js';
+import { colliderSourceCells, treadBlocksFor } from '../../../engine/bedrock-placement-pack.js';
 import { relayRounding, type QuarterTurn } from '../../../engine/bedrock-collider-scale.js';
 import { CREATURE_FAMILY } from '../../../engine/creature-rig.js';
 
@@ -79,6 +79,30 @@ export function placedOf(ctx: StepContext): Placed {
   const p = ctx.state[PLACED_KEY] as Placed | undefined;
   if (!p) throw new Error('no placement: a `place` step must come first');
   return p;
+}
+
+/** How far (blocks at 100 %) past the model's footprint a living figure may stand before `figures-stay` fails it. */
+export const FIGURE_STAY_MARGIN = 2;
+
+/**
+ * The world box (x/z; inclusive of a block's far side) `figures-stay` keeps a figure in: the MODEL's footprint -
+ * the x/z extent of the collider cells the pack ships, else the grid less its margin - grown by
+ * `FIGURE_STAY_MARGIN` blocks at the placed size, turned and sized like the placement (FIG-13, 2026-12-30). The
+ * placement's own box was the GRID, which the export widened to hold a box-art line-up on the grass, so 11377's ten
+ * figures 6-24 blocks east of the city stood "inside the model" to this check and `play-100-0` passed. Pure.
+ */
+export function figureStayBox(facts: PlacementFacts, placed: Placed): { x0: number; z0: number; x1: number; z1: number } {
+  let x0 = facts.margin.x0, z0 = facts.margin.z0, x1 = facts.width - facts.margin.x1, z1 = facts.length - facts.margin.z1;
+  if (facts.colliders) {
+    const cells = colliderSourceCells(facts.colliders);
+    if (cells.length) {
+      x0 = Math.min(...cells.map(c => c.x)); z0 = Math.min(...cells.map(c => c.z));
+      x1 = Math.max(...cells.map(c => c.x)) + 1; z1 = Math.max(...cells.map(c => c.z)) + 1;
+    }
+  }
+  const m = FIGURE_STAY_MARGIN;
+  const corners = [[x0 - m, z0 - m], [x1 + m, z0 - m], [x0 - m, z1 + m], [x1 + m, z1 + m]].map(([x, z]) => modelToWorld(facts, placed, { x: x!, y: 0, z: z! }));
+  return { x0: Math.min(...corners.map(c => c.x)), z0: Math.min(...corners.map(c => c.z)), x1: Math.max(...corners.map(c => c.x)), z1: Math.max(...corners.map(c => c.z)) };
 }
 
 /** The ride seat of ride `index` (its idle seat carries the index). */
@@ -703,6 +727,7 @@ export function playHandlers(pack: CraftmaticPack, appearance: AddonAppearance):
     /** Let the figures live: `{ ticks }`; each must stay inside the model's box. */
     async figuresLive(step: AnyStep, ctx: StepContext) {
       const placed = placedOf(ctx), ticks = Number(step['ticks'] ?? 6000);
+      const stay = figureStayBox(pack.placement, placed);
       // The child steps back out of the way (a figure yields a seat to a player within reach).
       teleport(ctx.sim.host, ctx.player, { x: placed.from.x - 6.5, y: placed.from.y, z: placed.from.z - 6.5 });
       const figs = [...ctx.sim.engine.entities.values()].filter(e => e.valid && /_fig\d+$/.test(e.typeId));
@@ -729,9 +754,9 @@ export function playHandlers(pack: CraftmaticPack, appearance: AddonAppearance):
           // A figure on a mount is where its mount takes it: the flyer companion's orbit runs outside the model on purpose.
           if (!fg.valid || out.has(fg.id) || fg.ridingOn) continue;
           const l = fg.location;
-          if (l.x < placed.from.x - 1 || l.x > placed.to.x + 2 || l.z < placed.from.z - 1 || l.z > placed.to.z + 2 || l.y < placed.from.y - 1) {
+          if (l.x < stay.x0 || l.x > stay.x1 || l.z < stay.z0 || l.z > stay.z1 || l.y < placed.from.y - 1) {
             out.add(fg.id);
-            ctx.violate({ invariant: 'figures-stay', message: `${fg.typeId} left the model's box`, evidence: { at: pt(l), box: { from: placed.from, to: placed.to } } });
+            ctx.violate({ invariant: 'figures-stay', message: `${fg.typeId} stands off the model (more than ${FIGURE_STAY_MARGIN} blocks past its footprint)`, evidence: { at: pt(l), box: stay } });
           }
         }
       }

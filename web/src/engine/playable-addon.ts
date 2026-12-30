@@ -60,7 +60,7 @@ import { doorwayWalkSummary } from './interactive-walk.js';
 import { COCKPIT_CLIENT_LAGS, FREE_LOOK, NATIVE_HEADING_PROPERTY, NATIVE_STEER, cockpitCamera, cockpitLagFor, type CockpitClientLag, freeLookStart, freeLookStep, nativeSteerStart, nativeSteerStep, type FreeLookParams, type NativeSteerParams } from './vehicle-free-look.js';
 import { CAMERA_OWNER_TAG, CAMERA_SWEEP_TICKS, releaseOrphanCameras } from './camera-release.js';
 import { shareScriptWorld } from './player-roster.js';
-import { cellSpanLookup, figureLifeScript, FIGURE_TUNING, resolveFigureSpawn, seatTapConfig, separateFigureSpawns, type FigureSpawn, type FigureTuning, type SpanLookup } from './bedrock-figure-life.js';
+import { cellSpanLookup, colliderStandingTops, figureLifeScript, FIGURE_TUNING, fineReachFloors, lineUpGroundSpot, planLineUpSpawns, resolveFigureSpawn, seatTapConfig, separateFigureSpawns, type FigureSpawn, type FigureTuning, type SpanLookup } from './bedrock-figure-life.js';
 import { MECHANISM, MECHANISM_FAMILY, mechanismAnimation, mechanismBehavior, mechanismHitBox, mechanismLangLines, mechanismRig, mechanismsScript, sweptPoints, widenVisibleBounds, type CrankTrain, type CrankTrainReport, type MechanismRuntimeConfig } from './bedrock-mechanism.js';
 import { INTERACTIVE_FAMILY, INTERACTIVE_PROPERTY, OPEN_DEG, PASSAGE_KINDS, SWING_SECONDS, interactiveAnimation, interactiveBehavior, interactiveLangLines, interactiveRig, interactiveRuntimeItem, interactivesScript, interactiveHitboxes, interactiveNoun, separateHitboxes, SEAT_HIT_BOX, INTERACTIVE_TURN_PROPERTY, INTERACTIVE_SIZE_PROPERTY, type InteractiveHitboxes, linkSharedDoorways, pairDoubleDoors, planInteractiveColliders, accessAvoidCells, captureDoorwayNeighbours, type InteractiveColliderPlan, INTERACTIVE_REACH_NOTE, type InteractiveRuntimeConfig, type InteractiveRuntimeItem, type SceneInteractive } from './bedrock-interactives.js';
 declare const world: any;
@@ -147,7 +147,11 @@ export interface PlayableAddonOptions {
      * mount in `mounts` and spawns riding its orbit seat (never a walker). One with a `creature` is a brick-built
      * creature (FIG-09, creature-rig.ts): it compiles on its own rig and walks on its own gait.
      */
-    figures?: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number; creature?: AssembledCreature }>;
+    /**
+     * `lineUp`: the figure stood in the source's box-art line-up on no part beside the model (`isLineUpFigure`,
+     * FIG-13); it spawns on the model's reachable floors (`planLineUpSpawns`), not where the source put it.
+     */
+    figures?: Array<{ bricks: ParsedBrick[]; x: number; y: number; z: number; facingLdu: [number, number]; seatIndex?: number; mountIndex?: number; creature?: AssembledCreature; lineUp?: true }>;
     /** Free seats in the scenery, in grid coordinates: each gets an invisible rideable seat entity. */
     seats?: Array<{ x: number; y: number; z: number; yaw: number; label: string }>;
     /** Continuous measured 3D track routes; open routes safely reverse at their ends. */
@@ -4069,6 +4073,10 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
     })() : undefined;
     const figureSpanAt: SpanLookup | undefined = figureCellAt ? cellSpanLookup(figureCellAt) : undefined;
     const spawnFixes: Array<{ label: string; spawn: FigureSpawn }> = [];
+    /** The box-art line-up's figures (FIG-13): their actor index, body height and half width, spawned on the model below. */
+    const lineUpActors: Array<{ actor: number; label: string; body: number; half: number }> = [];
+    /** What became of the line-up (`craftmatic-diagnostics.json` `lineUp`), when the set had one. */
+    let lineUpReport: { figures: number; onModel: number; ground: number; candidates: number } | undefined;
     for (const [k, fig] of (options.figures ?? []).entries()) {
         const rawFig = `${id}_fig${k + 1}`;
         const fcid = entityId(rawFig, 'f');
@@ -4107,7 +4115,10 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
             figureKindCounts['figure'] = (figureKindCounts['figure'] ?? 0) + 1;
             continue;
         }
-        if (figureSpanAt && figureCellAt && placementColliders && fig.seatIndex === undefined) {
+        if (fig.lineUp && figureSpanAt && placementColliders && fig.seatIndex === undefined) {
+            // FIG-13: planned with the rest of the line-up once every other figure stands (below).
+            lineUpActors.push({ actor: actors.length, label: flabel, body: figureBodies[`${PACK_NAMESPACE}:${fcid}`]!, half: figureCollisionBox(fgeo.sizeBlocks, options.figureCollisionHeight).width / 2 });
+        } else if (figureSpanAt && figureCellAt && placementColliders && fig.seatIndex === undefined) {
             const { width, length } = placementColliders;
             const half = figureCollisionBox(fgeo.sizeBlocks, options.figureCollisionHeight).width / 2;
             const carried = cellSpanLookup(figureCellAt, { x0: at.x - half, x1: at.x + half, z0: at.z - half, z1: at.z + half });
@@ -4121,6 +4132,30 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         figureActorIndex.set(k, actors.length - 1);
         extraComponents.push({ id: fcid, label: flabel, kind: 'figure', provenance: fgeo.creature ? `brick-built creature (${fgeo.creature.name}): ${fgeo.creature.legs.length} limbs on a wave gait, ${Math.round(fgeo.creature.gait.duty * 100)} percent duty, ${fgeo.creature.gait.cycleBlocks} blocks per cycle` : fig.seatIndex !== undefined ? 'minifig sitting in the build' : 'minifig standing in the build' });
         figureKindCounts['figure'] = (figureKindCounts['figure'] ?? 0) + 1;
+    }
+    // FIG-13: the box-art line-up stands on the model's reachable floors, spread out, never inside a collider; where
+    // no floor has room it is set on the ground just beside the model (`lineUpGroundSpot`), and the warning counts it.
+    if (lineUpActors.length && figureSpanAt && figureCellAt && placementColliders) {
+        const { width, length } = placementColliders;
+        const inGrid = (x: number, z: number): boolean => x >= 0 && z >= 0 && x < width && z < length;
+        const lineUpSet = new Set(lineUpActors.map(l => l.actor));
+        const existing = [...figureActorIndex.values()].filter(a => !lineUpSet.has(a) && actors[a]!.rideOf === undefined).map(a => actors[a]!);
+        const floors = fineReach?.size ? fineReachFloors(fineReach, length) : colliderStandingTops(figureSpanAt, placementColliders);
+        const body = Math.max(...lineUpActors.map(l => l.body)), half = Math.max(...lineUpActors.map(l => l.half));
+        const plan = planLineUpSpawns(figureSpanAt, floors, lineUpActors.length, body, existing, {
+            maxUp: FIGURE_TUNING.maxUp, maxDown: FIGURE_TUNING.maxDown, allowed: inGrid,
+            onModel: (x, y, z) => y >= 0 && figureCellAt(x, y, z) !== undefined,
+            carriedAt: (x, z) => cellSpanLookup(figureCellAt, { x0: x + 0.5 - half, x1: x + 0.5 + half, z0: z + 0.5 - half, z1: z + 0.5 + half }),
+        });
+        const grounded: string[] = [];
+        lineUpActors.forEach((l, i) => {
+            const spot = plan.spots[i];
+            const a = actors[l.actor]!;
+            if (spot) Object.assign(a, { x: spot.x, y: spot.y, z: spot.z });
+            else { Object.assign(a, lineUpGroundSpot(a, width, length, grounded.length)); grounded.push(l.label.replace(`${label} `, '')); }
+        });
+        lineUpReport = { figures: lineUpActors.length, onModel: lineUpActors.length - grounded.length, ground: grounded.length, candidates: plan.candidates };
+        warnings.push(`${label}: ${lineUpActors.length} figure${lineUpActors.length === 1 ? '' : 's'} of the box-art line-up beside the model spawn on its reachable floors (${lineUpActors.length - grounded.length} on the model, spread over ${plan.candidates} roomy floor spots${grounded.length ? `; ${grounded.length} found no floor with room and stand on the ground beside it: ${grounded.join(', ')}` : ''}).`);
     }
     // Two standing figures recorded on one spot spawn inside each other (76435's 1 and 8): move the later one aside.
     if (figureSpanAt && placementColliders) {
@@ -4574,6 +4609,8 @@ export async function buildPlayableAddon(grid: BlockGrid, options: PlayableAddon
         ...(options.accessMargin ? { accessMargin: { ...options.accessMargin, used: accessMarginUsed } } : {}),
         // Not an `accessMargin`: the line-up is part of the model, so the model's corner is the grid's (`Placed.corner`).
         ...(lineUpMargin ? { lineUpMargin } : {}),
+        // FIG-13: the box-art line-up spawned on the model (how many stand on it, how many on the ground beside it).
+        ...(lineUpReport ? { lineUp: lineUpReport } : {}),
         entities: diagnostics,
         ...(spatialShell ? { spatialShell } : {}),
         ...(coasterConfig && coasterRide ? { coaster: coasterDiagnostics(coasterConfig, coasterRide) } : {}),

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { SourceCell } from '../web/src/engine/bedrock-collider-scale.js';
 import { host } from './_placement-host.js';
 import { simHost, solidBelow } from './_sim-host.js';
-import { blockSpan, cellSpanLookup, exploreWalkable, FIGURE_SEATING_GRACE_MS, FIGURE_SEATING_PROPERTY, FIGURE_TUNING, figureLifeScript, SEAT_TAP, pathTo, resolveFigureSpawn, separateFigureSpawns, spawnLift, standFeetAt, type FigureLifeConfig, type SpanLookup } from '../web/src/engine/bedrock-figure-life.js';
+import { blockSpan, cellSpanLookup, colliderStandingTops, exploreWalkable, fineReachFloors, LINE_UP_GROUND_OFFSET, LINE_UP_MIN_ROOM, lineUpGroundSpot, planLineUpSpawns, FIGURE_SEATING_GRACE_MS, FIGURE_SEATING_PROPERTY, FIGURE_TUNING, figureLifeScript, SEAT_TAP, pathTo, resolveFigureSpawn, separateFigureSpawns, spawnLift, standFeetAt, type FigureLifeConfig, type SpanLookup } from '../web/src/engine/bedrock-figure-life.js';
 import { simulateFigureLife, type SimSample, type SimWorld } from '../web/src/sim/adapters/craftmatic/figure-life.js';
 import { ENTITY_FORMAT_VERSION, seatBehavior } from '../web/src/engine/playable-addon.js';
 import { seatHitBox } from '../web/src/engine/bedrock-interactives.js';
@@ -958,5 +958,57 @@ describe('a tap on a furniture seat (SEAT-04)', () => {
     h.run(2);
     expect(player.ridingOn).toBeUndefined();
     expect(h.lines('actionbar', 'Kid')).toEqual([SEAT_TAP.TEXT.wall]);
+  });
+});
+
+describe('the box-art line-up spawns on the model (FIG-13)', () => {
+  // A 12 x 8 model: a ground-floor plate (0..3/16) over x 0..11, a solid 2-block wall row at z 4 (x 0..11) with a
+  // roof deck (2..2.19) over z 0..3.
+  const model = (): SourceCell[] => {
+    const cells: SourceCell[] = [];
+    for (let x = 0; x < 12; x++) for (let z = 0; z < 8; z++) {
+      if (z === 4) { cells.push({ x, y: 0, z, lo: 0, hi: 16 }); cells.push({ x, y: 1, z, lo: 0, hi: 16 }); continue; }
+      cells.push({ x, y: 0, z, lo: 0, hi: 3 });
+      if (z < 4) cells.push({ x, y: 2, z, lo: 0, hi: 3 });
+    }
+    return cells;
+  };
+  const opts = (cells: SourceCell[]) => {
+    const m = new Map(cells.map(c => [`${c.x},${c.y},${c.z}`, c]));
+    return { maxUp: FIGURE_TUNING.maxUp, maxDown: FIGURE_TUNING.maxDown, allowed: (x: number, z: number) => x >= 0 && z >= 0 && x < 12 && z < 8, onModel: (x: number, y: number, z: number) => m.has(`${x},${y},${z}`) };
+  };
+
+  it('stands ten line-up figures on the model\'s floors, spread out, none inside a collider and none on the ground', () => {
+    const cells = model(), span = spansOf(cells, 0);
+    const plan = planLineUpSpawns(span, colliderStandingTops(span, { width: 12, height: 4, length: 8 }), 10, 1.8, [{ x: 6.5, y: 3 / 16, z: 6.5 }], opts(cells));
+    expect(plan.spots.every(s => s !== null)).toBe(true);
+    const spots = plan.spots as Array<{ x: number; y: number; z: number; room: number }>;
+    for (const s of spots) {
+      // On a floor of the model (the plate, the wall's top or the roof deck), never the ground, the body clear above it.
+      expect([3 / 16, 2, 2 + 3 / 16].some(f => Math.abs(s.y - f) < 1e-9)).toBe(true);
+      expect(standFeetAt(span, Math.floor(s.x), Math.floor(s.z), s.y, 1.8, 0, 0)).toBeCloseTo(s.y, 9);
+      expect(s.room).toBeGreaterThanOrEqual(LINE_UP_MIN_ROOM);
+    }
+    // Spread: the closest pair stands at least two blocks apart, and none on the figure already standing at (6.5, 6.5).
+    let closest = Infinity;
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) closest = Math.min(closest, Math.hypot(spots[i]!.x - spots[j]!.x, spots[i]!.y - spots[j]!.y, spots[i]!.z - spots[j]!.z));
+    expect(closest).toBeGreaterThanOrEqual(2);
+    for (const s of spots) expect(Math.hypot(s.x - 6.5, s.y - 3 / 16, s.z - 6.5)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reads the fine walk\'s floors (sixteenths per column) and gives null once no floor is left', () => {
+    const cells = model(), span = spansOf(cells, 0);
+    // A walk that reached only the wall's top at (3, 4), 2 blocks up: one roomy spot (the wall top and the deck beside it).
+    const reach = new Map<number, number[]>([[3 * 8 + 4, [32]]]);
+    const plan = planLineUpSpawns(span, fineReachFloors(reach, 8), 2, 1.8, [], opts(cells));
+    expect(plan.candidates).toBe(1);
+    expect(plan.spots[0]).toEqual(expect.objectContaining({ x: 3.5, y: 2, z: 4.5 }));
+    expect(plan.spots[1]).toBeNull();
+    // The fallback: the ground just past the grid's nearest edge, the next figure stepped along that edge.
+    const g = lineUpGroundSpot({ x: 30, z: 5 }, 12, 8, 0);
+    expect(g).toEqual({ x: 12 + LINE_UP_GROUND_OFFSET, y: 0, z: 5 });
+    const g1 = lineUpGroundSpot({ x: 30, z: 5 }, 12, 8, 1);
+    expect(g1.x).toBe(g.x);
+    expect(g1.z).toBeCloseTo(4.2, 9);
   });
 });

@@ -512,6 +512,115 @@ export function resolveFigureSpawn(
   return { x: at.x, y: at.y, z: at.z, kind: 'kept', drop: 0, shift: 0, room: 0 };
 }
 
+/** Cells (capped at `ROOM_PROBE_CELLS`) a line-up figure's spawn spot must reach: a 3 x 3 floor, so it can stroll. */
+export const LINE_UP_MIN_ROOM = 9;
+
+/** What `planLineUpSpawns` decided: one spot per figure (null = no floor with room: the caller's fallback). */
+export interface LineUpSpawnPlan {
+  spots: Array<{ x: number; y: number; z: number; room: number } | null>;
+  /** Standable floor spots on the model with at least `LINE_UP_MIN_ROOM` cells of room, before any was taken. */
+  candidates: number;
+}
+
+/**
+ * Where the box-art LINE-UP's figures spawn (FIG-13, 2026-12-30): on the model's REACHABLE floors, spread out.
+ *
+ * `floors` are the columns and feet heights a walk over the model reached (the export's fine access walk at 100 %,
+ * `fineReachColumns`, or the colliders' standing tops where there is no walk). A floor is a candidate when
+ *  - it is ON the model (`onModel(x, y, z)`: the cell under the feet is one of the pack's colliders, not the ground),
+ *  - a body of `body` blocks stands there (`standFeetAt` within a sixteenth: headroom, never inside a collider),
+ *  - the figure's own footprint at the column centre is carried (`carriedAt`, when given: a clearance form pulled back
+ *    to a corner of the cell is not under it, FIG-01), and
+ *  - it reaches at least `LINE_UP_MIN_ROOM` cells (`exploreWalkable` within `allowed`, `ROOM_PROBE_CELLS` at most).
+ * The figures take candidates one at a time, each the one farthest (3-D, blocks) from every figure already standing
+ * (`existing`) and every spot already taken - a farthest-point spread, so ten figures do not stand in one courtyard -
+ * ties to the roomier, then the lower, then the first column. When the candidates run out the rest get null. Pure.
+ */
+export function planLineUpSpawns(
+  spanAt: SpanLookup, floors: Iterable<{ x: number; z: number; feet: number }>, count: number, body: number,
+  existing: ReadonlyArray<{ x: number; y: number; z: number }>,
+  opts: {
+    maxUp: number; maxDown: number;
+    allowed: (x: number, z: number) => boolean;
+    onModel: (x: number, y: number, z: number) => boolean;
+    carriedAt?: (x: number, z: number) => SpanLookup;
+  },
+): LineUpSpawnPlan {
+  const seen = new Set<string>();
+  const cands: Array<{ x: number; y: number; z: number; room: number }> = [];
+  for (const f of floors) {
+    if (!opts.allowed(f.x, f.z)) continue;
+    const feet = standFeetAt(spanAt, f.x, f.z, f.feet, body, 1 / 16, 1 / 16);
+    if (feet === null || feet <= 1e-6) continue;
+    const key = `${f.x},${feet},${f.z}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!opts.onModel(f.x, Math.floor(feet - 1e-6), f.z)) continue;
+    if (opts.carriedAt && standFeetAt(opts.carriedAt(f.x, f.z), f.x, f.z, feet, body, 1e-6, 1e-6) === null) continue;
+    const room = exploreWalkable(spanAt, { x: f.x, z: f.z, feet }, body, opts.maxUp, opts.maxDown,
+      (ax, az) => opts.allowed(ax, az), ROOM_PROBE_CELLS, standFeetAt).length;
+    if (room >= LINE_UP_MIN_ROOM) cands.push({ x: f.x + 0.5, y: feet, z: f.z + 0.5, room });
+  }
+  const candidates = cands.length;
+  const taken: Array<{ x: number; y: number; z: number }> = [...existing];
+  const spots: LineUpSpawnPlan['spots'] = [];
+  for (let k = 0; k < count; k++) {
+    let best = -1, bestD = -Infinity;
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i]!;
+      const d = taken.length ? Math.min(...taken.map(t => Math.hypot(c.x - t.x, c.y - t.y, c.z - t.z))) : 0;
+      const b = best >= 0 ? cands[best]! : undefined;
+      if (d > bestD + 1e-9 || (b && Math.abs(d - bestD) <= 1e-9 && (c.room > b.room || (c.room === b.room && c.y < b.y - 1e-9)))) { best = i; bestD = d; }
+    }
+    if (best < 0) { spots.push(null); continue; }
+    const c = cands.splice(best, 1)[0]!;
+    spots.push(c);
+    taken.push(c);
+  }
+  return { spots, candidates };
+}
+
+/**
+ * The floors of a fine reach walk (`fineReachColumns`: column key `x * length + z` -> standing tops in sixteenths of
+ * a block) as `planLineUpSpawns` reads them. Pure.
+ */
+export function fineReachFloors(reach: ReadonlyMap<number, readonly number[]>, length: number): Array<{ x: number; z: number; feet: number }> {
+  const out: Array<{ x: number; z: number; feet: number }> = [];
+  for (const [key, tops] of reach) {
+    const x = Math.floor(key / length), z = key - x * length;
+    for (const t of tops) out.push({ x, z, feet: t / 16 });
+  }
+  return out;
+}
+
+/** Every collision span's top in a `width` x `height` x `length` grid, as floors for `planLineUpSpawns` when no walk was kept. Pure. */
+export function colliderStandingTops(spanAt: SpanLookup, dims: { width: number; height: number; length: number }): Array<{ x: number; z: number; feet: number }> {
+  const out: Array<{ x: number; z: number; feet: number }> = [];
+  for (let x = 0; x < dims.width; x++) for (let z = 0; z < dims.length; z++) for (let y = 0; y < dims.height; y++) {
+    const s = spanAt(x, y, z);
+    if (s) out.push({ x, z, feet: s[1]! });
+  }
+  return out;
+}
+
+/** How far (blocks) past the grid's edge a line-up figure with no floor on the model stands on the ground. */
+export const LINE_UP_GROUND_OFFSET = 0.7;
+
+/**
+ * The fallback for a line-up figure no floor on the model has room for (`planLineUpSpawns` null): the ground just
+ * beside the model, its source spot pulled in to `LINE_UP_GROUND_OFFSET` past the grid's nearest edge, the `k`-th
+ * such figure stepped 0.8 along that edge (alternating sides) so they do not share a spot. Pure.
+ */
+export function lineUpGroundSpot(at: { x: number; z: number }, width: number, length: number, k: number): { x: number; y: number; z: number } {
+  const lo = -LINE_UP_GROUND_OFFSET;
+  const clampX = (v: number): number => Math.min(width + LINE_UP_GROUND_OFFSET, Math.max(lo, v));
+  const clampZ = (v: number): number => Math.min(length + LINE_UP_GROUND_OFFSET, Math.max(lo, v));
+  const step = (k % 2 ? -1 : 1) * 0.8 * Math.ceil(k / 2);
+  const x = clampX(at.x), z = clampZ(at.z);
+  // Spread along the edge it was pulled to: x pulled in, so step along z (and the other way round).
+  return x !== at.x ? { x, y: 0, z: clampZ(z + step) } : { x: clampX(x + step), y: 0, z };
+}
+
 /**
  * Host only, at export: collision spans over a pack's collider cells.
  *
