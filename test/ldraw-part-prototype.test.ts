@@ -3,7 +3,7 @@ import type { LdrawPartMesh, LdrawTriangle, Vec3 } from '../web/src/engine/ldraw
 import {
   LEGO_ENTITY_QUALITY, PLANNER_COARSEST_LDU, bestOfCuboids, compilePartPrototype, createPrototypeCache, downsample, fillInterior, greedyCuboids, greedyCuboidsOrdered,
   FAR_SLIVER_LDU, decomposeLattice, foldFarSlivers, maxBoxCuboids, planPartGrains, rasterizeSurface, resolveEntityQuality, silhouetteIoU, silhouetteReference, triangleBoxOverlap,
-  type GrainPlanPart, type LegoEntityQuality,
+  type GrainPlanPart, type LegoEntityQuality, type PartSkin,
 } from '../web/src/engine/ldraw-part-prototype.js';
 
 // ─── Synthetic meshes (part-local LDU, LDraw −Y up) ───────────────────────────
@@ -402,6 +402,133 @@ describe('best-of decomposition', () => {
     expect(cellsOf(g).size).toBe(solid);
     for (const c of [ordered, mb, best]) expect(cellsOf(c)).toEqual(cellsOf(g));
     expect(best.length).toBe(Math.min(g.length, mb.length, ...[[0, 1, 2], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map(o => greedyCuboidsOrdered(coarse, m.bounds.max, o as [number, number, number]).length)));
+  });
+});
+
+// ─── Sloped-face skins (FID-10) ──────────────────────────────────────────────
+
+/** A skin's eight corners, part-local LDU. */
+const skinCorners = (s: PartSkin): Vec3[] => {
+  const out: Vec3[] = [];
+  for (let k = 0; k < 8; k++) {
+    const f = [k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1];
+    out.push([0, 1, 2].map(i => s.centre[i]! + f[0]! * s.half[0] * s.axes[0][i]! + f[1]! * s.half[1] * s.axes[1][i]! + f[2]! * s.half[2] * s.axes[2][i]!) as Vec3);
+  }
+  return out;
+};
+const dotv = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+describe('sloped-face skins', () => {
+  // The slope's ramp runs from (y -24, z 0) down to (y 0, z 40): outward normal up (-Y) and forward (+Z).
+  const N: Vec3 = (() => { const l = Math.hypot(40, 24); return [0, -40 / l, 24 / l]; })();
+  const PLANE = dotv(N, [0, 0, 40]);
+
+  for (const q of [Q2]) {
+    it(`covers a flat slope face with one skin on the true plane, over every step (${q.microcellLdu} LDU)`, () => {
+      const p = compilePartPrototype(mesh('slope', slope()), q);
+      expect(p.skins).toHaveLength(1);
+      const s = p.skins![0]!;
+      // Right-handed axes, the third the outward normal.
+      for (let i = 0; i < 3; i++) expect(s.axes[2][i]).toBeCloseTo(N[i]!, 6);
+      const c = [s.axes[0][1] * s.axes[1][2] - s.axes[0][2] * s.axes[1][1], s.axes[0][2] * s.axes[1][0] - s.axes[0][0] * s.axes[1][2], s.axes[0][0] * s.axes[1][1] - s.axes[0][1] * s.axes[1][0]];
+      for (let i = 0; i < 3; i++) expect(c[i]).toBeCloseTo(s.axes[2][i]!, 9);
+      // It spans the whole face: 20 wide, 46.65 along the fall.
+      expect([2 * s.half[0], 2 * s.half[1]].sort((a, b) => a - b).map(v => Math.round(v * 100) / 100)).toEqual([20, 46.65]);
+      // Its outer face is on or just over the plane (by the steps' protrusion, at most 1.5 cells) and its inner
+      // face reaches back to the plane.
+      const outer = dotv(N, s.centre) + s.half[2], inner = dotv(N, s.centre) - s.half[2];
+      expect(outer - PLANE).toBeGreaterThanOrEqual(-1e-9);
+      expect(outer - PLANE).toBeLessThanOrEqual(1.5 * q.microcellLdu + 1e-9);
+      expect(inner).toBeLessThanOrEqual(PLANE + 1e-9);
+      // No step corner stands proud of the skin's outer face.
+      for (const cb of p.cuboids) for (let k = 0; k < 8; k++) {
+        const v: Vec3 = [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]];
+        expect(dotv(N, v)).toBeLessThanOrEqual(outer + 1e-6);
+      }
+      expect(p.metrics.skinnedFaces).toBe(1);
+    });
+  }
+
+  it('draws a triangular sloped face (a corner slope) as strips on one plane covering the triangle', () => {
+    // Base square at y 0, apex over the (0, 0) corner: the inclined face is the triangle (40,0,0) (0,0,40) (0,-24,0).
+    const tris: LdrawTriangle[] = [
+      { a: [40, 0, 0], b: [0, 0, 40], c: [0, -24, 0], color: 16 },
+      { a: [0, 0, 0], b: [40, 0, 0], c: [0, -24, 0], color: 16 },
+      { a: [0, 0, 0], b: [0, 0, 40], c: [0, -24, 0], color: 16 },
+    ];
+    const p = compilePartPrototype(mesh('corner', tris), Q2);
+    expect(p.skins!.length).toBeGreaterThan(1);
+    expect(p.skins!.length).toBeLessThanOrEqual(24);
+    const n0 = p.skins![0]!.axes[2];
+    for (const s of p.skins!) for (let i = 0; i < 3; i++) expect(s.axes[2][i]).toBeCloseTo(n0[i]!, 9);
+    // Outward: up and away from the apex corner.
+    expect(n0[1]).toBeLessThan(0);
+    expect(n0[0]).toBeGreaterThan(0);
+    // The strips' area is the triangle's within 15 percent (their outline steps on the 2 LDU grid).
+    const tri = 0.5 * Math.hypot(...([[0, 24, 40], [40, 24, 0]].reduce((a, b) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!]) as [number, number, number]));
+    const area = p.skins!.reduce((sum, s) => sum + 4 * s.half[0] * s.half[1], 0);
+    expect(area / tri).toBeGreaterThan(0.85);
+    expect(area / tri).toBeLessThan(1.15);
+  });
+
+  it('leaves curved faces, axis-aligned faces and translucent parts stepped, and counts the curved ones', () => {
+    const d = compilePartPrototype(mesh('dome', dome()), Q2);
+    expect(d.skins).toBeUndefined();
+    expect(d.metrics.skinnedSlopeArea).toBe(0);
+    expect(d.metrics.steppedSlopeArea).toBeGreaterThan(1000);
+    expect(compilePartPrototype(mesh('brick', box(-20, 20, -24, 0, -10, 10)), Q2).skins).toBeUndefined();
+    // A wedge plate's flat top is axis-aligned; its diagonal side is a flat face off every axis and is skinned.
+    const w = compilePartPrototype(mesh('wedge', wedge()), Q2);
+    expect(w.skins).toHaveLength(1);
+    expect(w.skins![0]!.axes[2].map(v => Math.round(v * 1000) / 1000 + 0)).toEqual([0.707, 0, 0.707]);
+    expect(compilePartPrototype(mesh('glass', slope()), Q2, { hollow: true }).skins).toBeUndefined();
+  });
+
+  it('cuts a coarsened part\'s stair back so its skin stands at most 3 LDU proud, and reaches the skin down past the cut', () => {
+    // Uncut, the stair stands further past the face the coarser the cell (31 degrees: 3.6 LDU at 4 LDU, more at 8),
+    // and a skin lifted over it would float in front of the part.
+    for (const q of [Q, { ...Q, microcellLdu: 8 }]) {
+      const p = compilePartPrototype(mesh('slope', slope()), q);
+      expect(p.skins).toHaveLength(1);
+      const s = p.skins![0]!;
+      const outer = dotv(N, s.centre) + s.half[2], inner = dotv(N, s.centre) - s.half[2];
+      expect(outer - PLANE).toBeLessThanOrEqual(3 + 1e-9);
+      expect(inner).toBeLessThan(PLANE);
+      // No stair corner stands through the skin.
+      for (const cb of p.cuboids) for (let k = 0; k < 8; k++) {
+        const v: Vec3 = [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]];
+        expect(dotv(N, v)).toBeLessThanOrEqual(outer + 1e-6);
+      }
+      // And nothing between the skin and the stair is open: every cuboid corner above the skin's inner face is under it.
+      const gapCorners = p.cuboids.flatMap(cb => [0, 1, 2, 3, 4, 5, 6, 7].map(k => [k & 1 ? cb.max[0] : cb.min[0], k & 2 ? cb.max[1] : cb.min[1], k & 4 ? cb.max[2] : cb.min[2]] as Vec3));
+      expect(Math.max(...gapCorners.map(v => dotv(N, v)))).toBeGreaterThanOrEqual(inner - 1e-6);
+    }
+  });
+
+  it('leaves no hair-thin cuboid behind a cut stair cell (the far-sliver row goes with it)', () => {
+    // The ramp ends 0.05 LDU past a 4 LDU grid plane: that last row folds into the cell before it only while that
+    // cell is solid; with the cell cut, it shipped as a 0.05 LDU cuboid (11377: 25 -> 107 placed at 4 LDU).
+    const tris: LdrawTriangle[] = [
+      ...quad([-10, -24, 0], [10, -24, 0], [10, 0, 0], [-10, 0, 0]),
+      ...quad([-10, -24, 0], [10, -24, 0], [10, 0, 40.05], [-10, 0, 40.05]),
+      { a: [-10, -24, 0], b: [-10, 0, 0], c: [-10, 0, 40.05], color: 16 },
+      { a: [10, -24, 0], b: [10, 0, 0], c: [10, 0, 40.05], color: 16 },
+    ];
+    for (const q of [Q, { ...Q, microcellLdu: 8 }]) {
+      const p = compilePartPrototype(mesh('slope-sliver', tris), q);
+      expect(p.skins).toHaveLength(1);
+      for (const c of p.cuboids) expect(Math.min(c.max[0] - c.min[0], c.max[1] - c.min[1], c.max[2] - c.min[2])).toBeGreaterThanOrEqual(0.1);
+    }
+  });
+
+  it('keeps a skin within its own geometry: no skin corner leaves the part AABB by more than its lift', () => {
+    const p = compilePartPrototype(mesh('slope', slope()), Q2);
+    const s = p.skins![0]!;
+    const lift = s.half[2] * 2;
+    for (const v of skinCorners(s)) for (let i = 0; i < 3; i++) {
+      expect(v[i]).toBeGreaterThanOrEqual(p.boundsLdu.min[i]! - lift - 1e-6);
+      expect(v[i]).toBeLessThanOrEqual(p.boundsLdu.max[i]! + lift + 1e-6);
+    }
   });
 });
 

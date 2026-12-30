@@ -6,7 +6,7 @@ import { createPrototypeCache, type GrainPlan } from '../web/src/engine/ldraw-pa
 import { LDRAW_COLOR_RGB } from '../web/src/engine/ldraw-colors.js';
 import { interactiveRig } from '../web/src/engine/bedrock-interactives.js';
 import type { CompiledMesh } from '../web/src/engine/ldraw-entity-compiler.js';
-import { drawnCubeBox } from '../web/src/engine/bedrock-geometry-faces.js';
+import { cubeCorners, drawnCubeBox, IDENTITY as AFFINE_IDENTITY } from '../web/src/engine/bedrock-geometry-faces.js';
 import type { ParsedBrick } from '../web/src/engine/ldraw-parser.js';
 
 /** clego's local copy of the prod part mirror (vitest.config.ts sets CRAFTMATIC_LDRAW_REF when it exists). */
@@ -401,6 +401,39 @@ describe('compileLdrawEntityGeometry', () => {
     expect(r.diagnostics.aabbFallbackParts).toEqual([]);
   });
 
+  it('draws a flat slope face as ONE rotated cuboid on the true plane with every step under it (FID-10)', async () => {
+    // The synthetic 3040b falls 24 LDU over 40: its face is tilted atan(24/40) = 30.96 degrees off horizontal.
+    // Turned 90 degrees about Y and placed off the origin, so the skin goes through the placement as well.
+    for (const brick of [
+      { part: '3040b.dat', color: 2, x: 0, y: 0, z: 0 },
+      { part: '3040b.dat', color: 2, x: 30, y: -8, z: 10, rot: [0, 0, 1, 0, 1, 0, -1, 0, 0] },
+    ] as ParsedBrick[]) {
+      const r = await compileLdrawEntityGeometry('t', 'prop', [brick], { partGeometry: provider(), wholeModel: true });
+      const cubes = allCubes(r.value as Geo);
+      const turned = cubes.filter(c => c.rotation && c.rotation.some(v => v !== 0));
+      expect(turned).toHaveLength(1);
+      const corners = (c: Cube): Array<[number, number, number]> => {
+        const d = drawnCubeBox(c);
+        return cubeCorners({ origin: d.origin, size: d.size, ...(c.rotation && c.pivot ? { rotation: c.rotation as [number, number, number], pivot: c.pivot as [number, number, number] } : {}) } as never, AFFINE_IDENTITY);
+      };
+      const k = corners(turned[0]!);
+      // The slab's edges from corner 0: along x (1), y (2) and z (4) of the cube's own frame.
+      const edge = (i: number) => [0, 1, 2].map(a => k[i]![a]! - k[0]![a]!);
+      const len = (v: number[]) => Math.hypot(...v);
+      const edges = [edge(1), edge(2), edge(4)].sort((a, b) => len(a) - len(b));
+      const n = edges[0]!.map(v => v / len(edges[0]!));
+      // Thin (under 2 cells), spanning the face (20 x 46.65 LDU at 0.3 units/LDU), tilted 30.96 degrees off horizontal.
+      expect(len(edges[0]!)).toBeLessThan(2 * 2 * BEDROCK_UNITS_PER_LDU * 1.5 + 1e-6);
+      expect([len(edges[1]!), len(edges[2]!)].map(v => Math.round(v / BEDROCK_UNITS_PER_LDU * 10) / 10)).toEqual([20, 46.6]);
+      expect(Math.acos(Math.abs(n[1]!)) * 180 / Math.PI).toBeCloseTo(30.96, 1);
+      // The outer face: every body corner lies on its inner side (no step pokes through).
+      const sign = n[1]! > 0 ? 1 : -1; // the outward side points up
+      const out = n.map(v => v * sign);
+      const outer = Math.max(...k.map(p => p[0] * out[0]! + p[1] * out[1]! + p[2] * out[2]!));
+      for (const c of cubes) if (c !== turned[0]) for (const p of corners(c)) expect(p[0] * out[0]! + p[1] * out[1]! + p[2] * out[2]!).toBeLessThanOrEqual(outer + 0.02);
+    }
+  });
+
   it('declares every box-UV cube of a NON-figure entity at least one unit (the device floors it), drawing the same boxes', async () => {
     // A tile's grain is 2 LDU = 0.6 units: sub-unit sides everywhere. Bedrock floors a box-UV
     // cube's declared size and drops a side whose height floors to 0 (Pixel 2026-09-29); 42172's
@@ -716,7 +749,8 @@ describe('the cuboid budget is spent per part', () => {
     expect(r.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(4);
     const tighter = await compileLdrawEntityGeometry('t', 'car', model(), { partGeometry: provider(), facing: '+z', quality: { microcellLdu: 2, maxModelCubes: 120, maxPartCubes: 4096 } });
     expect(tighter.diagnostics.heaviestParts.find(p => p.part === '3040b')!.microcellLdu).toBe(8);
-    expect(tighter.diagnostics.grainPlan).toMatchObject({ fits: true, cuboids: 48, steps: 2 });
+    // 36: at 8 LDU each slope is 2 cuboids, its third (the stair cell standing 8 LDU past the face) cut back under its skin (FID-10).
+    expect(tighter.diagnostics.grainPlan).toMatchObject({ fits: true, cuboids: 36, steps: 2 });
     expect(tighter.diagnostics.studFacets).toBe(4);
     // The stud reserve came off the body budget first: the twelve studs keep all four facets.
     expect(r.diagnostics.studFacets).toBe(4);
