@@ -12,25 +12,17 @@ Parallel agents append ONE section each at the end of this file.
 ### 2026-12-27: the user's own-phone test (7 shots) -> FID-08..11, FIG-12..14, VEH-24 in REQUIREMENTS.md
 - **FID-08 DONE-DEVICE (2026-12-30)**: the user's own phone (Vibrant Visuals), 91a252e6 21063 pack, walls
   143,159,203 = the Pixel's x0.80 reading (`output/fid08-user-1230/`). Pixel at 192.168.0.31 (mDNS).
-- **2026-12-30 share SENT** `output/share-2026-12-30-fac2f4f5/` (45 favourites + official 11390; sim 299/5 failed =
-  FIG-16, regressions 56/0, faces 242). Superseded by the rebuild below once it is shared.
-- **2026-12-30 "do outstanding" (the user) MERGED to main 8a2e3fcc, full suite 341 files pass, all DONE-OFFLINE:**
-  FIG-16 (figure home area = collider footprint +1, not the grid that holds parked vehicles; `figureHomeArea`,
-  `TODO(figure-vehicle-keepout)`), FIG-15 (Gondor helmet 7875 -> 10054 stand-in `TODO(7875-ldraw)`) + Goku torso
-  print 973pzf (torso 3814 swapped by element like heads, `TODO(torso-prints)` for the rest of the corpus; clego
-  5bc81d0a, 11377/11390 republished, index hashes patched), FID-12 curved/warped slope skins + skins inside the
-  49,152 cap (skin-loss weight 0.25; 77092 trunk stipple fixed, `r4/77092-v1spot-crop3.png`), PERF-06 tread walk
-  scales with occupied columns (byte-identical on 7 sets; goldens keep `colliderTreads: false`,
-  `TODO(tread-cost-runs)`). Evidence `output/open-1230b/<row>/`. 11390 index `n` fixed (24c2c8e2).
-  IN FLIGHT: favourites sweep `bun scripts/_favorites_export_sweep.ts --out output/fav-all-8a2e3fcc` (log
-  `output/fav-all-8a2e3fcc.log`, ~13.5 h, resume `--keep`). THEN `bun scripts/new-set.ts 11390` (writes
-  `output/new-set-11390/`: copy into `output/new-11390-8a2e3fcc/`), `sim.ts <dir> --md=`, `--scenario=regressions
-  --new=<dir>` (27 not-tested fixtures = exit 1, normal), faces census vs fac2f4f5 (`python -I output/share-2026-12-30-fac2f4f5/faces_census.py <old> <new>`:
-  count `*_faces.png`), `split.py` from `output/share-2026-12-30-fac2f4f5/` into a new share folder, send.
+- **2026-12-30 share at 8a2e3fcc SENT** `output/share-2026-12-30b-8a2e3fcc/` (2 parts, PACKS.md, SHA256SUMS
+  unzip-verified; supersedes the fac2f4f5 share): 45 favourites (sweep 45/45) + official 11390
+  (`output/new-11390-8a2e3fcc/`). Sim 299/0 failed, 11390 7/0, regressions 56/0 (27 not tested = fixtures), faces 242.
+  In it, all DONE-OFFLINE: FIG-15 (Gondor helmet 7875 -> 10054 stand-in `TODO(7875-ldraw)`), Goku torso 973pzf
+  (`TODO(torso-prints)` for the rest of the corpus), FIG-16 (figure home area = collider footprint +1,
+  `TODO(figure-vehicle-keepout)`), FID-12 curved/warped slope skins + skins inside the 49,152 cap, PERF-06 tread walk
+  (goldens keep `colliderTreads: false`, `TODO(tread-cost-runs)`). Evidence `output/open-1230b/<row>/`.
 - **Pixel round 30a BLOCKED** (`output/device-round-2026-12-30a/brief-pixel.md`, `pixel/notes.md`): the Pixel
   (now 192.168.0.252, mDNS) showed "Allow USB debugging?" for RSA key BD:4B:A6:4E:59:24:E2:51:39:98:31:A4:25:D5:37:7B,
-  NOT this PC's key (26:E2:04:93:...). Told the user; never approve it. Re-run the brief (repoint packs to the new
-  sweep) once the user clears it. Checks: 21063 slopes + roof black vs black_concrete, 11377 dome/figures/helmets,
+  NOT this PC's key (26:E2:04:93:...). Told the user; never approve it. Re-run the brief once the user clears it
+  (its pack table now points at the 8a2e3fcc share). Checks: 21063 slopes + roof black vs black_concrete, 11377 dome/figures/helmets,
   21065 spire tips, 21360 sweets, 11390 Goku seat/torso, 60446 flight.
 - Still open: cones/domes/round-brick sides stepped, printed/translucent slopes (`TODO(printed-slope)`,
   `TODO(translucent-slope)`, `TODO(coarse-outline-trim)`), Goku leg print (no LDraw part), `973pzf` missing from
