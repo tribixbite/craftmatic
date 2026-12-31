@@ -25,7 +25,7 @@ Parallel agents append ONE section each at the end of this file.
   IN FLIGHT: favourites sweep `bun scripts/_favorites_export_sweep.ts --out output/fav-all-8a2e3fcc` (log
   `output/fav-all-8a2e3fcc.log`, ~13.5 h, resume `--keep`). THEN `bun scripts/new-set.ts 11390` (writes
   `output/new-set-11390/`: copy into `output/new-11390-8a2e3fcc/`), `sim.ts <dir> --md=`, `--scenario=regressions
-  --new=<dir>` (27 not-tested fixtures = exit 1, normal), faces census vs fac2f4f5 (scratchpad faces_census.py:
+  --new=<dir>` (27 not-tested fixtures = exit 1, normal), faces census vs fac2f4f5 (`python -I output/share-2026-12-30-fac2f4f5/faces_census.py <old> <new>`:
   count `*_faces.png`), `split.py` from `output/share-2026-12-30-fac2f4f5/` into a new share folder, send.
 - **Pixel round 30a BLOCKED** (`output/device-round-2026-12-30a/brief-pixel.md`, `pixel/notes.md`): the Pixel
   (now 192.168.0.252, mDNS) showed "Allow USB debugging?" for RSA key BD:4B:A6:4E:59:24:E2:51:39:98:31:A4:25:D5:37:7B,
