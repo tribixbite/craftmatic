@@ -23,7 +23,8 @@ Parallel agents append ONE section each at the end of this file.
   bindings restored cmp-equal, checked in): FID-10, FID-09, FIG-12 -> DONE-DEVICE (21063 no stripes; 21065 tips on
   their towers; Goku on the cloud with hair, face, torso print). Roof 70,76,91 beside black_concrete 78,78,85 in the
   same light: the roofs read as dark as a vanilla black block under VV; the box art's 32,32,32 is not reachable there.
-  STILL UNPROVEN, next round: FID-11 (rotunda dome not isolated: frame the white rotunda close), FIG-13 (one bearded
+  IN FLIGHT: follow-up Pixel round 30b (`output/device-round-2026-12-30a/brief-pixel-30b.md`, results
+  `pixel-30b/notes.md`) for the four below. STILL UNPROVEN: FID-11 (rotunda dome not isolated: frame the white rotunda close), FIG-13 (one bearded
   figure on the grass front-left of 11377: count them), FIG-14 (21360's fishbowl sweets not found: give the tester
   their position from the pack), VEH-24 (`/ride` seated the tester in a chair, "Sneak to stand up": ride the SHIP
   entity by its id, `/ride @s start_riding @e[type=craftmatic:<60446 plane id>,c=1] teleport_rider`).
