@@ -31,6 +31,7 @@ import { vehicleCameraScript, type VehicleCameraRuntimeConfig } from '../../../e
 import { COCKPIT_CLIENT_LAGS, FREE_LOOK } from '../../../engine/vehicle-free-look.js';
 import { coasterScript, type CoasterRuntimeConfig } from '../../../engine/bedrock-coaster.js';
 import { rosterScriptSource } from '../../../engine/player-roster.js';
+import { HOP, hopScript, type HopRuntimeConfig } from '../../../engine/bedrock-ride-hop.js';
 
 /** One swappable script: where its CONFIG sits in the shipped text and the tree's builder. */
 interface Swap { path: string; read: (text: string) => unknown; build: (config: never, shipped: string) => string }
@@ -71,6 +72,8 @@ const SWAPS: readonly Swap[] = [
   { path: 'scripts/interactives.js', read: t => extractJsonAfter(t, 'const CONFIG'), build: (c: InteractiveRuntimeConfig) => interactivesScript(c) },
   // vehicle-camera.js passes its CONFIG inline too: `(function ...)({"vehicles": ...}, ...)`; its free-look constants topped up.
   { path: 'scripts/vehicle-camera.js', read: t => { const at = t.indexOf('({"vehicles":'); return at < 0 ? undefined : extractJsonAfter(t.slice(at), '('); }, build: (c: VehicleCameraRuntimeConfig) => vehicleCameraScript({ ...c, freeLook: { ...FREE_LOOK, ...c.freeLook }, cockpitClientLags: c.cockpitClientLags ?? [...COCKPIT_CLIENT_LAGS] }) },
+  // hop.js (since 2027-01-02: VEH-24's stool under the ship's wing, Pixel 30b), its constants topped up, `world` from the roster as shipped.
+  { path: 'scripts/hop.js', read: t => extractJsonAfter(t, 'const CONFIG'), build: (c: HopRuntimeConfig, shipped: string) => { const source = hopScript({ ...c, kit: { ...c.kit, constants: { ...HOP, ...c.kit.constants } } }); return shipped.includes(`from './roster.js'`) ? rosterScriptSource(source) : source; } },
   // vehicles.js passes its CONFIG inline as the runtime's first argument: `(function ...)({"types": ...}, ...)`.
   { path: 'scripts/coaster.js', read: t => extractJsonAfter(t, 'const CONFIG'), build: (c: CoasterRuntimeConfig, shipped: string) => coasterFromConfig(c, shipped) },
   { path: 'scripts/vehicles.js', read: t => { const at = t.indexOf('({"types":'); return at < 0 ? undefined : extractJsonAfter(t.slice(at), '('); }, build: (c: ScriptedVehicleConfig) => scriptedVehicleScript(vehicleConfigWithTreeDefaults(c)) },
