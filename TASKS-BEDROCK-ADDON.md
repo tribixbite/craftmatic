@@ -27,8 +27,11 @@ Parallel agents append ONE section each at the end of this file.
   at the FOOT of 11377's outer wall (tan base ring, inside footprint +1), none on open grass: the user's call whether
   that is fine. FIG-14: fishbowl heads plain from 3 sides, front not framed. VEH-24 UNPROVEN: `/ride` onto
   `modular_60446_plane` held <1 s, then the rider sat in a chair ("Sneak to stand up" = `modular_60446_seat` /
-  `manual_seat`); IN FLIGHT: worktree agent diagnosing in the sim (which script hands the rider to a seat, does a
-  touch mount do it too); merge + rebuild 60446 + a touch-mount phone check after.
+  `manual_seat`). ROOT CAUSE: hop.js flew the ship "into" a module stool under its wing (touch mounts too). FIXED
+  4fc69aff (`hopRuntime` boards only a mountable first seen clear of the footprint; regression
+  `ship-rider-to-stool-60446-30b`). 60446 rebuilt `output/fav-60446-4fc69aff/` (sim 7/7, regression OK). IN FLIGHT:
+  Pixel 30c touch-board + fly (`brief-pixel-30c.md`, `pixel-30c/notes.md`). hop.js ships in every pack with
+  rideables: the next favourites sweep picks the fix up for all.
   Sagas: 373 (.83) did not answer; O1N1XT172300325 (mDNS .202:42175) refused the connect: both need the user to turn
   wireless debugging on and give the address (and a pairing code if new); `brief-saga.md` / `brief-saga-202.md` ready.
   A Galaxy S8+ (SM-G955U, 98891a38584f334851) is on USB: unidentified, never touch.
