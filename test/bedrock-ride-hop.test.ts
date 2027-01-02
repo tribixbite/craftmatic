@@ -220,6 +220,31 @@ describe('the hop runtime, serialised, in the simulator', () => {
     expect(fig.ridingOn).toBeUndefined();
   }, 30000);
 
+  it('a chair already inside the ship\'s footprint when the child boards is not flown into: the ship takes off (VEH-24, Pixel 30b)', async () => {
+    // 60446's base modules stay scenery beside the ship (VEH-24), and a stool of theirs stands under its wing, inside the
+    // hop footprint. On the Pixel (round 30b) the child mounted the ship and was a chair's rider within a second, by the
+    // touch mount and by /ride alike: the ship's first motion moved the stool RELATIVE to it, and a relative motion of a
+    // mountable inside the footprint read as a fly-in. Only a mountable that was outside the footprint and came in is one.
+    const { sim, child } = await world([await pack('hopA', { 'vehicles.js': VEHICLES, 'hop.js': HOP_JS })]);
+    const plane = spawn(sim, PLANE, 0.5, FLAT_GROUND_Y, 0.5);
+    const chair = spawn(sim, CHAIR, 1.5, FLAT_GROUND_Y + 0.5, 0.5);
+    await sim.run(2);
+    expect(plane.addRider(child, sim.engine.tick)).toEqual({ ok: true });
+    await sim.run(25); // past the boarding grace, still parked over the chair
+    // Jump lifts the ship; the child must stay aboard all the way up (not `takeOff`: its failure would hide the hop).
+    sim.controls.set(child.id, { forward: 0, strafe: 0, jump: true });
+    for (let t = 0; t < 400 && child.ridingOn === plane && plane.location.y < FLAT_GROUND_Y + 4; t++) await sim.run(1);
+    expect(child.ridingOn?.typeId).toBe(PLANE);
+    expect(plane.location.y).toBeGreaterThanOrEqual(FLAT_GROUND_Y + 4);
+    sim.controls.set(child.id, { jump: false, forward: 0 });
+    await sim.run(20);
+    expect(child.ridingOn).toBe(plane);
+    expect(sim.host.stats.get('sound note.chime')).toBeUndefined();
+    // Once the ship has left it, the same chair brought up into the hovering ship IS a fly-in: the hop still works.
+    for (let t = 0; t < 60 && child.ridingOn === plane; t++) { chair.location = { ...chair.location, y: Math.min(plane.location.y + 0.5, chair.location.y + 0.4) }; chair.placeRiders(); await sim.run(1); }
+    expect(child.ridingOn).toBe(chair);
+  }, 30000);
+
   it('two packs that both own the plane hop the player once (the claim tag)', async () => {
     const { sim, child } = await world([await pack('hopA', { 'vehicles.js': VEHICLES, 'hop.js': HOP_JS }), await pack('hopB', { 'hop.js': HOP_JS })]);
     const plane = spawn(sim, PLANE, 0.5, FLAT_GROUND_Y, 0.5);

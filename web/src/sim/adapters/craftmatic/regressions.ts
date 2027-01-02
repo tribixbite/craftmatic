@@ -17,6 +17,8 @@ import { scriptedVehicleTypes, type CourseRow } from './vehicle-course.js';
 import { WORLD_REGRESSIONS } from './regressions-world.js';
 import { ROUND_30M_REGRESSIONS } from './regressions-30m.js';
 import { teleport } from '../../script-host/facades.js';
+import { runCommand } from '../../script-host/commands.js';
+import { HOP_TAGS } from '../../../engine/bedrock-ride-hop.js';
 import { lookAt, pick, tap } from '../../input/touch.js';
 import { pickBoxes } from '../../input/ray.js';
 import { PIXEL_VIEWPORT, screenPick, tapScreen } from '../../input/screen.js';
@@ -670,6 +672,36 @@ export const REGRESSIONS: RegressionCase[] = [
       if (!/ of [1-9]\d* seat\(s\)/.test(tally)) return { reproduced: false, evidence: tally, untested: 'no furniture seat was tapped' };
       return { reproduced: v.length > 0, evidence: v.length ? `${v.length} seat(s): ${v.slice(0, 2).map(x => x.message).join(' / ')}` : tally };
     },
+  },
+  // ─── Round 30b (Pixel 1.26.71.1, 2027-01-02): the split-off ship puts its rider on a stool (VEH-24) ───
+  {
+    id: 'ship-rider-to-stool-60446-30b', title: '60446 (30b): the child mounts the ship and within a second rides a STOOL of the base modules ("Sneak to stand up"); the ship never flies',
+    evidence: 'Pixel round 30b (`output/device-round-2026-12-30a/pixel-30b/notes.md` item 4; `60446-mount1.jpg`, `r2-b.jpg`, `r3-a.jpg`: "Riders successfully added to ride" then the seat\'s "Sneak to stand up"), round 30a `output/device-round-2026-12-30a/pixel/attempt2/rm2.jpg`. Cause: hop.js boarded the module stool standing inside the ship\'s hop footprint (model 8.1, 3, 13.5, under the wing) the moment the ship moved (claim tag `craftmatic_hop:` on the child); fix: only a mountable seen clear of the footprint can be flown into (bedrock-ride-hop.ts `clear`)',
+    oldPack: `${ROUND}/fav-all-8a2e3fcc/60446-modular-galactic-spaceship.mcaddon`, newStem: '60446-modular-galactic-spaceship', expectNew: 'pass',
+    // Both mounts a device round uses: the touch hold (a child) and the tester's `/ride ... teleport_rider`; each then
+    // holds Jump for 1.5 s, and the child must still ride the ship, which must have risen.
+    scenario: pack => {
+      const ship = shipType(pack);
+      const aboard = (how: string): Step => ({
+        kind: 'expect', label: 'ship-keeps-rider', check: ctx => {
+          const v = ctx.player.ridingOn, y0 = Number(ctx.state['shipY0']);
+          if (!v || v.typeId !== ship) return `${how}: after Jump the child rides ${v ? v.typeId : 'nothing'}, not ${ship}${[...ctx.player.tags].some(t => t.startsWith(HOP_TAGS.claim)) ? ' (hop.js boarded it)' : ''}`;
+          const rose = v.location.y - y0;
+          ctx.note(`${how}: still aboard ${ship} after Jump, risen ${r3(rose)}`);
+          return rose > 1 ? undefined : `${how}: the ship rose only ${r3(rose)} under Jump`;
+        },
+      });
+      const mark: Step = { kind: 'expect', label: 'ship-y', check: ctx => { const v = ctx.find({ type: ship }); ctx.state['shipY0'] = v?.location.y; return v ? undefined : `no ${ship}`; } };
+      return {
+        name: 'ship-rider-to-stool-60446-30b', allowLines: vehicleAllow, steps: [...place,
+          mark, { kind: 'hold', target: { type: ship } }, { kind: 'wait', ticks: 25 }, { kind: 'jumpHold', ticks: 30 }, aboard('touch hold'),
+          { kind: 'sneak' }, { kind: 'wait', ticks: 60 },
+          mark, { kind: 'expect', label: 'ride-command', check: ctx => runCommand(ctx.sim.host, ctx.player.dimension, `ride @s start_riding @e[type=${ship},c=1] teleport_rider`, ctx.player).successCount ? undefined : '/ride mounted nothing' },
+          { kind: 'wait', ticks: 25 }, { kind: 'jumpHold', ticks: 30 }, aboard('/ride'),
+        ],
+      };
+    },
+    judge: r => { const v = violated(r, 'expect:ship-keeps-rider'); return { reproduced: !!v, evidence: v ?? r.notes.filter(n => /still aboard/.test(n)).join('; ') }; },
   },
 ];
 

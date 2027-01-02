@@ -17,7 +17,9 @@
  *    `HOP.REACH_BLOCKS`? A swept test, so a coaster car passing a flown plane
  *    at a block a tick is caught, not tunnelled through; a relative speed
  *    under `HOP.MIN_CLOSING_BLOCKS_PER_S` is no hop (a car parked beside a
- *    chair stays a car).
+ *    chair stays a car), and neither is a mountable that was already inside
+ *    the footprint when the ride began (a stool under the wing of a ship
+ *    parked over it, VEH-24 Pixel 30b): only one seen clear of it comes IN.
  *  - `hopKit` (serialised into every runtime that hops: `scripts/hop.js` and
  *    `scripts/rides.js`): which entities are mountable targets (a
  *    `minecraft:rideable` of a hop namespace whose seats admit players and
@@ -128,9 +130,12 @@ export interface HopShape { halfLength: number; halfWidth: number; height: numbe
  * taken as a radius, forgiving in every heading) is compared with the
  * footprint and the rider's box grown by `REACH_BLOCKS`. `closing` is the
  * relative speed, blocks/s; `distance` how far the target's centre is now
- * (the nearest of several contacts is boarded).
+ * (the nearest of several contacts is boarded); `touching` whether the
+ * target's box touches now, moving or not (the runtime boards only a target
+ * it saw clear of the footprint first: VEH-24, a stool the ship was parked
+ * over is not flown into).
  */
-export function hopContact(shape: HopShape, prev: HopPose, now: HopPose, targetPrev: { x: number; y: number; z: number }, target: HopBox, P: HopParams): { hit: boolean; closing: number; distance: number } {
+export function hopContact(shape: HopShape, prev: HopPose, now: HopPose, targetPrev: { x: number; y: number; z: number }, target: HopBox, P: HopParams): { hit: boolean; closing: number; distance: number; touching: boolean } {
   // The rider's box: a player is 0.6 wide and 1.8 tall (vanilla). Declared here: the function is serialised whole.
   const RIDER_HALF = 0.3, RIDER_HEIGHT = 1.8;
   const local = (pose: HopPose, p: { x: number; y: number; z: number }): { r: number; u: number; f: number } => {
@@ -143,20 +148,22 @@ export function hopContact(shape: HopShape, prev: HopPose, now: HopPose, targetP
   const step = Math.hypot(d.r, d.u, d.f);
   const closing = step * 20;
   const distance = Math.hypot(b.r, b.u, b.f);
-  if (closing < P.MIN_CLOSING_BLOCKS_PER_S) return { hit: false, closing, distance };
   const ext = Math.hypot(target.extent.x, target.extent.z), ey = target.extent.y, k = P.REACH_BLOCKS;
   const inside = (q: { r: number; u: number; f: number }): boolean => {
     if (Math.abs(q.r) <= shape.halfWidth + ext + k && Math.abs(q.f) <= shape.halfLength + ext + k && q.u - ey <= shape.height + k && q.u + ey >= -k) return true;
     const rd = shape.rider;
     return !!rd && Math.abs(q.r - rd.r) <= RIDER_HALF + ext + k && Math.abs(q.f - rd.f) <= RIDER_HALF + ext + k && q.u - ey <= rd.u + RIDER_HEIGHT + k && q.u + ey >= rd.u - k;
   };
+  // Whether the target touches NOW, whatever its motion: the runtime boards only a target it saw clear first.
+  const touching = inside(b);
+  if (closing < P.MIN_CLOSING_BLOCKS_PER_S) return { hit: false, closing, distance, touching };
   const span = 1 + P.LEAD_TICKS;
   const n = Math.min(64, Math.max(1, Math.ceil(step * span / P.SAMPLE_BLOCKS)));
   for (let i = 0; i <= n; i++) {
     const t = span * i / n;
-    if (inside({ r: a.r + d.r * t, u: a.u + d.u * t, f: a.f + d.f * t })) return { hit: true, closing, distance };
+    if (inside({ r: a.r + d.r * t, u: a.u + d.u * t, f: a.f + d.f * t })) return { hit: true, closing, distance, touching };
   }
-  return { hit: false, closing, distance };
+  return { hit: false, closing, distance, touching };
 }
 
 /** The kit's config: namespaces a target may belong to, the tags, the constants. */
@@ -299,7 +306,13 @@ declare const system: any;
 function hopRuntime(config: HopRuntimeConfig, makeKit: typeof hopKit, contact: typeof hopContact): void {
   const K = config.kit.constants;
   const kit = makeKit(config.kit);
-  interface Rec { vehicle: string; since: number; prev?: HopPose; targets: Map<string, { x: number; y: number; z: number }> }
+  /**
+   * `clear`: the mountables this ride has seen OUTSIDE its footprint (VEH-24, Pixel 30b). Only those can be flown into:
+   * one already touching when it is first seen (60446's stool under the wing of the ship parked over it) moves relative
+   * to the ship the moment the ship moves, which the swept test cannot tell from a fly-in, and the child who boarded the
+   * ship sat on the stool within a second. It counts once the ship has left it and comes back.
+   */
+  interface Rec { vehicle: string; since: number; prev?: HopPose; targets: Map<string, { x: number; y: number; z: number }>; clear: Set<string> }
   const recs = new Map<string, Rec>();
   const sizeOf = (e: any): number => { try { const s = Number(e.getComponent('minecraft:scale')?.value); return Number.isFinite(s) && s > 0 ? s : 1; } catch { return 1; } };
   /** How the vehicle left behind waits (see the module header). */
@@ -329,7 +342,7 @@ function hopRuntime(config: HopRuntimeConfig, makeKit: typeof hopKit, contact: t
       let pose: HopPose, riderAt: { x: number; y: number; z: number };
       try { const l = v.location; pose = { x: l.x, y: l.y, z: l.z, yaw: v.getRotation().y }; riderAt = p.location; } catch { continue; }
       let rec = recs.get(pid);
-      if (!rec || rec.vehicle !== v.id) recs.set(pid, rec = { vehicle: v.id, since: now, targets: new Map() });
+      if (!rec || rec.vehicle !== v.id) recs.set(pid, rec = { vehicle: v.id, since: now, targets: new Map(), clear: new Set() });
       const prev = rec.prev;
       rec.prev = pose;
       const claim = kit.claimOf(p);
@@ -340,19 +353,25 @@ function hopRuntime(config: HopRuntimeConfig, makeKit: typeof hopKit, contact: t
       const shape = { halfLength: src.halfLength * f, halfWidth: src.halfWidth * f, height: src.height * f, rider: { r: dx * c + dz * s, u: riderAt.y - pose.y, f: -dx * s + dz * c } };
       const exclude = new Set<string>([v.id]);
       if (claim && claim.from && now - claim.tick < K.BACK_COOLDOWN_TICKS) exclude.add(claim.from);
-      const list = kit.candidates(v.dimension, { x: pose.x, y: pose.y, z: pose.z }, shape.halfLength + K.SCAN_BLOCKS * Math.max(1, f), exclude);
+      // The scan reaches past the footprint's CORNER (its half diagonal), so a target coming in is always seen clear of
+      // it first; scanned from the half length alone, one entering by a wing tip was first seen touching.
+      const list = kit.candidates(v.dimension, { x: pose.x, y: pose.y, z: pose.z }, Math.hypot(shape.halfLength, shape.halfWidth) + K.SCAN_BLOCKS * Math.max(1, f), exclude);
       const seen = new Map<string, { x: number; y: number; z: number }>();
+      const clear = new Set<string>();
       const hits: Array<{ e: any; d: number }> = [];
       for (const e of list) {
         const box = kit.boxOf(e);
         seen.set(e.id, box.center);
         const last = rec.targets.get(e.id);
-        // Two samples make a relative motion: a target first seen this tick is tested from the next.
-        if (settling || !prev || !last) continue;
-        const r = contact(shape, prev, pose, last, box, K);
+        // Two samples make a relative motion: a target first seen this tick is tested from the next (as standing still).
+        const r = contact(shape, prev ?? pose, pose, last ?? box.center, box, K);
+        const wasClear = rec.clear.has(e.id);
+        if (wasClear || !r.touching) clear.add(e.id);
+        if (settling || !prev || !last || !wasClear) continue;
         if (r.hit) hits.push({ e, d: r.distance });
       }
       rec.targets = seen;
+      rec.clear = clear;
       if (!hits.length) continue;
       hits.sort((x, y) => x.d - y.d);
       const target = kit.front(hits[0]!.e, exclude);

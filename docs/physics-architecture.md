@@ -1083,7 +1083,13 @@ no forces: nothing is pushed, the player changes mount.
   footprint between two samples and is still caught; a relative speed under
   `HOP.MIN_CLOSING_BLOCKS_PER_S` never hops, so a car parked beside a chair
   stays a car. Two samples are needed: a target first seen this tick is
-  tested from the next.
+  tested from the next. Only a target the ride has seen CLEAR of the
+  footprint can be flown into (`hopContact`'s `touching`, the runtime's
+  `clear` set; the scan reaches the footprint's half diagonal so a target
+  coming in is seen clear first): 60446's ship, split from its base modules
+  (VEH-24), is parked with a module stool under its wing, and the ship's
+  first motion moved that stool relative to it, which the swept test read as
+  a fly-in - the child rode the stool within a second (Pixel 30b).
 - **Who acts**: `BP/scripts/hop.js` handles only a player riding one of ITS
   pack's driveables (`HopRuntimeConfig.sources`, by identifier), so of many
   packs in one world exactly one owns each hop; the claim tag
