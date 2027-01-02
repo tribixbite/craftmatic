@@ -29,9 +29,10 @@ Parallel agents append ONE section each at the end of this file.
   `modular_60446_plane` held <1 s, then the rider sat in a chair ("Sneak to stand up" = `modular_60446_seat` /
   `manual_seat`). ROOT CAUSE: hop.js flew the ship "into" a module stool under its wing (touch mounts too). FIXED
   4fc69aff (`hopRuntime` boards only a mountable first seen clear of the footprint; regression
-  `ship-rider-to-stool-60446-30b`). 60446 rebuilt `output/fav-60446-4fc69aff/` (sim 7/7, regression OK). IN FLIGHT:
-  Pixel 30c touch-board + fly (`brief-pixel-30c.md`, `pixel-30c/notes.md`). hop.js ships in every pack with
-  rideables: the next favourites sweep picks the fix up for all.
+  `ship-rider-to-stool-60446-30b`). Pixel 30c (`pixel-30c/notes.md`): touch hold boards, flies 26 mph ALT 24, base
+  stays -> VEH-24 DONE-DEVICE. ASK the user: a square pod beside the right wing flies with the ship (`60446-flying.jpg`)
+  - part of the ship, or a module to leave behind? hop.js ships in every rideable pack: the next favourites sweep
+  carries the fix to all (only `output/fav-60446-4fc69aff/` has it now).
   Sagas: 373 (.83) did not answer; O1N1XT172300325 (mDNS .202:42175) refused the connect: both need the user to turn
   wireless debugging on and give the address (and a pairing code if new); `brief-saga.md` / `brief-saga-202.md` ready.
   A Galaxy S8+ (SM-G955U, 98891a38584f334851) is on USB: unidentified, never touch.
