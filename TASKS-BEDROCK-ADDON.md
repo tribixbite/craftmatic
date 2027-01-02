@@ -19,13 +19,17 @@ Parallel agents append ONE section each at the end of this file.
   (`TODO(torso-prints)` for the rest of the corpus), FIG-16 (figure home area = collider footprint +1,
   `TODO(figure-vehicle-keepout)`), FID-12 curved/warped slope skins + skins inside the 49,152 cap, PERF-06 tread walk
   (goldens keep `colliderTreads: false`, `TODO(tread-cost-runs)`). Evidence `output/open-1230b/<row>/`.
-- **Round 30a IN FLIGHT 2027-01-02** (the user: "all phones should be usable"): Pixel attempt 2
-  (`output/device-round-2026-12-30a/brief-pixel.md`, Pixel now 192.168.0.253 by mDNS; attempt 1 stopped on a
-  foreign adb key prompt, never approved) and Saga O1N1XT172300325 at .202 (`brief-saga-202.md`, first craftmatic
-  round on it; the rooted Saga 373 at .83 did not answer). Results to `pixel/notes.md`, `saga/notes.md`. Checks:
-  21063 slopes + roof black vs black_concrete, 11377 dome/figures/helmets, 21065 spire tips, 21360 sweets, 11390
-  Goku seat/torso, 60446 flight. A Galaxy S8+ (SM-G955U, 98891a38584f334851) is on USB: unidentified, never touch.
-  CI on 3ebf02c9 failed only on an LDraw OMR 504 in prebuild (tests 322 pass); re-run.
+- **Round 30a DONE on the Pixel 2027-01-02** (attempt 2, 1.26.71.1 VV, packs 8a2e3fcc, `output/device-round-2026-12-30a/pixel/notes.md`,
+  bindings restored cmp-equal, checked in): FID-10, FID-09, FIG-12 -> DONE-DEVICE (21063 no stripes; 21065 tips on
+  their towers; Goku on the cloud with hair, face, torso print). Roof 70,76,91 beside black_concrete 78,78,85 in the
+  same light: the roofs read as dark as a vanilla black block under VV; the box art's 32,32,32 is not reachable there.
+  STILL UNPROVEN, next round: FID-11 (rotunda dome not isolated: frame the white rotunda close), FIG-13 (one bearded
+  figure on the grass front-left of 11377: count them), FIG-14 (21360's fishbowl sweets not found: give the tester
+  their position from the pack), VEH-24 (`/ride` seated the tester in a chair, "Sneak to stand up": ride the SHIP
+  entity by its id, `/ride @s start_riding @e[type=craftmatic:<60446 plane id>,c=1] teleport_rider`).
+  Sagas: 373 (.83) did not answer; O1N1XT172300325 (mDNS .202:42175) refused the connect: both need the user to turn
+  wireless debugging on and give the address (and a pairing code if new); `brief-saga.md` / `brief-saga-202.md` ready.
+  A Galaxy S8+ (SM-G955U, 98891a38584f334851) is on USB: unidentified, never touch.
 - Still open: cones/domes/round-brick sides stepped, printed/translucent slopes (`TODO(printed-slope)`,
   `TODO(translucent-slope)`, `TODO(coarse-outline-trim)`), Goku leg print (no LDraw part), `973pzf` missing from
   clego `ldraw_ref/` (refresh unofficial), 10316 white blotches (VV, unproven), roofs slate blue vs box-art black.
